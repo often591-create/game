@@ -1,0 +1,118 @@
+#pragma once
+// CPU planning is independent of Vulkan. All GPU slots of the visible generation
+// are protected until a complete replacement is ready, including its RT geometry.
+#include "World.h"
+#include "TileSpace.h"
+#include <array>
+#include <future>
+#include <chrono>
+#include <memory>
+#include <stdexcept>
+namespace Stream {
+constexpr int base[]={0,18,50,162};
+constexpr int boxes[]={610,142,36};
+constexpr int tileVerts(int lod){return boxes[lod]*36;}
+constexpr int first(int lod){return lod?first(lod-1)+(base[lod]-base[lod-1])*tileVerts(lod-1):0;}
+constexpr int mobileStart=first(3);
+constexpr int dynamicSlots=98304;
+constexpr int maxVertices=mobileStart+2*dynamicSlots;
+constexpr float width=250.f;
+struct TileRef {
+ int x,z,lod,slot=-1;
+ uint32_t count=0;
+ int64_t rx=0,rz=0;
+ bool sameCell(const TileRef& t)const{return x==t.x&&z==t.z&&rx==t.rx&&rz==t.rz;}
+ uint32_t offset()const{return uint32_t(first(lod)+(slot-base[lod])*tileVerts(lod));}
+};
+struct Set {
+ int x=0,z=0;
+ std::vector<TileRef> chunks;
+ int64_t rx=0,rz=0;
+ int localX(int64_t region)const{return ND::TileSpace::local(x,rx,region);}
+ int localZ(int64_t region)const{return ND::TileSpace::local(z,rz,region);}
+ float ox(int64_t region)const{return localX(region)*width;}
+ float oz(int64_t region)const{return localZ(region)*width;}
+ float dx(const TileRef& t)const{return (ND::TileSpace::local(t.x,t.rx,rx)-x)*width;}
+ float dz(const TileRef& t)const{return (ND::TileSpace::local(t.z,t.rz,rz)-z)*width;}
+};
+inline Set layout(int x,int z,const Set& live,int64_t rx=0,int64_t rz=0){
+ ND::TileSpace::normalize(x,rx);ND::TileSpace::normalize(z,rz);
+ Set dst{x,z,{},rx,rz};dst.chunks.reserve(81);
+ bool owned[base[3]]{};
+ for(const auto& old:live.chunks)owned[old.slot]=true;
+ for(int radius=0;radius<=4;radius++)for(int i=-radius;i<=radius;i++)for(int j=-radius;j<=radius;j++){
+  if(std::max(std::abs(i),std::abs(j))!=radius)continue;
+  int u=x+i,v=z+j;
+  int64_t a=rx,b=rz;
+  ND::TileSpace::normalize(u,a);ND::TileSpace::normalize(v,b);
+  int lod=radius<=1?0:radius==2?1:2;
+  TileRef item{u,v,lod,-1,0,a,b};
+  for(auto& old:live.chunks)if(old.sameCell(item)&&old.lod==lod){item=old;break;}
+  if(item.slot==-1){
+   for(int k=base[lod];k<base[lod+1];k++)if(!owned[k]){owned[k]=true;item.slot=k;break;}
+   if(item.slot<0)throw std::runtime_error("Tile slot budget");
+  }
+  dst.chunks.push_back(item);
+ }
+ return dst;
+}
+inline int grid(float p){return int(std::floor(p/width));}
+inline int nextGrid(float p,int old){
+ return (p>=old*width-9.f&&p<(old+1)*width+9.f)?old:grid(p);
+}
+template<typename Vertex> struct Cache {
+ using Mesh=std::vector<Vertex>;
+ using Builder=void (*)(const TileRef&,Mesh&);
+ struct Update{
+  Set view;
+  std::vector<std::pair<size_t,Mesh>> writes;
+  size_t cursor=0;
+ };
+ Builder builder;
+ Set live;
+ std::future<Update> work;
+ std::unique_ptr<Update> pending;
+ explicit Cache(Builder callback):builder(callback){}
+ static Update prepare(Set old,int x,int z,Builder fill,int64_t rx,int64_t rz){
+  Update job;
+  job.view=layout(x,z,old,rx,rz);
+  for(size_t i=0;i<job.view.chunks.size();i++){
+   auto& ref=job.view.chunks[i];
+   if(ref.count)continue;
+   Mesh v;fill(ref,v);
+   if(v.size()>size_t(tileVerts(ref.lod))||v.empty()||v.size()%3!=0)throw std::runtime_error("Invalid tile geometry");
+   ref.count=uint32_t(v.size());
+   job.writes.emplace_back(i,std::move(v));
+  }
+  return job;
+ }
+ // Initial spawn and map jumps use a cold set. During normal driving the next
+ // generation is made in a worker, and the renderer uploads at most one new
+ // close-range tile per frame before committing the new set.
+ template<typename Upload>
+ bool advance(float x,float z,float speed,float yaw,bool jump,Upload copy,int64_t rx=0,int64_t rz=0){
+  const int lx=live.localX(rx),lz=live.localZ(rz);
+  bool cold=jump||live.chunks.empty()||std::abs(grid(x)-lx)>1||std::abs(grid(z)-lz)>1;
+  if(cold){
+   if(work.valid())work.get();
+   pending=std::make_unique<Update>(prepare(live,grid(x),grid(z),builder,rx,rz));
+  }else{
+   if(!pending&&!work.valid()){
+    const float lead=std::clamp(speed*.81f,-65.f,124.f);
+    int tx=nextGrid(x+std::sin(yaw)*lead,lx),tz=nextGrid(z+std::cos(yaw)*lead,lz);
+    if(tx!=lx||tz!=lz)work=std::async(std::launch::async,&Cache::prepare,live,tx,tz,builder,rx,rz);
+   }
+   if(work.valid()&&work.wait_for(std::chrono::seconds(0))==std::future_status::ready)
+    pending=std::make_unique<Update>(work.get());
+  }
+  if(!pending)return false;
+  auto& job=*pending;int close=0;size_t sent=0;
+  while(job.cursor<job.writes.size()){
+   auto& entry=job.writes[job.cursor];auto& ref=job.view.chunks[entry.first];
+   if(!cold&&((ref.lod==0&&close)||sent>=14500))return false;
+   copy(ref,entry.second);sent+=ref.count;close+=ref.lod==0;job.cursor++;
+  }
+  live=std::move(job.view);pending.reset();return true;
+ }
+};
+}

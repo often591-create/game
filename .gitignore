@@ -1,0 +1,25 @@
+# Unreal Engine generated files
+/Binaries/
+/DerivedDataCache/
+/Intermediate/
+/Saved/
+/UEAndroid/
+/Content/Drive/
+/.vs/
+*.sln
+# Local builds and signing material
+/Preview/build/
+*.apk
+*.aab
+*.idsig
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+local.properties
+.env
+.env.*
+*.zip
+__pycache__/
+*.pyc

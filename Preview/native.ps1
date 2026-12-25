@@ -1,0 +1,23 @@
+$ErrorActionPreference='Stop'
+Set-Location $PSScriptRoot
+$ndk=Join-Path $sdk 'ndk/28.2.13676358'
+$shader=Join-Path $ndk 'shader-tools/windows-x86_64'
+$cc=Join-Path $ndk 'toolchains/llvm/prebuilt/windows-x86_64/bin/clang++.exe'
+$null=New-Item -ItemType Directory -Force assets,build/lib/arm64-v8a,build/lib/x86_64
+foreach ($f in 'post.vert','post.frag','street.vert','street.frag','traffic.frag','city.comp') {
+ & "$shader/glslc.exe" -O $f -o "assets/$f.spv"
+ if($LASTEXITCODE){throw "Shader $f"}
+}
+& "$shader/spirv-val.exe" --target-env vulkan1.1 assets/city.comp.spv
+if($LASTEXITCODE){throw "City compute SPIR-V"}
+& "$shader/glslc.exe" -O --target-env=vulkan1.2 -DRAYS street.frag -o assets/rt.spv
+if($LASTEXITCODE){throw "Ray query shader"}
+& "$shader/spirv-val.exe" --target-env vulkan1.2 assets/rt.spv
+if($LASTEXITCODE){throw "SPIR-V"}
+foreach($abi in 'arm64-v8a','x86_64'){
+ $target=if($abi -eq 'arm64-v8a'){'aarch64'}else{'x86_64'}
+ & $cc "--target=$target-linux-android30" -I../Source/NeonDrive -std=c++17 -O3 -Wall -fPIC -shared -static-libstdc++ '-Wl,-z,max-page-size=16384' '-Wl,--no-undefined' -s renderer.cpp -landroid -llog -lvulkan -o "build/lib/$abi/libdrive.so"
+ if($LASTEXITCODE){throw "Native $abi"}
+}
+
+

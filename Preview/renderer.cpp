@@ -1,0 +1,1043 @@
+#define VK_USE_PLATFORM_ANDROID_KHR
+#include <vulkan/vulkan.h>
+#include <android/asset_manager_jni.h>
+#include <android/native_window_jni.h>
+#include <android/log.h>
+#include <chrono>
+#include <string>
+#include <array>
+#include <stdexcept>
+#include <cstring>
+#include "DrivePose.h"
+using namespace ND;
+#define CK(cmd) do{VkResult res_=(cmd);if(res_!=VK_SUCCESS)throw std::runtime_error(std::string(#cmd)+" / "+std::to_string(res_));}while(0)
+#include "Traffic.h"
+#include "TourMesh.h"
+#include "Garage.h"
+#include "CarCache.h"
+#include "Duel.h"
+#include "Pace.h"
+#include "RenderPolicy.h"
+#include "DrawPlan.h"
+#include "Headlights.h"
+#include "Weather.h"
+#include "Scenic.h"
+#include "build/jni/tw_neondrive_Main.h"
+struct P3 {float x,y,z;};
+static void sportsCar(const Game& g,std::vector<V>& out){
+ float angle=g.angle+g.vx*.013f,cs=cosf(angle),sn=sinf(angle);
+ float roll=-g.vx*.0045f,wx=g.x;
+ auto tri=[&](P3 a,P3 b,P3 c,uint32_t paint,int type){
+  P3 u{b.x-a.x,b.y-a.y,b.z-a.z},v{c.x-a.x,c.y-a.y,c.z-a.z};
+  float x=u.y*v.z-u.z*v.y,y=u.z*v.x-u.x*v.z,z=u.x*v.y-u.y*v.x;
+  float inv=1/std::max(.0000001f,std::sqrt(x*x+y*y+z*z));
+  x*=inv;y*=inv;z*=inv;
+  for(auto t:{a,b,c})out.push_back({wx+t.x*cs+t.z*sn,t.y+roll*t.x,g.z+t.z*cs-t.x*sn,paint,x*cs+z*sn,y,z*cs-x*sn,uint32_t(type)});
+ };
+ auto q=[&](P3 a,P3 b,P3 c,P3 d,uint32_t paint,int type=4){
+  tri(a,b,c,paint,type);tri(c,d,a,paint,type);
+ };
+ constexpr uint32_t body=0xff451b,trim=0x14182a;
+ // Loft the fenders, shoulder line, glazing and roof in mirrored pairs.
+ struct S {float z,w,h,t,c;};
+ S spans[]={{-2.23f,1.01f,.87f,.85f,.89f},{-1.91f,1.123f,.982f,.89f,.96f},{-1.52f,1.107f,.996f,.825f,.974f},{-.72f,1.006f,.928f,.721f,1.349f},{.44f,1.018f,.91f,.72f,1.326f},{1.38f,1.09f,.876f,.843f,.90f},{1.98f,1.01f,.69f,.83f,.685f},{2.31f,.849f,.54f,.69f,.522f}};
+ for(float s:{-1.f,1.f}){
+  for(int i=1;i<8;i++){
+   auto a=spans[i-1],b=spans[i];
+   auto p=[&](S l,int j)->P3{
+    switch(j){
+     case 0:return {s*l.w*.92f,.16f,l.z};
+     case 1:return {s*l.w,l.h-.18f,l.z};
+     case 2:return {s*l.w*.936f,l.h,l.z};
+     case 3:return {s*l.t,l.c,l.z};
+     case 4:return {s*(l.t-.047f),l.c+.018f,l.z};
+     default:return {0,l.c+.03f,l.z};
+    }
+   };
+   for(int j=0;j<5;j++){
+    bool glass=(i==3||i==5)&&(j==2||j==4);
+    q(p(a,j),p(b,j),p(b,j+1),p(a,j+1),glass?0x142943:j==0?0xac2516:j==3?0xff6b34:body,glass?5:7);
+   }
+  }
+  auto rear=[&](float x,float y,float z=0.f){return P3{s*x,y,-2.236f-z};};
+  q(rear(0,.22f),rear(.929f,.22f),rear(1.01f,.76f),rear(0,.76f),0x101424,8);
+  q(rear(0,.915f,-.012f),rear(.935f,.869f,-.012f),rear(.987f,.958f,-.33f),rear(0,.984f,-.33f),body,7);
+  q(rear(0,.748f,.006f),rear(1.01f,.748f,.006f),rear(.93f,.878f,.006f),rear(0,.92f,.006f),body,7);
+  q(rear(0,.74f,.014f),rear(1.01f,.74f,.014f),rear(1.01f,.769f,.014f),rear(0,.796f,.014f),rose,3);
+  q(rear(.55f,.609f,.015f),rear(.97f,.69f,.015f),rear(.97f,.734f,.015f),rear(.49f,.67f,.015f),0xff1927,3);
+  q(rear(.636f,.537f,.01f),rear(.953f,.602f,.01f),rear(.96f,.628f,.01f),rear(.600f,.568f,.01f),0xff4632,3);
+  q(rear(0,.152f,.034f),rear(.922f,.16f,.034f),rear(1.03f,.293f,.034f),rear(0,.27f,.034f),trim);
+  q(rear(.54f,.29f,.04f),rear(.925f,.31f,.04f),rear(.97f,.354f,.04f),rear(.46f,.326f,.04f),body,7);
+  q(rear(0,.44f,.012f),rear(.202f,.44f,.012f),rear(.2f,.556f,.012f),rear(0,.556f,.012f),0xe9d9b4);
+  for(int j=0;j<5;j++){
+   float x=.034f+j*.051f;
+   q(rear(x,.451f,.017f),rear(x+.019f,.451f,.017f),rear(x+.019f,.538f,.017f),rear(x,.538f,.017f),trim);
+  }
+  for(float j:{.665f,.835f}){
+   auto pt=[&](int i,float r,float d){return rear(j+r*cosf(i*.523599f),.416f+r*sinf(i*.523599f),d);};
+   for(int i=0;i<12;i++){
+    q(pt(i,.082f,.05f),pt(i+1,.082f,.05f),pt(i+1,.066f,.074f),pt(i,.066f,.074f),0xa6b7c5);
+    tri(pt(i,.066f,.074f),pt(i+1,.066f,.074f),rear(j,.416f,g.boosting?1.16f:.068f),g.boosting?ice:0x060712,g.boosting?3:4);
+   }
+  }
+  for(float wheel:{-1.44f,1.43f}){
+   auto rim=[&](float x,int i){return P3{s*x,.398f+.398f*cosf(i*.392699f),wheel+.398f*sinf(i*.392699f)};};
+   for(int i=0;i<16;i++){
+    q(rim(.825f,i),rim(1.106f,i),rim(1.106f,i+1),rim(.825f,i+1),0x0d1018);
+    tri(rim(1.106f,i),rim(1.106f,i+1),P3{s*1.106f,.398f,wheel},0x12131c,4);
+   }
+  }
+ }
+ Batch b;
+
+ auto part=[&](float x,float y,float z,float w,float h,float d,uint32_t col,int kind=4){
+  box(b,wx+x*cs+z*sn,y+x*roll,g.z+z*cs-x*sn,w,h,d,col,kind,angle);
+ };
+ for(int s:{-1,1}){
+  part(s*.665f,1.063f,-1.998f,.046f,.29f,.115f,trim);
+  part(s*1.09f,1.19f,-1.94f,.045f,.16f,.43f,body);
+  part(s*1.115f,1.027f,.52f,.195f,.105f,.25f,body);
+  for(int j=0;j<3;j++)part(s*(.154f+j*.134f),.222f,-2.204f,.027f,.18f,.34f,0x475162);
+ }
+ part(0,1.209f,-1.955f,2.198f,.052f,.327f,trim);
+ part(0,1.211f,-2.126f,2.14f,.018f,.018f,ice,3);
+ for(int j=0;j<4;j++)part(0,1.025f+j*.071f,-1.46f+j*.151f,1.528f,.039f,.087f,trim);
+ std::vector<V> tmp;emit(b,tmp);out.insert(out.end(),tmp.begin(),tmp.end());
+}
+static void playerMesh(const Game& g,std::vector<V>& out,CarCache& cache){
+ if(g.model>=12)cache.append(g,g.model,out);
+ else if(g.model==0)sportsCar(g,out);
+ else garageCar(g,g.model,out);
+}
+struct Buf{VkBuffer b{};VkDeviceMemory mem{};void* ptr{};};
+struct Acc{VkAccelerationStructureKHR h{};Buf storage;};
+struct Img{VkImage im{};VkDeviceMemory mem{};VkImageView view{};};
+struct Frame{float eye[4],lens[4],action[4],params[4],base[4],climate[4],sunlight[4],cycle[4];};
+static_assert(sizeof(Frame)==128);
+struct Renderer {
+ VkInstance instance{};VkSurfaceKHR surface{};ANativeWindow* window{};AAssetManager* files{};
+ VkPhysicalDevice gpu{};VkDevice dev{};VkQueue queue{};uint32_t family{};
+ VkSurfaceFormatKHR sf{};VkExtent2D size{},internal{};
+ VkSwapchainKHR swap{};std::vector<VkImageView> views;std::vector<VkFramebuffer> fbs;
+ VkCommandPool pool{};VkCommandBuffer cb{};std::vector<VkSemaphore> sent;
+ struct Flight {VkCommandBuffer commands{};VkFence done{};VkSemaphore acquired{};};
+ Flight flight[2];unsigned frameNo=0;
+ VkRenderPass pass{},present{};VkPipelineLayout layout{},screenLayout{};VkPipeline pipe{},screen{},decal{};
+ VkDescriptorPool descPool{};VkDescriptorSetLayout rtLayout{},texLayout{};VkDescriptorSet rtSet{},texSet[2]{};
+ Img target[2],depth,clouds;VkSampler sampler{},cloudSampler{};VkFramebuffer fb[2]{};Buf town,instances,scratch;VkDeviceAddress scratchAddress{};
+ // Each frame has its own host-visible instance region and vertex range.
+ // GPU scratch and acceleration structures are ordered by begin() and configure().
+ static constexpr uint32_t rtCapacity=10;
+ static constexpr size_t instanceStride=rtCapacity*sizeof(VkAccelerationStructureInstanceKHR);
+ static_assert(instanceStride%16==0);
+ size_t instanceOffset=0;
+ std::array<VkAccelerationStructureInstanceKHR,rtCapacity> scene{};
+ uint32_t fixedCount=0;
+ Acc blas[Stream::base[1]],vehicles,tlas;bool rt=false;std::string model;
+ PFN_vkGetBufferDeviceAddress addressOf{};
+ PFN_vkCreateAccelerationStructureKHR makeAS{};
+ PFN_vkGetAccelerationStructureBuildSizesKHR getSizes{};
+ PFN_vkCmdBuildAccelerationStructuresKHR buildAS{};
+ PFN_vkGetAccelerationStructureDeviceAddressKHR getASAddress{};
+ PFN_vkDestroyAccelerationStructureKHR destroyAS{};
+ Stream::Cache<V> cache{generateMesh};
+ bool dirty[Stream::base[1]]{};
+ int weather=0;
+ Tour tour;
+ bool touring=false,restoreCity=false,lastPreview=false;
+ int roadPart=-1,theme=0;
+ uint32_t roadVertices=0;
+ float roadX=0,roadZ=0;
+ static constexpr uint32_t maxRoad=61440;
+ std::vector<V> ribbon;
+ bool loadRoute(const std::vector<float>& xy,int style){
+  Tour next;
+  if(!next.load(xy))return false;
+  if(!touring)parkedCity=sim;
+  tour=std::move(next);
+  touring=true;roadPart=-1;theme=style;bench=0;
+  tour.start(sim);
+  __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Route built: points=%zu theme=%d length=%.1f m",xy.size()/2,theme,tour.length);
+  return true;
+ }
+ void leaveRoute(){
+  if(!touring)return;
+  touring=false;restoreCity=true;
+  parkedCity.setTraffic(sim.trafficLevel);
+  parkedCity.setTime(sim.hour,sim.autoTime);
+  sim=parkedCity;roadPart=-1;
+ }
+ VkAccelerationStructureInstanceKHR instanceFor(Acc& structure,uint32_t vertex,float x=0,float z=0){
+  VkAccelerationStructureDeviceAddressInfoKHR ai{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR};
+  ai.accelerationStructure=structure.h;
+  VkAccelerationStructureInstanceKHR inst{};
+  inst.mask=255;inst.flags=VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
+  inst.accelerationStructureReference=getASAddress(dev,&ai);
+  inst.instanceCustomIndex=vertex;
+  for(int i=0;i<3;i++)inst.transform.matrix[i][i]=1;
+  inst.transform.matrix[0][3]=x;inst.transform.matrix[2][3]=z;
+  return inst;
+ }
+ void commitRoute(){
+  constexpr uint32_t block=Stream::tileVerts(0);
+  static_assert(maxRoad<=block*3);
+  fixedCount=0;
+  for(uint32_t first=0;first<roadVertices;first+=block){
+   const uint32_t base=Stream::maxVertices+first;
+   const uint32_t n=std::min(block,roadVertices-first);
+   auto& route=blas[fixedCount];
+   configure(route,triangles(base,n),n/3,false);
+   dirty[fixedCount]=true;
+   scene[fixedCount++]=instanceFor(route,base);
+  }
+ }
+ float skyTime=0;
+ int nextSample=0;
+ bool wasMoving=false;
+ CarCache primaryCache, rivalCache;
+ Game beforeRace;
+ bool raceFromTour=false;
+ Duel duel;
+ Stage stage;
+ Pace history;
+ FrameTiming timing;
+ Refit vehicleRefit,sceneRefit;
+ SkyHistory previousSky;
+ #include "DrawBatch.h"
+ Headlights lamps;
+ int lampMode=-1;
+ bool ghostSeen=false;
+ Game sim,parkedCity; Batch objects;std::vector<V> vertices,glows;
+ int rays=0;bool wasPaused=true;
+ using Time=std::chrono::steady_clock;Time::time_point last{};
+ uint32_t memType(uint32_t mask,VkMemoryPropertyFlags props){
+  VkPhysicalDeviceMemoryProperties m;vkGetPhysicalDeviceMemoryProperties(gpu,&m);
+  for(uint32_t i=0;i<m.memoryTypeCount;i++)if((mask&(1u<<i))&&(m.memoryTypes[i].propertyFlags&props)==props)return i;
+  throw std::runtime_error("GPU memory type unavailable");
+ }
+ Buf buffer(VkDeviceSize bytes,VkBufferUsageFlags use,bool cpu){
+  Buf r{};
+  try{
+  VkBufferCreateInfo b{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};b.size=bytes;b.usage=use;
+  CK(vkCreateBuffer(dev,&b,nullptr,&r.b));VkMemoryRequirements req;vkGetBufferMemoryRequirements(dev,r.b,&req);
+  VkMemoryAllocateFlagsInfo fl{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO};fl.flags=VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
+  VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};ai.allocationSize=req.size;ai.memoryTypeIndex=memType(req.memoryTypeBits,cpu?VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT|VK_MEMORY_PROPERTY_HOST_COHERENT_BIT:VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+  if(use&VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT)ai.pNext=&fl;
+  CK(vkAllocateMemory(dev,&ai,nullptr,&r.mem));CK(vkBindBufferMemory(dev,r.b,r.mem,0));
+  if(cpu)CK(vkMapMemory(dev,r.mem,0,bytes,0,&r.ptr));return r;
+  }catch(...){drop(r);throw;}
+ }
+ void drop(Buf& b){if(b.ptr)vkUnmapMemory(dev,b.mem);vkDestroyBuffer(dev,b.b,nullptr);vkFreeMemory(dev,b.mem,nullptr);b={};}
+ VkDeviceAddress addr(Buf& b){VkBufferDeviceAddressInfo ai{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO};ai.buffer=b.b;return addressOf(dev,&ai);}
+ void begin(){
+  CK(vkResetCommandBuffer(cb,0));VkCommandBufferBeginInfo start{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};start.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;CK(vkBeginCommandBuffer(cb,&start));
+  // CPU recording overlaps the preceding GPU frame. Serialize use of the
+  // shared scene/post targets, AS storage and scratch on the graphics queue.
+  VkMemoryBarrier m{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+  m.srcAccessMask=VK_ACCESS_MEMORY_WRITE_BIT;
+  m.dstAccessMask=VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT;
+  vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,0,1,&m,0,nullptr,0,nullptr);
+ }
+ VkAccelerationStructureGeometryKHR triangles(uint32_t first,uint32_t count){
+  VkAccelerationStructureGeometryKHR g{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
+  g.geometryType=VK_GEOMETRY_TYPE_TRIANGLES_KHR;g.flags=VK_GEOMETRY_OPAQUE_BIT_KHR;
+  auto& tri=g.geometry.triangles;tri.sType=VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
+  tri.vertexFormat=VK_FORMAT_R32G32B32_SFLOAT;tri.vertexData.deviceAddress=addr(town)+first*sizeof(V);
+  tri.vertexStride=sizeof(V);tri.maxVertex=count-1;tri.indexType=VK_INDEX_TYPE_NONE_KHR;
+  return g;
+ }
+ VkAccelerationStructureGeometryKHR topGeometry(unsigned slot=0){
+  VkAccelerationStructureGeometryKHR g{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
+  g.geometryType=VK_GEOMETRY_TYPE_INSTANCES_KHR;
+  g.geometry.instances.sType=VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
+  g.geometry.instances.data.deviceAddress=addr(instances)+instanceOffset+slot*instanceStride;return g;
+ }
+ VkDeviceSize configure(Acc& a,VkAccelerationStructureGeometryKHR g,uint32_t count,bool allocate,bool update=false){
+  VkAccelerationStructureBuildGeometryInfoKHR bi{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
+  bi.type=g.geometryType==VK_GEOMETRY_TYPE_INSTANCES_KHR?VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR:VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR;
+  const bool dynamic=&a==&vehicles||&a==&tlas;
+  bi.flags=VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+  if(dynamic)bi.flags|=VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR;
+  bi.geometryCount=1;bi.pGeometries=&g;bi.mode=VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR;
+  if(allocate){
+   VkAccelerationStructureBuildSizesInfoKHR need{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
+   getSizes(dev,VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,&bi,&count,&need);
+   a.storage=buffer(need.accelerationStructureSize,VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR|VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,false);
+   VkAccelerationStructureCreateInfoKHR ci{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR};
+   ci.type=bi.type;ci.buffer=a.storage.b;ci.size=need.accelerationStructureSize;CK(makeAS(dev,&ci,nullptr,&a.h));
+   return dynamic?std::max(need.buildScratchSize,need.updateScratchSize):need.buildScratchSize;
+  }
+  if(update&&dynamic){
+   bi.mode=VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR;
+   bi.srcAccelerationStructure=a.h;
+  }
+  bi.dstAccelerationStructure=a.h;bi.scratchData.deviceAddress=scratchAddress;
+  VkAccelerationStructureBuildRangeInfoKHR range{count,0,0,0};const auto* ptr=&range;
+  buildAS(cb,1,&bi,&ptr);
+  VkMemoryBarrier sync{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+  sync.srcAccessMask=VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR|VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+  sync.dstAccessMask=VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR|VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+  vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR|VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,0,1,&sync,0,nullptr,0,nullptr);
+  return 0;
+ }
+ void acceleration(){
+#define LOAD(field,fn) field=(PFN_##fn)vkGetDeviceProcAddr(dev,#fn);if(!field)throw std::runtime_error(#fn)
+  LOAD(addressOf,vkGetBufferDeviceAddress);LOAD(makeAS,vkCreateAccelerationStructureKHR);
+  LOAD(getSizes,vkGetAccelerationStructureBuildSizesKHR);LOAD(buildAS,vkCmdBuildAccelerationStructuresKHR);
+  LOAD(getASAddress,vkGetAccelerationStructureDeviceAddressKHR);LOAD(destroyAS,vkDestroyAccelerationStructureKHR);
+#undef LOAD
+  instances=buffer(2*instanceStride+15,VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR|VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,true);
+  instanceOffset=(16-(addr(instances)&15))&15;
+  VkDeviceSize bytes=configure(tlas,topGeometry(),rtCapacity,true);
+  static_assert(Stream::maxVertices+maxRoad<(1u<<24));
+  bytes=std::max(bytes,configure(vehicles,triangles(0,Stream::dynamicSlots),Stream::dynamicSlots/3,true));
+  constexpr uint32_t maxCount=Stream::tileVerts(0);
+  for(auto& a:blas)bytes=std::max(bytes,configure(a,triangles(0,maxCount),maxCount/3,true));
+  VkPhysicalDeviceAccelerationStructurePropertiesKHR asp{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
+  VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};props.pNext=&asp;vkGetPhysicalDeviceProperties2(gpu,&props);
+  uint64_t align=asp.minAccelerationStructureScratchOffsetAlignment;
+  scratch=buffer(bytes+align,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,false);
+  scratchAddress=(addr(scratch)+align-1)&~(align-1);
+ }
+ // Translate the nine closest BLAS into the same local frame as the rasterizer.
+ void commitScene(){
+  fixedCount=0;
+  for(const auto& t:cache.live.chunks)if(!t.lod){
+   if(fixedCount>=rtCapacity-1)throw std::runtime_error("Scene instance capacity");
+   scene[fixedCount++]=instanceFor(blas[t.slot],t.offset(),cache.live.dx(t),cache.live.dz(t));
+  }
+ }
+ void commitVehicles(unsigned slot,uint32_t first,uint32_t count,bool cut){
+  if(!count||count%3||count>Stream::dynamicSlots)throw std::runtime_error("Dynamic geometry");
+  // Exclude transparent light sprites, ghosts and the full-screen triangle.
+  configure(vehicles,triangles(first,count),count/3,false,vehicleRefit.use(count/3,cut));
+  scene[fixedCount]=instanceFor(vehicles,first);
+  auto* dest=static_cast<unsigned char*>(instances.ptr)+instanceOffset+slot*instanceStride;
+  memcpy(dest,scene.data(),sizeof(scene[0])*(fixedCount+1));
+  configure(tlas,topGeometry(slot),fixedCount+1,false,sceneRefit.use(fixedCount+1,cut));
+ }
+ VkImageView view(VkImage im,VkFormat fmt,bool depthImage=false,bool volume=false){
+  VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};vi.image=im;vi.viewType=volume?VK_IMAGE_VIEW_TYPE_3D:VK_IMAGE_VIEW_TYPE_2D;vi.format=fmt;
+  vi.subresourceRange.aspectMask=depthImage?VK_IMAGE_ASPECT_DEPTH_BIT:VK_IMAGE_ASPECT_COLOR_BIT;vi.subresourceRange.levelCount=vi.subresourceRange.layerCount=1;
+  VkImageView result;CK(vkCreateImageView(dev,&vi,nullptr,&result));return result;
+ }
+ Img image(VkFormat format,bool isZ,uint32_t volume=0){
+  Img i;VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};ci.imageType=VK_IMAGE_TYPE_2D;ci.format=format;ci.extent={internal.width,internal.height,1};
+  ci.mipLevels=ci.arrayLayers=1;ci.samples=VK_SAMPLE_COUNT_1_BIT;ci.tiling=VK_IMAGE_TILING_OPTIMAL;
+  ci.usage=isZ?VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT:VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT;
+  if(volume){
+   ci.imageType=VK_IMAGE_TYPE_3D;ci.extent={volume,volume,volume};
+   ci.usage=VK_IMAGE_USAGE_TRANSFER_DST_BIT|VK_IMAGE_USAGE_SAMPLED_BIT;
+  }
+  CK(vkCreateImage(dev,&ci,nullptr,&i.im));VkMemoryRequirements req;vkGetImageMemoryRequirements(dev,i.im,&req);
+  VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};ai.memoryTypeIndex=memType(req.memoryTypeBits,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);ai.allocationSize=req.size;
+  CK(vkAllocateMemory(dev,&ai,nullptr,&i.mem));CK(vkBindImageMemory(dev,i.im,i.mem,0));i.view=view(i.im,format,isZ,volume!=0);return i;
+ }
+ VkRenderPass renderpass(bool final){
+  VkAttachmentDescription at[2]{};at[0].format=final?sf.format:VK_FORMAT_R8G8B8A8_UNORM;at[0].samples=VK_SAMPLE_COUNT_1_BIT;
+  at[0].loadOp=VK_ATTACHMENT_LOAD_OP_CLEAR;at[0].storeOp=VK_ATTACHMENT_STORE_OP_STORE;at[0].stencilLoadOp=VK_ATTACHMENT_LOAD_OP_DONT_CARE;at[0].stencilStoreOp=VK_ATTACHMENT_STORE_OP_DONT_CARE;
+  at[0].finalLayout=final?VK_IMAGE_LAYOUT_PRESENT_SRC_KHR:VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  at[1]=at[0];at[1].format=VK_FORMAT_D32_SFLOAT;at[1].storeOp=VK_ATTACHMENT_STORE_OP_DONT_CARE;at[1].finalLayout=VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+  VkAttachmentReference col{0,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL},z{1,VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
+  VkSubpassDescription sub{};sub.pipelineBindPoint=VK_PIPELINE_BIND_POINT_GRAPHICS;sub.colorAttachmentCount=1;sub.pColorAttachments=&col;if(!final)sub.pDepthStencilAttachment=&z;
+  VkSubpassDependency dep{};dep.srcSubpass=0;dep.dstSubpass=VK_SUBPASS_EXTERNAL;dep.srcStageMask=VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;dep.srcAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+  dep.dstStageMask=VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;dep.dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
+  VkRenderPassCreateInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};rp.attachmentCount=final?1:2;rp.pAttachments=at;rp.subpassCount=1;rp.pSubpasses=&sub;
+  if(!final){rp.dependencyCount=1;rp.pDependencies=&dep;}
+  VkRenderPass r;CK(vkCreateRenderPass(dev,&rp,nullptr,&r));return r;
+ }
+ VkFramebuffer framebuf(VkRenderPass rp,VkImageView* arr,int n,VkExtent2D dims){
+  VkFramebufferCreateInfo f{VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO};f.renderPass=rp;f.attachmentCount=n;f.pAttachments=arr;f.width=dims.width;f.height=dims.height;f.layers=1;
+  VkFramebuffer result;CK(vkCreateFramebuffer(dev,&f,nullptr,&result));return result;
+ }
+ VkShaderModule shader(const char* name){
+  AAsset* asset=AAssetManager_open(files,name,AASSET_MODE_BUFFER);if(!asset)throw std::runtime_error(name);
+  VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};info.codeSize=AAsset_getLength(asset);std::vector<uint32_t> src(info.codeSize/4);
+  AAsset_read(asset,src.data(),info.codeSize);AAsset_close(asset);info.pCode=src.data();
+  VkShaderModule result;CK(vkCreateShaderModule(dev,&info,nullptr,&result));return result;
+ }
+ VkPipeline pipeline(bool post,bool glow=false){
+  VkShaderModule vs=shader(post?"post.vert.spv":"street.vert.spv"),fs=shader(post?"post.frag.spv":glow?"traffic.frag.spv":rt?"rt.spv":"street.frag.spv");
+  VkPipelineShaderStageCreateInfo stages[2]{};
+  for(int j=0;j<2;j++){auto& s=stages[j];s.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;s.module=j?fs:vs;s.pName="main";s.stage=j?VK_SHADER_STAGE_FRAGMENT_BIT:VK_SHADER_STAGE_VERTEX_BIT;}
+  VkVertexInputBindingDescription bind{0,sizeof(V),VK_VERTEX_INPUT_RATE_VERTEX};
+  VkVertexInputAttributeDescription attr[]={{0,0,VK_FORMAT_R32G32B32_SFLOAT,0},{1,0,VK_FORMAT_R32_UINT,12},{2,0,VK_FORMAT_R32G32B32_SFLOAT,16},{3,0,VK_FORMAT_R32_UINT,28}};
+  VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+  if(!post){vi.vertexBindingDescriptionCount=1;vi.pVertexBindingDescriptions=&bind;vi.vertexAttributeDescriptionCount=4;vi.pVertexAttributeDescriptions=attr;}
+  VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};ia.topology=VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+  VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};vp.viewportCount=vp.scissorCount=1;
+  VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};rs.lineWidth=1;rs.polygonMode=VK_POLYGON_MODE_FILL;
+  VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};ms.rasterizationSamples=VK_SAMPLE_COUNT_1_BIT;
+  VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};ds.depthTestEnable=ds.depthWriteEnable=!post;ds.depthCompareOp=VK_COMPARE_OP_LESS_OR_EQUAL;
+  VkPipelineColorBlendAttachmentState blend{};blend.colorWriteMask=15;
+  if(glow){
+   ds.depthWriteEnable=false;
+   blend.blendEnable=true;blend.srcColorBlendFactor=VK_BLEND_FACTOR_ONE;
+   blend.dstColorBlendFactor=VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+   blend.srcAlphaBlendFactor=VK_BLEND_FACTOR_ONE;blend.dstAlphaBlendFactor=VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+  }
+  VkPipelineColorBlendStateCreateInfo bs{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};bs.attachmentCount=1;bs.pAttachments=&blend;
+  VkDynamicState dyn[]={VK_DYNAMIC_STATE_VIEWPORT,VK_DYNAMIC_STATE_SCISSOR};
+  VkPipelineDynamicStateCreateInfo dyns{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};dyns.dynamicStateCount=2;dyns.pDynamicStates=dyn;
+  VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};info.stageCount=2;info.pStages=stages;info.pVertexInputState=&vi;info.pInputAssemblyState=&ia;
+  info.pViewportState=&vp;info.pRasterizationState=&rs;info.pMultisampleState=&ms;info.pDepthStencilState=&ds;info.pColorBlendState=&bs;info.pDynamicState=&dyns;
+  info.layout=post?screenLayout:layout;info.renderPass=post?present:pass;
+  VkPipeline result;CK(vkCreateGraphicsPipelines(dev,VK_NULL_HANDLE,1,&info,nullptr,&result));
+  vkDestroyShaderModule(dev,vs,nullptr);vkDestroyShaderModule(dev,fs,nullptr);return result;
+ }
+ void uploadClouds(){
+  constexpr uint32_t dim=128,bytes=dim*dim*dim*4;
+  clouds=image(VK_FORMAT_R8G8B8A8_UNORM,false,dim);
+  Buf staging=buffer(bytes,VK_BUFFER_USAGE_TRANSFER_SRC_BIT,true);
+  try{
+   AAsset* data=AAssetManager_open(files,"clouds.bin",AASSET_MODE_BUFFER);
+   if(!data)throw std::runtime_error("Missing clouds.bin");
+   bool ok=AAsset_getLength(data)==bytes&&AAsset_read(data,staging.ptr,bytes)==bytes;
+   AAsset_close(data);
+   if(!ok)throw std::runtime_error("Invalid cloud volume");
+   cb=flight[0].commands;
+   begin();
+   VkImageMemoryBarrier change{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+   change.srcQueueFamilyIndex=change.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
+   change.image=clouds.im;change.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
+   change.newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+   change.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+   vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&change);
+   VkBufferImageCopy part{};part.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};part.imageExtent={dim,dim,dim};
+   vkCmdCopyBufferToImage(cb,staging.b,clouds.im,change.newLayout,1,&part);
+   change.oldLayout=change.newLayout;change.newLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+   change.srcAccessMask=change.dstAccessMask;change.dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
+   vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,0,0,nullptr,0,nullptr,1,&change);
+   // The first frame rejects history but its descriptor must have a legal layout.
+   change.image=target[1].im;change.oldLayout=VK_IMAGE_LAYOUT_UNDEFINED;
+   change.srcAccessMask=0;
+   vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,0,0,nullptr,0,nullptr,1,&change);
+   CK(vkEndCommandBuffer(cb));
+   VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};submit.commandBufferCount=1;submit.pCommandBuffers=&cb;
+   CK(vkQueueSubmit(queue,1,&submit,VK_NULL_HANDLE));CK(vkQueueWaitIdle(queue));
+  }catch(...){drop(staging);throw;}
+  drop(staging);
+ }
+ void descriptors(){
+  VkDescriptorPoolSize poolSizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,5},{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1},{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1}};
+  VkDescriptorPoolCreateInfo p{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};p.maxSets=3;p.poolSizeCount=rt?3:1;p.pPoolSizes=poolSizes;
+  CK(vkCreateDescriptorPool(dev,&p,nullptr,&descPool));
+  VkSamplerCreateInfo sam{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};sam.minFilter=sam.magFilter=VK_FILTER_LINEAR;sam.addressModeU=sam.addressModeV=sam.addressModeW=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+  CK(vkCreateSampler(dev,&sam,nullptr,&sampler));
+  sam.addressModeU=sam.addressModeV=sam.addressModeW=VK_SAMPLER_ADDRESS_MODE_REPEAT;
+  CK(vkCreateSampler(dev,&sam,nullptr,&cloudSampler));
+  for(int i=0;i<2;i++){
+   auto& setLayout=i?texLayout:rtLayout;
+   // Binding 2 is present on all scene devices. Only expose 0 and 1 with RayQuery.
+   const bool accel=!i&&rt;
+   VkDescriptorSetLayoutBinding bindings[]={
+    {i?0u:2u,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
+    {0,VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
+    {1,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr}};
+   VkDescriptorSetLayoutCreateInfo l{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};l.bindingCount=i?2:accel?3:1;
+   if(i)bindings[1]={1,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr};l.pBindings=bindings;
+   CK(vkCreateDescriptorSetLayout(dev,&l,nullptr,&setLayout));
+   VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+   alloc.descriptorPool=descPool;alloc.descriptorSetCount=1;alloc.pSetLayouts=&setLayout;
+   if(i){
+    for(int j=0;j<2;j++){
+     CK(vkAllocateDescriptorSets(dev,&alloc,&texSet[j]));
+     VkDescriptorImageInfo info[2]{};VkWriteDescriptorSet write[2]{};
+     for(int k=0;k<2;k++){
+      info[k]={sampler,target[j^k].view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+      write[k].sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;write[k].dstSet=texSet[j];
+      write[k].dstBinding=k;write[k].descriptorCount=1;write[k].descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+      write[k].pImageInfo=&info[k];
+     }
+     vkUpdateDescriptorSets(dev,2,write,0,nullptr);
+    }
+   }else{
+   CK(vkAllocateDescriptorSets(dev,&alloc,&rtSet));
+   VkDescriptorImageInfo imageInfo{cloudSampler,clouds.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+   VkWriteDescriptorSetAccelerationStructureKHR as{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR};as.accelerationStructureCount=1;as.pAccelerationStructures=&tlas.h;
+   VkDescriptorBufferInfo sb{town.b,0,VK_WHOLE_SIZE};
+   VkWriteDescriptorSet writes[3]{};
+   for(unsigned j=0;j<l.bindingCount;j++){
+    auto& w=writes[j];w.sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;w.dstSet=rtSet;
+    w.dstBinding=bindings[j].binding;w.descriptorType=bindings[j].descriptorType;w.descriptorCount=1;
+   }
+   writes[0].pImageInfo=&imageInfo;writes[1].pNext=&as;writes[2].pBufferInfo=&sb;
+   vkUpdateDescriptorSets(dev,l.bindingCount,writes,0,nullptr);
+   }
+   VkPushConstantRange range{VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(Frame)};
+   VkPipelineLayoutCreateInfo li{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};li.setLayoutCount=1;li.pSetLayouts=&setLayout;li.pushConstantRangeCount=1;li.pPushConstantRanges=&range;
+   CK(vkCreatePipelineLayout(dev,&li,nullptr,i?&screenLayout:&layout));
+  }
+ }
+ void init(ANativeWindow* w,AAssetManager* am,bool tryRT){
+  window=w;files=am;sim.reset();
+  VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};app.pApplicationName="NeonDrive";
+  uint32_t ver=0;CK(vkEnumerateInstanceVersion(&ver));app.apiVersion=std::min(ver,VK_API_VERSION_1_2);
+  const char* ie[]={"VK_KHR_surface","VK_KHR_android_surface"};
+  VkInstanceCreateInfo ii{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};ii.pApplicationInfo=&app;ii.enabledExtensionCount=2;ii.ppEnabledExtensionNames=ie;
+  CK(vkCreateInstance(&ii,nullptr,&instance));VkAndroidSurfaceCreateInfoKHR ai{VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR};ai.window=w;CK(vkCreateAndroidSurfaceKHR(instance,&ai,nullptr,&surface));
+  uint32_t n=0;CK(vkEnumeratePhysicalDevices(instance,&n,nullptr));if(!n)throw std::runtime_error("Vulkan GPU missing");
+  std::vector<VkPhysicalDevice> gs(n);CK(vkEnumeratePhysicalDevices(instance,&n,gs.data()));gpu=gs[0];
+  VkPhysicalDeviceProperties prop;vkGetPhysicalDeviceProperties(gpu,&prop);model=prop.deviceName;
+  vkGetPhysicalDeviceQueueFamilyProperties(gpu,&n,nullptr);std::vector<VkQueueFamilyProperties> queues(n);vkGetPhysicalDeviceQueueFamilyProperties(gpu,&n,queues.data());
+  for(family=0;family<n;family++){VkBool32 ok;CK(vkGetPhysicalDeviceSurfaceSupportKHR(gpu,family,surface,&ok));if(ok&&(queues[family].queueFlags&VK_QUEUE_GRAPHICS_BIT))break;}
+  if(family==n)throw std::runtime_error("No Vulkan surface queue");
+  CK(vkEnumerateDeviceExtensionProperties(gpu,nullptr,&n,nullptr));std::vector<VkExtensionProperties> list(n);CK(vkEnumerateDeviceExtensionProperties(gpu,nullptr,&n,list.data()));
+  const char* ext[]={"VK_KHR_swapchain","VK_KHR_ray_query","VK_KHR_acceleration_structure","VK_KHR_deferred_host_operations"};
+  rt=tryRT&&prop.apiVersion>=VK_API_VERSION_1_2&&app.apiVersion>=VK_API_VERSION_1_2&&(queues[family].queueFlags&VK_QUEUE_COMPUTE_BIT);
+  for(auto e:ext){bool has=false;for(auto& item:list)has|=!strcmp(e,item.extensionName);rt&=has;}
+  VkPhysicalDeviceRayQueryFeaturesKHR rq{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
+  VkPhysicalDeviceAccelerationStructureFeaturesKHR as{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
+  VkPhysicalDeviceBufferDeviceAddressFeatures ba{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES};
+  if(rt){
+   VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+   features.pNext=&ba;ba.pNext=&as;as.pNext=&rq;vkGetPhysicalDeviceFeatures2(gpu,&features);
+   rt=rq.rayQuery&&as.accelerationStructure&&ba.bufferDeviceAddress;
+   ba.bufferDeviceAddressCaptureReplay=ba.bufferDeviceAddressMultiDevice=VK_FALSE;
+   as.accelerationStructureCaptureReplay=as.accelerationStructureHostCommands=as.accelerationStructureIndirectBuild=as.descriptorBindingAccelerationStructureUpdateAfterBind=VK_FALSE;
+  }
+  rays=rt?2:0;
+  float priority=1;VkDeviceQueueCreateInfo qi{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};qi.queueFamilyIndex=family;qi.queueCount=1;qi.pQueuePriorities=&priority;
+  VkDeviceCreateInfo di{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};di.queueCreateInfoCount=1;di.pQueueCreateInfos=&qi;di.enabledExtensionCount=rt?4:1;di.ppEnabledExtensionNames=ext;
+  VkPhysicalDeviceFeatures drawFeatures{};
+  enableDrawBatch(prop,drawFeatures,queues[family].queueFlags);di.pEnabledFeatures=&drawFeatures;
+  if(rt)di.pNext=&ba;
+  CK(vkCreateDevice(gpu,&di,nullptr,&dev));vkGetDeviceQueue(dev,family,0,&queue);
+  VkSurfaceCapabilitiesKHR caps;CK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu,surface,&caps));
+  CK(vkGetPhysicalDeviceSurfaceFormatsKHR(gpu,surface,&n,nullptr));std::vector<VkSurfaceFormatKHR> formats(n);CK(vkGetPhysicalDeviceSurfaceFormatsKHR(gpu,surface,&n,formats.data()));
+  sf=formats.at(0);for(auto f:formats)if(f.format==VK_FORMAT_R8G8B8A8_UNORM||f.format==VK_FORMAT_B8G8R8A8_UNORM){sf=f;break;}
+  size={(uint32_t)ANativeWindow_getWidth(w),(uint32_t)ANativeWindow_getHeight(w)};
+  if(caps.currentExtent.width!=UINT32_MAX){size=caps.currentExtent;if(size.height>size.width&&ANativeWindow_getWidth(w)>ANativeWindow_getHeight(w))std::swap(size.width,size.height);}
+  internal=size;
+  VkSwapchainCreateInfoKHR sc{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};sc.surface=surface;sc.minImageCount=std::max(3u,caps.minImageCount);
+  if(caps.maxImageCount)sc.minImageCount=std::min(sc.minImageCount,caps.maxImageCount);
+  sc.imageFormat=sf.format;sc.imageColorSpace=sf.colorSpace;sc.imageExtent=size;sc.imageArrayLayers=1;sc.imageUsage=VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+  sc.preTransform=(caps.supportedTransforms&VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)?VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR:caps.currentTransform;
+  sc.compositeAlpha=(caps.supportedCompositeAlpha&VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)?VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR:VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+  sc.presentMode=VK_PRESENT_MODE_FIFO_KHR;sc.clipped=VK_TRUE;CK(vkCreateSwapchainKHR(dev,&sc,nullptr,&swap));
+  CK(vkGetSwapchainImagesKHR(dev,swap,&n,nullptr));std::vector<VkImage> imgs(n);CK(vkGetSwapchainImagesKHR(dev,swap,&n,imgs.data()));
+  VkSemaphoreCreateInfo sem{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};for(auto& f:flight)CK(vkCreateSemaphore(dev,&sem,nullptr,&f.acquired));
+  VkFenceCreateInfo f{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};f.flags=VK_FENCE_CREATE_SIGNALED_BIT;for(auto& unit:flight)CK(vkCreateFence(dev,&f,nullptr,&unit.done));
+  pass=renderpass(false);present=renderpass(true);
+  sent.resize(n);for(uint32_t i=0;i<n;i++){views.push_back(view(imgs[i],sf.format));fbs.push_back(framebuf(present,&views.back(),1,size));CK(vkCreateSemaphore(dev,&sem,nullptr,&sent[i]));}
+  depth=image(VK_FORMAT_D32_SFLOAT,true);
+  for(int i=0;i<2;i++){
+   target[i]=image(VK_FORMAT_R8G8B8A8_UNORM,false);
+   VkImageView tv[]={target[i].view,depth.view};
+   fb[i]=framebuf(pass,tv,2,internal);
+  }
+  VkCommandPoolCreateInfo cp{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};cp.queueFamilyIndex=family;cp.flags=VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;CK(vkCreateCommandPool(dev,&cp,nullptr,&pool));
+  VkCommandBufferAllocateInfo ca{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};ca.commandPool=pool;ca.commandBufferCount=1;ca.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY;for(auto& f0:flight)CK(vkAllocateCommandBuffers(dev,&ca,&f0.commands));
+  auto usage=VK_BUFFER_USAGE_VERTEX_BUFFER_BIT|(rt?(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT|VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR):0);
+  town=buffer((Stream::maxVertices+maxRoad)*sizeof(V),usage,true);
+  initDrawBatch();
+  vertices.reserve(Stream::dynamicSlots);
+  glows.reserve(32768);
+  objects.reserve(128);
+  if(rt)acceleration();
+  uploadClouds();descriptors();pipe=pipeline(false);screen=pipeline(true);decal=pipeline(false,true);
+  __android_log_print(ANDROID_LOG_INFO,"NeonDrive","%s RayQuery=%d",model.c_str(),int(rt));
+ }
+ int bench=0;
+ CombatClock combatClock;
+ int64_t lastRX=0,lastRZ=0;
+ std::vector<float> samples;
+ float duration=0,average=0,p99=0,worst=0,miss=0,oneLow=0;
+ void render(float steering,int keys,int command,float* stats,int64_t targetRX,int64_t targetRZ,float yaw,float lift,float zoom){
+  const bool travel=(command&0x40000000)!=0;
+  const bool preview=(keys&16)!=0;
+  int carId=(keys>>5)&15;
+  const int camera=(keys>>9)&3;
+  const bool photo=camera==3;
+  const bool orbit=preview||photo;
+  const int raceChoice=command-tw_neondrive_Main_RUN_SOLO;
+  const int course=command-tw_neondrive_Main_STAGE_START;
+  const bool timed=course>=0&&course<3;
+  if(timed||(raceChoice>=0&&raceChoice<=4)){
+   if(!sim.launchTest){
+    beforeRace=sim;raceFromTour=touring;
+    __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Race saved %s x=%.2f z=%.2f hour=%.2f",touring?"tour":"city",sim.x,sim.z,sim.hour);
+   }
+   sim.model=carId;restoreCity|=touring;touring=false;bench=0;
+   if(timed){
+    duel=Duel{};
+    stage.start(sim,course);
+    history.begin(stage,sim);ghostSeen=false;
+    __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Stage start id=%d car=%d length=%.1f gates=%d previous=%.3f",course,carId,stage.length,stage.count(),history.previousTime());
+   }else{
+    stage=Stage{};sim.standstill();
+    duel.reset(sim,raceChoice?11+raceChoice:-1);
+    __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Sprint start car=%d rival=%d",carId,duel.opponentId);
+   }
+  }else if(sim.launchTest&&command==tw_neondrive_Main_RUN_BACK){
+   history.clear();sim=beforeRace;touring=raceFromTour;roadPart=-1;duel=Duel{};stage=Stage{};
+   __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Race restored %s x=%.2f z=%.2f hour=%.2f",touring?"tour":"city",sim.x,sim.z,sim.hour);
+  }else if(sim.launchTest&&stage.id<0&&command==tw_neondrive_Main_RUN_ARM){
+   auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(Time::now().time_since_epoch()).count();
+   duel.arm(2.f+float(ms%1101)*.001f);
+  }
+  const auto& sprint=duel.player;
+  if(sim.model!=carId||preview!=lastPreview){
+   __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Garage ID=%d preview=%d",carId,int(preview));
+   lastPreview=preview;
+  }
+  sim.model=parkedCity.model=carId;
+  const int stamp=command-tw_neondrive_Main_VISIT;
+  const bool visiting=stamp>=0&&stamp<Scenic::slots;
+  struct Gateway {float x,z,yaw,hour;};
+  static constexpr Gateway stops[]={
+   {2,-1280,0,19.5f},{1002,-566,0,14.f},{2,5308,0,8.f},
+   {2,6590,0,11.f},{2,7810,0,15.5f},{-2860,6252,-Quarter,17.55f}
+  };
+  const int gateway=command-tw_neondrive_Main_DESTINATION;
+  const bool exploring=gateway>=0&&gateway<int(std::size(stops));
+  if(touring&&(exploring||visiting||command==34||travel||command==5||command==2||command==6))leaveRoute();
+  if(exploring){
+   const auto& dest=stops[gateway];
+   bench=0;sim.cruise=true;sim.teleport(dest.x,dest.z,dest.yaw,0,0);
+   sim.setTime(dest.hour,true);
+   __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Drive stop %d at %.1f %.1f heading %.2f hour %.2f",gateway,sim.x,sim.z,sim.angle,sim.hour);
+  }
+  if(visiting){
+   Scenic::visit(sim,stamp);bench=0;
+   __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Scenic visit=%d reached=%d at %.1f %.1f hour %.2f",stamp,Scenic::slot(sim),sim.x,sim.z,sim.hour);
+  }
+  if(touring&&command==35){tour.start(sim);roadPart=-1;}
+  if(travel){
+   float tx=float((command>>15)&32767)*4-50000,tz=float(command&32767)*4-50000;
+   const bool launchNorth=(tx==4.f||tx==0)&&tz==49800.f;
+   if(launchNorth)tx=2.25f;
+   const auto& plan=WorldDetail::planFor(targetRX,targetRZ);
+   const bool pass=std::abs(tx-plan.passX-52.f)<3&&std::abs(tz-plan.passZ-250.f)<3;
+   if(pass)tz=plan.passZ+248.f;
+   float heading=launchNorth?0.f:pass?Quarter:sim.angle;
+   sim.teleport(tx,tz,heading,targetRX,targetRZ);
+   bench=0;
+  }
+  if(command==tw_neondrive_Main_NEXT_LIGHT)command=10+Scenic::nextHour(sim.hour);
+  if(command==8){
+   if(touring)sim.trafficLevel=(sim.trafficLevel+1)%4;
+   else sim.setTraffic((sim.trafficLevel+1)%4);
+  }
+  if(command==7)weather=(weather+1)%4;
+  if(touring){
+   if(command==9){sim.phase=sim.hour;sim.autoTime=true;}
+   if(command>=10&&command<=33){sim.hour=float(command-10);sim.phase=sim.hour;sim.autoTime=false;}
+   if(command>=8&&command<=33)tour.sync(sim);
+  }else{
+   if(command==9)sim.setTime(sim.hour,true);
+   if(command>=10&&command<=33)sim.setTime(float(command-10),false);
+  }
+  if(command==5){
+   combatClock={};sim.setTime(8.f,true);skyTime=0;bench=1;samples.clear();duration=average=p99=worst=miss=oneLow=0;sim.reset(false);
+  }else if(command==6){bench=0;sim.reset();}
+  if(command==1)sim.reset(sim.cruise);
+  if(command==2){
+   if(sim.over||(sim.clock<.001f&&sim.z==-48.f&&sim.regionX==0&&sim.regionZ==0))sim.reset(!sim.cruise);
+   else{
+    bool loop=sim.onRing;
+    sim.cruise=!sim.cruise;
+    sim.teleport(sim.x,sim.z,sim.angle,sim.regionX,sim.regionZ);
+    sim.onRing=loop;
+   }
+  }
+  if(command==4&&rt)rays=rays?0:2;
+  unsigned slot=frameNo++%2;
+  const auto& flightFrame=flight[slot];cb=flightFrame.commands;
+  VkFence fence=flightFrame.done;VkSemaphore ready=flightFrame.acquired;
+  const uint32_t dynamicStart=Stream::mobileStart+slot*Stream::dynamicSlots;
+  CK(vkWaitForFences(dev,1,&fence,VK_TRUE,UINT64_MAX));
+  bool previousDone=false;
+  auto syncPrevious=[&](){
+   if(previousDone)return;
+   CK(vkWaitForFences(dev,1,&flight[1-slot].done,VK_TRUE,UINT64_MAX));
+   previousDone=true;
+  };
+  uint32_t idx;auto result=vkAcquireNextImageKHR(dev,swap,UINT64_MAX,ready,VK_NULL_HANDLE,&idx);
+  if(result!=VK_SUCCESS&&result!=VK_SUBOPTIMAL_KHR)throw std::runtime_error("Swapchain changed");
+  auto now=Time::now();float elapsed=last==Time::time_point{}?.016667f:std::chrono::duration<float>(now-last).count();last=now;
+  const float frameMs=elapsed*1000.f;
+  const bool paused=(keys&8)!=0||stage.finish>0||bench==2||(sim.over&&bench==0);
+  if(bench==1&&paused){bench=0;sim.reset();}
+  if(bench==1){
+   if(command!=5){
+    duration+=elapsed;
+    samples.push_back(elapsed);
+    if(elapsed>1.f/60.f)miss++;
+    if(duration>=60){
+     bench=2;average=samples.size()/duration;miss=100*miss/samples.size();
+     std::sort(samples.begin(),samples.end());
+     p99=1000*samples[(size_t)std::ceil(.99*samples.size())-1];worst=1000*samples.back();
+     size_t count=(samples.size()+99)/100;
+     for(size_t i=0;i<count;i++)oneLow+=samples[samples.size()-1-i];
+     oneLow=count/oneLow;
+     __android_log_print(ANDROID_LOG_INFO,"NeonDrive","60s: %zu frames %.2f FPS, 1%% low %.2f, P99 %.2f ms, worst %.2f ms, over %.2f%%, rays %d",samples.size(),average,oneLow,p99,worst,miss,rays);
+    }
+   }
+   combatClock.advance(sim,duration);
+   skyTime=float(combatClock.ticks)/120.f;
+  }
+  if(paused!=wasPaused||command==4||command==5){
+   wasPaused=paused;timing.reset();elapsed=.016667f;
+  }
+  const bool reference=bench==1&&(keys&tw_neondrive_Main_REFERENCE_TEST)!=0;
+  timing.sample(elapsed);
+  if(!paused&&!bench){
+   skyTime=std::fmod(skyTime+std::min(elapsed,.12f),Weather::period);
+   for(float left=std::min(elapsed,.12f);left>0;left-=.008333333f){
+    float dt=std::min(left,.008333333f);
+    if(stage.id>=0){
+     if(stage.finish>0)break;
+     stage.tick(sim,dt,steering,keys&1,keys&2);
+     history.sample(stage,sim);
+     if(stage.finish>0)__android_log_print(ANDROID_LOG_INFO,"NeonDrive","Stage result id=%d car=%d elapsed=%.3f passed=%d missed=%d time=%.3f trap=%.1f",stage.id,carId,stage.elapsed,stage.passed,stage.missed,stage.finish,stage.trap);
+    }else if(sim.launchTest){
+     bool done=sprint.finish>0;
+     duel.tick(sim,dt,keys&1,keys&2);
+     if(!done&&sprint.finish>0&&duel.opponentId>=0)
+      __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Duel reaction %.3f s, jumped=%d opponent %d time %.3f s at %.1f m",duel.reaction,int(duel.jumped),duel.opponentId,duel.rival.finish,duel.opponent.meters);
+     if(!done&&sprint.finish>0)__android_log_print(ANDROID_LOG_INFO,"NeonDrive","400m result car=%d 0-100 %.3f s, 400m %.3f s @ %.1f km/h",carId,sprint.split,sprint.finish,sprint.trap);
+    }else if(touring)tour.tick(sim,dt,steering,keys&1,keys&2);
+    else sim.step(dt,steering,keys&1,keys&2,keys&4);
+   }
+  }
+  begin();
+  if(touring){
+   const int part=int(tour.at/200.f);
+   bool refresh=part!=roadPart;
+   if(refresh){
+    tourMesh(tour,part,ribbon,roadX,roadZ,theme);
+    if(ribbon.empty()||ribbon.size()%3||ribbon.size()>maxRoad)throw std::runtime_error("Route geometry");
+    roadVertices=uint32_t(ribbon.size());roadPart=part;
+    syncPrevious();
+    memcpy((V*)town.ptr+Stream::maxVertices,ribbon.data(),roadVertices*sizeof(V));
+    __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Route section %d, vertices %u, progress %.1f / %.1f",part,roadVertices,tour.at,tour.length);
+   }
+   if(rt&&rays&&(refresh||command==4)){syncPrevious();commitRoute();}
+  }
+  bool changed=!touring&&cache.advance(sim.x,sim.z,sim.speed,sim.angle,travel||timed||visiting||exploring,[this,&syncPrevious](const Stream::TileRef& t,const std::vector<V>& data){
+   syncPrevious();
+   memcpy((V*)town.ptr+t.offset(),data.data(),data.size()*sizeof(V));
+   if(rt&&!t.lod){
+    if(rays)configure(blas[t.slot],triangles(t.offset(),t.count),t.count/3,false);
+    dirty[t.slot]=!rays;
+   }
+  },sim.regionX,sim.regionZ);
+  if(changed)cityPlan.reset(cache.live);
+  if(sim.regionX!=lastRX||sim.regionZ!=lastRZ){
+   lastRX=sim.regionX;lastRZ=sim.regionZ;
+   __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Region (%lld, %lld) %s at %.2f m, %.1f km/h, tiles=%zu",
+    (long long)lastRX,(long long)lastRZ,travel?"jump":"drive",sim.meters,sim.speed*3.6f,cache.live.chunks.size());
+  }
+  if(!touring&&rt&&rays&&(changed||command==4||restoreCity)){
+   for(const auto& t:cache.live.chunks)if(!t.lod&&dirty[t.slot]){
+    configure(blas[t.slot],triangles(t.offset(),t.count),t.count/3,false);dirty[t.slot]=false;
+   }
+   commitScene();restoreCity=false;
+  }
+  float ox=touring?roadX:cache.live.ox(sim.regionX),oz=touring?roadZ:cache.live.oz(sim.regionZ);
+  Game view=touring?sim:scenePose(sim);
+  if(preview){view.x=ox;view.z=oz;view.angle=0;view.boosting=false;view.vx=0;view.flash=0;}
+  if(preview)vertices.clear();
+  else{
+   view.dynamic(objects,true,true);
+   if(stage.id>=0)stage.track(objects);
+   else if(sim.launchTest)duel.track(objects);
+   emit(objects,vertices);
+  }
+  playerMesh(view,vertices,primaryCache);
+  const bool paired=!preview&&sim.launchTest&&duel.opponentId>=12;
+  if(paired&&duel.opponent.z>=view.z-11.f)
+   rivalCache.append(duel.opponent,duel.opponentId,vertices);
+  if(preview){
+   size_t count=vertices.size();
+   for(size_t i=0;i<count;++i){
+    auto m=vertices[i];m.y=-m.y-.014f;m.ny=-m.ny;m.kind+=100;
+    vertices.push_back(m);
+   }
+  }
+  float a=view.angle+(orbit?yaw:0.f),sa=sinf(a),ca=cosf(a);
+  float dxCam=sa,dzCam=ca;
+  int traffic=0;glows.clear();
+  float previous=-1;
+  if(stage.id>=0&&history.previousTime()>0){
+   Game ghost=view;
+   if(history.pose(stage.elapsed,ghost,previous)&&!(keys&tw_neondrive_Main_HIDE_GHOST)&&
+      !stage.finish&&previous<stage.length&&previous>stage.progress-4&&previous<stage.progress+185){
+    float dx=ghost.x-view.x,dz=ghost.z-view.z;
+    float forward=dx*sa+dz*ca,side=dx*ca-dz*sa;
+    if(std::abs(side)>2.32f||std::abs(forward)>4.98f){
+     // Same car, rendered in the existing translucent pass. It is never a collision target.
+     playerMesh(ghost,glows,rivalCache);
+     for(auto& v:glows)v.kind=v.kind==3?97:96;
+     if(!ghostSeen){
+      ghostSeen=true;
+      __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Ghost visible id=%d car=%d at=%.1f player=%.1f vertices=%zu",stage.id,carId,previous,stage.progress,glows.size());
+     }
+    }
+   }
+  }
+  if(paired){
+   Entity other{};
+   other.x=duel.opponent.x;other.z=duel.opponent.z;other.type=0;
+   other.braking=duel.rival.finish>0;
+   trafficGlow(other,1.f,glows);
+  }
+  // Reserve high-detail geometry for the closest visible vehicles. Even
+  // when a queue fills all 96 slots this fits the fixed mobile buffer.
+  struct Visible {float depth,range2;int id;};
+  std::array<Visible,Game::Count> visible;
+  int shown=0;
+  for(int i=0;!preview&&i<view.activeCount();i++){
+   const auto& e=view.cars[i];
+   if(e.type!=0)continue;
+   float dx=e.x-view.x,dz=e.z-view.z,rr=dx*dx+dz*dz;
+   float depth=dx*dxCam+dz*dzCam,lateral=dx*dzCam-dz*dxCam;
+   if(rr<62500.f)++traffic;
+   if(depth>=(photo?-11.f:-6.5f)&&depth<=305.f&&std::abs(lateral)<(depth+13.f)*2.25f)
+    visible[shown++]={depth,rr,i};
+  }
+  std::sort(visible.begin(),visible.begin()+shown,[](const Visible& a,const Visible& b){return a.range2<b.range2;});
+  for(int k=0;k<shown;k++){
+   auto item=visible[k];
+   const auto& e=view.cars[item.id];
+   int lod=k<12?0:k<38?1:2;
+   trafficCar(e,item.id,vertices,view.clock,lod);
+   if(item.depth<63.f)trafficGlow(e,sat((63.f-item.depth)/21.f),glows);
+  }
+  int queued=sim.queuedCount(),targetCount=touring?tour.target(sim):sim.targetCars();
+  const int axisNS=TrafficClock::aspect(sim.signalHour(),false);
+  const int axisEW=TrafficClock::aspect(sim.signalHour(),true);
+  int district=touring?-2:WorldDetail::district(sim.x,sim.z,sim.regionX,sim.regionZ);
+  bool east=std::abs(sinf(sim.track))>.7f;
+  int signal=!sim.launchTest&&sim.trafficLevel==3&&district>=0&&sim.junction>=0&&sim.junction<249?
+   ((east?axisEW:axisNS)==2?1:0):-1;
+  bool moving=!paused&&bench!=2;
+  if(!moving)nextSample=0;
+  if(command==8||command==9||(command>=10&&command<=33)||travel||(moving&&(!wasMoving||nextSample--==0))){
+   __android_log_print(ANDROID_LOG_INFO,"NeonDrive","hour %.3f mode %d district %d at %.1f,%.1f target %d nearby %d visible %d slow %d signal %d",
+    sim.hour,sim.trafficLevel,district,sim.x,sim.z,targetCount,traffic,shown,queued,signal);
+   nextSample=179;
+  }
+  wasMoving=moving;
+  const uint32_t opaqueCount=uint32_t(vertices.size());
+  // Fuse the origin translation with the upload. Keep the transient light
+  // geometry separate until this write, without first appending it on the CPU.
+  const size_t skyFirst=vertices.size()+glows.size();
+  if(skyFirst+3>Stream::dynamicSlots)throw std::runtime_error("Vertex capacity");
+  V* dst=static_cast<V*>(town.ptr)+dynamicStart;
+  auto send=[&](const std::vector<V>& src){
+   for(V v:src){v.x-=ox;v.z-=oz;*dst++=v;}
+  };
+  send(vertices);send(glows);
+  for(auto xy:std::array<std::array<float,2>,3>{{{-1,-1},{3,-1},{-1,3}}})
+   *dst++={xy[0],xy[1],0,0,0,0,0,99};
+  if(rt&&rays&&!preview)commitVehicles(slot,dynamicStart,opaqueCount,changed||command!=0||reference);
+  float pace=sat((std::abs(view.speed)-26.f)/62.f);
+  float follow=7.7f+.44f*pace;
+  float eyeY=3.23f, focal=view.boosting?1.44f:1.69f-.17f*pace,shift=0.f;
+  if(orbit){
+   follow=preview?8.f:8.9f;
+   eyeY=sat(lift,1.18f,3.8f);
+   focal=(preview?2.84f:2.37f)*sat(zoom,.72f,1.22f);
+   float center=carId==8||carId==9?1.02f:carId==3||carId==12?.6f:.72f;
+   const bool landscape=photo&&(keys&(1<<16));
+   if(landscape)focal*=.79f;
+   shift=(eyeY-center)*focal/follow-.154f+(preview?.055f:landscape?-.365f:0.f);
+  }else if(keys&tw_neondrive_Main_PANORAMA){
+   follow=9.4f;eyeY=2.91f;shift=-.255f;focal=1.73f-.16f*pace;
+  }else if(camera==1){
+   follow=10.5f;eyeY=4.38f;shift=.056f;focal=1.72f-.18f*pace;
+  }else if(camera==2){
+   follow=-1.04f;eyeY=carId==8||carId==9?1.68f:1.24f;shift=-.073f;focal=1.77f-.2f*pace;
+  }
+  float Z=view.z-oz-follow*ca,X=view.x-ox-follow*sa;
+  // Frame both cars together at the line and follow the player as they separate.
+  if(paired&&camera<2)X-=2.f*sat((24.f-std::abs(duel.opponent.z-view.z))/20.f);
+  const float hour=sim.hour;
+  float light=TrafficClock::daylight(hour);
+  float cloud=Weather::coverage(weather,skyTime);
+  float rain=weather==3?1.f:weather?0.f:TrafficClock::smooth((cloud-.7f)*3.8f);
+  // East at dawn, high above the southern horizon at noon, west at dusk.
+  // The moon travels on a lower arc after twilight.
+  float solarOrbit=(hour-6.f)*RoadPi/12.f;
+  float altitude=sinf(solarOrbit),eastSun=cosf(solarOrbit),zenith=std::abs(altitude);
+  float moon=altitude<-.1045f?-1.f:1.f;
+  float lx=eastSun*moon,ly=moon<0?zenith*.52f:std::max(.012f,altitude*.86f+.132f),lz=zenith*(moon<0?.79f:-.49f);
+  float norm=1.f/std::sqrt(lx*lx+ly*ly+lz*lz);
+  float star=TrafficClock::smooth(std::abs(altitude+.1045f)*9.54f);
+  // Frame pacing never changes the pixel budget or the selected ray path.
+  const int quality=rays;
+  const int mode=(keys>>tw_neondrive_Main_LAMP_SHIFT)&3;
+  lamps.tick(view,std::min(.12f,frameMs*.001f),light,rain,mode);
+  if(lampMode!=mode){
+   lampMode=mode;
+   __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Headlights mode=%d high=%d car=%d",mode,int(lamps.raised),carId);
+  }
+  Frame constants{{X,eyeY,Z,a+(orbit?0.f:view.vx*.004f)},{focal,float(size.width)/size.height,view.clock,shift},
+   {view.x-ox,view.z-oz,view.boosting?1.f:0.f,0},{float(quality),220.f,0,0},
+   {0,0,ox,oz},{light,preview?0.f:rain,view.angle,0},
+   {lx*norm,ly*norm,lz*norm,moon*star},{hour,preview?-1.f:cloud,float(axisNS),float(axisEW)}};
+  // Only mix two full native-resolution sky samples. Previous surfaces
+  // stay on the GPU. No scene copy, reductions or CPU readback.
+  const SkyHistory sky{ox+X,oz+Z,constants.eye[3],focal,shift,cloud,hour,!orbit&&!paused};
+  const bool reuse=sky.accepts(previousSky,command!=0,elapsed);
+  const VkExtent2D scaled=internal;
+  if(!preview&&!touring)prepareCity(slot,X,Z,sa,ca,constants.lens[1]/constants.lens[0],reference);
+  for(int post=0;post<=1;post++){
+   VkExtent2D ext=post?size:scaled;VkClearValue clears[2]{};clears[1].depthStencil={1,0};
+   VkRenderPassBeginInfo bi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};bi.renderPass=post?present:pass;bi.framebuffer=post?fbs[idx]:fb[slot];
+   bi.renderArea.extent=ext;bi.clearValueCount=post?1:2;bi.pClearValues=clears;vkCmdBeginRenderPass(cb,&bi,VK_SUBPASS_CONTENTS_INLINE);
+   VkViewport vp{0,0,float(ext.width),float(ext.height),0,1};vkCmdSetViewport(cb,0,1,&vp);vkCmdSetScissor(cb,0,1,&bi.renderArea);
+   // The full-screen pass has no chunk offset. Reuse those two scalar
+   // slots for photo color grading without enlarging the push block.
+   if(!post){
+    // Slots used only by post-processing describe the LED pair during geometry.
+    // Store actual separation, height and front overhang in metres.
+    const auto& shape=ProductionDetail::catalogue[carId>=12?carId-12:2];
+    // Alternate stratified samples only for a moving view. Photos freeze
+    // the phase, and the post pass reuses this field for the photo grade.
+    constants.base[0]=sky.valid?.5f*slot:0.f;
+    constants.action[2]=skyTime;
+    constants.params[2]=lamps.high;
+    constants.params[3]=carId>=12?.398f*shape.width:.75f;
+    constants.climate[3]=carId>=12?.52f*shape.height:carId==8||carId==9?.89f:.66f;
+    constants.action[3]=carId>=12?.5f*shape.length-.11f:1.9f;
+   }else{
+    const float theta=sky.yaw-previousSky.yaw;
+    constants.action[0]=std::sin(theta);constants.action[1]=std::cos(theta);
+    constants.cycle[2]=reuse?previousSky.focal:0.f;constants.cycle[3]=previousSky.shift;
+    // Backtrace cloud wind and camera displacement to last frame (metres).
+    const float windStep=elapsed*10000.f/Weather::period;
+    const float dx=sky.x-previousSky.x-windStep,dz=sky.z-previousSky.z+windStep;
+    const float cs=std::cos(previousSky.yaw),sn=std::sin(previousSky.yaw);
+    constants.base[2]=(dx*cs-dz*sn)/1700.f;
+    constants.base[3]=(dx*sn+dz*cs)/1700.f;
+    previousSky=sky;constants.base[0]=0.f;
+    constants.action[2]=view.boosting?1.f:0.f;
+    constants.params[2]=(sf.format==VK_FORMAT_R8G8B8A8_SRGB||sf.format==VK_FORMAT_B8G8R8A8_SRGB)?1.f:0.f;
+    constants.params[3]=1.f;
+    constants.climate[3]=std::abs(view.speed);
+    constants.action[3]=std::max(0.f,view.flash);
+    if(photo){
+     constants.base[0]=float((keys>>11)&3);
+     constants.base[1]=float(((keys>>13)&7)-2)*.5f;
+    }
+   }
+   auto pl=post?screenLayout:layout;
+   vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,post?screen:pipe);
+   vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,pl,0,1,post?&texSet[slot]:&rtSet,0,nullptr);
+   vkCmdPushConstants(cb,pl,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(Frame),&constants);
+   if(post)vkCmdDraw(cb,3,1,0,0);
+   else{
+    VkDeviceSize off=0;vkCmdBindVertexBuffers(cb,0,1,&town.b,&off);
+    vkCmdDraw(cb,opaqueCount,1,dynamicStart,0);
+    if(!preview&&touring)vkCmdDraw(cb,roadVertices,1,Stream::maxVertices,0);
+    else if(!preview)drawCity(slot,reference);
+    vkCmdDraw(cb,3,1,dynamicStart+skyFirst,0);
+    if(!glows.empty()){
+     vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,decal);
+     vkCmdDraw(cb,uint32_t(glows.size()),1,dynamicStart+opaqueCount,0);
+    }
+   }
+   vkCmdEndRenderPass(cb);
+  }
+  CK(vkEndCommandBuffer(cb));CK(vkResetFences(dev,1,&fence));VkPipelineStageFlags wait=VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+  VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};submit.waitSemaphoreCount=1;submit.pWaitSemaphores=&ready;submit.pWaitDstStageMask=&wait;
+  submit.commandBufferCount=1;submit.pCommandBuffers=&cb;submit.signalSemaphoreCount=1;submit.pSignalSemaphores=&sent[idx];
+  CK(vkQueueSubmit(queue,1,&submit,fence));VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};pi.waitSemaphoreCount=1;pi.pWaitSemaphores=&sent[idx];pi.swapchainCount=1;pi.pSwapchains=&swap;pi.pImageIndices=&idx;
+  result=vkQueuePresentKHR(queue,&pi);if(result!=VK_SUCCESS&&result!=VK_SUBOPTIMAL_KHR)throw std::runtime_error("Presentation changed");
+  float data[]={timing.fps,timing.slow,sim.speed*3.6f,sim.health,sim.boost,sim.meters,float(sim.kills),float(sim.cruise),sim.over?(sim.won?1.f:-1.f):0.f,float(rays),float(rt),float(scaled.width),float(scaled.height),0.f,float(bench),duration,average,p99,worst,miss,oneLow,sim.x,sim.z,sim.angle,touring?1.f:float(cache.live.chunks.size()),float(weather),light,rain,float(sim.turn),sim.junction,float(sim.onRing),float(sim.trafficLevel),float(sim.passCount),float(traffic),
+   hour,float(sim.autoTime),float(targetCount),float(queued),float(TrafficClock::period(hour)),float(signal),touring?tour.length:0.f,float(touring&&tour.finished),
+   float(sim.launchTest&&stage.id<0),sprint.elapsed,sprint.split,sprint.finish,sprint.trap,
+   float(duel.opponentId),duel.lights,duel.reaction,float(duel.jumped),duel.rival.finish>0?duel.rival.finish+duel.rivalReaction:0.f,duel.opponent.meters,
+   touring?-1.f:float(Scenic::slot(sim)),float(Scenic::period(hour)),
+   float(stage.id),stage.length,stage.progress,stage.elapsed,stage.finish,stage.trap,
+   float(stage.passed),float(stage.missed),float(stage.count()),
+   stage.nextDistance(),stage.nextLane(),sim.offset,previous,frameMs,float(lamps.raised)};
+  static_assert(sizeof(data)==tw_neondrive_Main_METRICS*sizeof(float));
+  memcpy(stats,data,sizeof(data));
+ }
+ ~Renderer(){
+  if(dev){
+   vkDeviceWaitIdle(dev);
+   vkDestroyPipeline(dev,decal,nullptr);vkDestroyPipeline(dev,pipe,nullptr);vkDestroyPipeline(dev,screen,nullptr);
+   vkDestroyPipelineLayout(dev,layout,nullptr);vkDestroyPipelineLayout(dev,screenLayout,nullptr);
+   vkDestroyDescriptorPool(dev,descPool,nullptr);vkDestroyDescriptorSetLayout(dev,rtLayout,nullptr);vkDestroyDescriptorSetLayout(dev,texLayout,nullptr);
+   vkDestroySampler(dev,cloudSampler,nullptr);vkDestroySampler(dev,sampler,nullptr);for(auto f:fb)vkDestroyFramebuffer(dev,f,nullptr);
+   for(auto x:fbs)vkDestroyFramebuffer(dev,x,nullptr);for(auto x:views)vkDestroyImageView(dev,x,nullptr);
+   vkDestroyRenderPass(dev,pass,nullptr);vkDestroyRenderPass(dev,present,nullptr);
+   for(auto i:{target[0],target[1],depth,clouds}){vkDestroyImageView(dev,i.view,nullptr);vkDestroyImage(dev,i.im,nullptr);vkFreeMemory(dev,i.mem,nullptr);}
+   if(tlas.h)destroyAS(dev,tlas.h,nullptr);drop(tlas.storage);
+   if(vehicles.h)destroyAS(dev,vehicles.h,nullptr);drop(vehicles.storage);
+   for(auto& a:blas){if(a.h)destroyAS(dev,a.h,nullptr);drop(a.storage);}
+   destroyDrawBatch();drop(town);drop(instances);drop(scratch);
+   for(auto x:sent)vkDestroySemaphore(dev,x,nullptr);for(auto& f:flight){vkDestroySemaphore(dev,f.acquired,nullptr);vkDestroyFence(dev,f.done,nullptr);}
+   vkDestroyCommandPool(dev,pool,nullptr);vkDestroySwapchainKHR(dev,swap,nullptr);vkDestroyDevice(dev,nullptr);
+  }
+  if(surface)vkDestroySurfaceKHR(instance,surface,nullptr);
+  if(instance)vkDestroyInstance(instance,nullptr);
+  if(window)ANativeWindow_release(window);
+ }
+};
+extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_plan(JNIEnv* e,jclass,jlong rx,jlong rz,jintArray layout){
+ static_assert(tw_neondrive_Main_PLAN_SITES==25+20*20);
+ static_assert(tw_neondrive_Main_PLAN_SIZE==tw_neondrive_Main_PLAN_SITES+2*Scenic::sites);
+ if(e->GetArrayLength(layout)<tw_neondrive_Main_PLAN_SIZE)return;
+ const auto& plan=WorldDetail::planFor(rx,rz);
+ jint data[tw_neondrive_Main_PLAN_SIZE]{};data[0]=plan.cityCount;
+ for(int i=0;i<plan.cityCount;i++){
+  auto& city=plan.cities[i];data[1+i*3]=int(city.x);data[2+i*3]=int(city.z);data[3+i*3]=int(city.r);
+ }
+ for(int i=0;i<Scenic::sites;i++){
+  auto p=Scenic::point(i,rx,rz);
+  data[tw_neondrive_Main_PLAN_SITES+2*i]=int(p.x);data[tw_neondrive_Main_PLAN_SITES+2*i+1]=int(p.z);
+ }
+ for(int i=0;i<20;i++)for(int j=0;j<20;j++)
+  data[25+i*20+j]=int(plan.hasPass(-50000+i*5000,-50000+j*5000));
+ e->SetIntArrayRegion(layout,0,tw_neondrive_Main_PLAN_SIZE,data);
+}
+extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_bends(JNIEnv* e,jclass,jlong rx,jlong rz,jintArray out){
+ if(e->GetArrayLength(out)<12800)return;
+ std::array<jint,12800> offsets{};
+ for(int i=0;i<80;i++)for(int j=0;j<80;j++)for(int axis=0;axis<2;axis++){
+  offsets[axis*6400+i*80+j]=Bends::amplitude(-50000+i*1250,-50000+j*1250,axis!=0,rx,rz);
+ }
+ e->SetIntArrayRegion(out,0,12800,offsets.data());
+}
+extern "C" JNIEXPORT jlong JNICALL Java_tw_neondrive_Main_create(JNIEnv* e,jclass,jobject surface,jobject assets){
+ for(int attempt=0;attempt<2;attempt++){
+  auto r=new Renderer();
+  try{
+   r->init(ANativeWindow_fromSurface(e,surface),AAssetManager_fromJava(e,assets),attempt==0);
+   return (jlong)r;
+  }catch(const std::exception& ex){
+   __android_log_print(ANDROID_LOG_ERROR,"NeonDrive","%s",ex.what());bool retry=r->rt;
+   delete r;if(!retry)break;
+  }
+ }
+ return 0;
+}
+extern "C" JNIEXPORT jstring JNICALL Java_tw_neondrive_Main_model(JNIEnv* e,jclass,jlong p){return e->NewStringUTF(((Renderer*)p)->model.c_str());}
+extern "C" JNIEXPORT jboolean JNICALL Java_tw_neondrive_Main_step(JNIEnv* e,jclass,jlong p,jfloat steer,jint buttons,jint cmd,jfloatArray arr,jlong targetRX,jlong targetRZ,jlongArray region,jfloat yaw,jfloat lift,jfloat zoom){
+ try{
+  float stats[tw_neondrive_Main_METRICS];auto* r=(Renderer*)p;
+  if(e->GetArrayLength(arr)<tw_neondrive_Main_METRICS||e->GetArrayLength(region)<2)return false;
+  r->render(steer,buttons,cmd,stats,targetRX,targetRZ,yaw,lift,zoom);
+  jlong coords[2]={r->sim.regionX,r->sim.regionZ};
+  e->SetFloatArrayRegion(arr,0,tw_neondrive_Main_METRICS,stats);e->SetLongArrayRegion(region,0,2,coords);
+  return true;
+ }
+ catch(const std::exception& ex){__android_log_print(ANDROID_LOG_ERROR,"NeonDrive","%s",ex.what());return false;}
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_tw_neondrive_Main_loadRoute(JNIEnv* e,jclass,jlong p,jfloatArray pairs,jint theme){
+ if(!p||!pairs)return false;
+ jsize n=e->GetArrayLength(pairs);
+ if(n<4||n%2||n>120000)return false;
+ try{
+  std::vector<float> xy(n);
+  e->GetFloatArrayRegion(pairs,0,n,xy.data());
+  return !e->ExceptionCheck()&&((Renderer*)p)->loadRoute(xy,theme);
+ }catch(const std::exception&){return false;}
+}
+extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_destroy(JNIEnv*,jclass,jlong p){delete (Renderer*)p;}

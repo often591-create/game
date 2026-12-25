@@ -1,0 +1,39 @@
+# Validate an existing APK and its shaders with the same SDK as the builder.
+$ErrorActionPreference='Stop'
+$root=Split-Path -Parent $PSScriptRoot
+$android=$env:ANDROID_HOME ?? $env:ANDROID_SDK_ROOT ?? "$HOME/AppData/Local/Android/Sdk"
+$bin=Join-Path $android 'build-tools/36.0.0'
+$tools=Join-Path $android 'ndk/28.2.13676358/shader-tools/windows-x86_64'
+$jdk=$env:JAVA_HOME ?? 'C:/Program Files/Android/Android Studio/jbr'
+Push-Location $root
+try{
+    $apk='Preview/NeonDrive.apk'
+    python -I Tests/verify.py
+    if($LASTEXITCODE){throw 'APK contents mismatch'}
+    $info=& "$bin/aapt2.exe" dump badging $apk
+    if($LASTEXITCODE -or !($info -match "name='tw.neondrive' versionCode='13' versionName='0.13'")){throw 'Version mismatch'}
+    $info | Select-String '^(package|sdkVersion|targetSdkVersion|native-code|uses-permission):' | ForEach-Object Line
+    & "$bin/zipalign.exe" -c -P 16 4 $apk
+    if($LASTEXITCODE){throw 'APK alignment'}
+    Write-Output 'PASS  ZIP alignment'
+    & "$jdk/bin/java.exe" '--enable-native-access=ALL-UNNAMED' -jar "$bin/lib/apksigner.jar" verify --verbose --print-certs $apk
+    if($LASTEXITCODE){throw 'Signature check'}
+    foreach($shader in Get-ChildItem Preview/assets/*.spv){
+        $rays=$shader.Name -eq 'rt.spv'
+        $target=if($rays){'vulkan1.2'}else{'vulkan1.1'}
+        & "$tools/spirv-val.exe" --target-env $target $shader.FullName
+        if($LASTEXITCODE){throw "$shader validation"}
+        $ir=& "$tools/spirv-dis.exe" $shader.FullName
+        if($LASTEXITCODE){throw "$shader disassembly"}
+        if($shader.Name -eq 'city.comp.spv'){
+            if(!($ir -match 'OpEntryPoint GLCompute') -or !($ir -match 'LocalSize 64 1 1') -or
+               !($ir -match 'NoContraction') -or ($ir -match ' Fma ')){throw "$shader visibility arithmetic"}
+        }
+        $traces=@($ir -match 'OpRayQueryInitializeKHR').Count
+        if(($rays -and $traces -lt 2) -or (!$rays -and $traces -ne 0)){throw "$shader ray query path"}
+        $volume=@($ir -match 'OpTypeImage %float 3D').Count
+        if(($rays -or $shader.Name -eq 'street.frag.spv') -and !$volume){throw "$shader 3D sampler"}
+        Write-Output "PASS  $($shader.Name)  $target  3D textures $volume  ray query instructions $traces"
+    }
+    Write-Output 'Shader validation does not establish physical GPU execution.'
+}finally{Pop-Location}

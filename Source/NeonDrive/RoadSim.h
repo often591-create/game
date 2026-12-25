@@ -1,0 +1,735 @@
+#pragma once
+#include "World.h"
+#include "Bends.h"
+#include "TrafficClock.h"
+
+namespace ND {
+// Distances are metres, speed is signed m/s, clockwise from +Z. The display
+// receives absolute coordinates; sub-millimetre integration survives 50 km.
+constexpr float RoadPi=3.141592653589793f,Quarter=RoadPi*.5f;
+inline float rad(float a){return std::remainder(a,2.f*RoadPi);}
+inline float advance(float a,float b,float d){return a+sat(b-a,-d,d);}
+inline bool inWorld(float X,float Z){return X>=-50000.f&&X<50000.f&&Z>=-50000.f&&Z<50000.f;}
+struct Entity {
+ float x=0,z=0,dir=0,speed=0,hp=0;
+ int type=3;
+ float lane=0,target=0,desired=0,pace=0,previous=0;
+ float untilTurn=0,turnLeft=0;
+ bool crossing=false,braking=false;
+};
+struct Spark { float x,y,z,vx,vy,vz,life;uint32_t tint; };
+// Arcade handling settings. Speed in m/s, acceleration and braking in m/s².
+// Steering scales both lateral grip and response to the driver's input.
+struct DriveProfile {
+ float boostedTop,top,boostAccel,accel,braking,steering;
+ // The road cars use tyre-limited launches and a power-limited
+ // high-speed range. Grip, steering and drag are game tuning parameters.
+ float zero100=0,drag=0;
+ bool production()const{return zero100>0;}
+ float throttle(float v,float seconds,float steer)const{
+  // Rear-wheel longitudinal grip is shared with lateral tyre forces.
+  // accel gives the straight-ahead rear traction limit at launch.
+  const double ref=100./3.6;
+  const double lateral=std::min(1.f,std::abs(steer))*.62*steering;
+  double dt=seconds*std::sqrt(std::max(.15,1.-lateral*lateral));
+  if(v<0){
+   double back=std::min(dt,-double(v)/braking);
+   v=float(v+braking*back);dt-=back;
+   if(dt<=0)return v;
+  }
+  if(v>=top)return top;
+  // Integrate a linearly decreasing launch force. Inverting the speed
+  // curve on every input allows braking and throttle changes mid-launch.
+  const double taper=accel*zero100/ref-1.;
+  double speed=v;
+  if(speed<ref){
+   const double a=1.+taper;
+   double u=(2.*speed/ref)/(a+std::sqrt(a*a-4.*taper*speed/ref));
+   double used=std::min(dt,(1.-u)*zero100);
+   u+=used/zero100;
+   speed=ref*u*(1.+taper*(1.-u));dt-=used;
+   if(speed<ref-.0003)return float(speed);
+   speed=ref;
+  }
+  // Match the tractive force at 100 km/h and subtract rising drag.
+  // d(v²)/dt = 2 * net power per unit mass.
+  const double ratio=(speed-ref)/(top-ref);
+  const double power=ref*ref*(1.-taper)/zero100;
+  const double net=power*(1.-drag*ratio*ratio*ratio);
+  return std::min(top,float(std::sqrt(speed*speed+2.*dt*net)));
+ }
+};
+constexpr DriveProfile driveProfiles[]={
+ // Boost top   Cruise top   Boost   Base    Stop  Steering
+ {154.f,       141.f,        19.f,   9.f,   35.f, 1.f},    // V12 supercar
+ {245.f/3.6f,  220.f/3.6f,  8.6f,   4.6f,  27.f, 1.12f},  // Turbo hatch
+ {278.f/3.6f,  250.f/3.6f,  10.9f,  6.7f,  31.f, 1.08f},  // Rally sedan
+ {255.f/3.6f,  230.f/3.6f,  9.3f,   5.1f,  29.f, 1.18f},  // Roadster
+ {340.f/3.6f,  304.f/3.6f,  13.7f,  7.3f,  32.f, 1.04f},  // Turbo coupe
+ {310.f/3.6f,  282.f/3.6f,  11.8f,  6.1f,  28.f, .88f},   // Grand tourer
+ {295.f/3.6f,  266.f/3.6f,  11.3f,  6.4f,  30.f, .95f},   // Race wagon
+ {315.f/3.6f,  286.f/3.6f,  12.9f,  7.f,   26.f, .82f},   // Muscle
+ {270.f/3.6f,  241.f/3.6f,  9.7f,   5.5f,  24.f, .74f},   // SUV
+ {210.f/3.6f,  188.f/3.6f,  7.5f,   3.8f,  22.f, .66f},   // Pickup
+ {430.f/3.6f,  386.f/3.6f,  17.2f,  8.4f,  36.f, 1.02f},  // V10 hypercar
+ {390.f/3.6f,  356.f/3.6f,  16.4f,  8.2f,  38.f, 1.15f},  // V12 endurance
+ // The last two columns give 0-100 km/h seconds and aerodynamic drag tune.
+ {219.f/3.6f,219.f/3.6f,0, 5.15f, 9.65f,1.13f,6.5f,.89f}, // MX-5 ND 2.0 manual
+ {250.f/3.6f,250.f/3.6f,0, 7.58f,10.50f,1.01f,4.3f,.58f}, // GR Supra 3.0 8AT
+ {296.f/3.6f,296.f/3.6f,0,10.25f,12.65f,1.17f,3.2f,.88f}, // 992 GT3 RS
+ {310.f/3.6f,310.f/3.6f,0,10.85f,12.10f,1.09f,3.0f,.87f}  // Huracan STO
+};
+struct Game {
+ int model=0;
+ bool launchTest=false;
+ const DriveProfile& profile()const{
+  return driveProfiles[model>=0&&model<int(sizeof(driveProfiles)/sizeof(*driveProfiles))?model:0];
+ }
+ float x=2,z=0,angle=0,vx=0,speed=110.f/3.6f,meters=0;
+ float health=100,boost=100,clock=0,cooldown=0,flash=0,inv=0,laser=0,pulse=0;
+ float aimX=0,aimZ=0,aimY=0,warning=0,enemyX=0,enemyZ=0,impactX=0,impactZ=0;
+ int kills=0,turn=0;
+ float junction=-1;
+ bool onRing=false,cruise=true,over=false,won=false,boosting=false;
+ static constexpr int Count=96;
+ int slots=0;
+ float hour=8.f,resizeIn=0;
+ bool autoTime=true;
+ double phase=8;
+ int buckets[256],links[Count];
+ int trafficLevel=1,passCount=0;
+ int64_t regionX=0,regionZ=0;
+ uint32_t frame=0;
+ Entity cars[Count]{};Spark sparks[144]{};uint32_t head=0;
+ Rng rng{33487};
+ float track=0,offset=0,steerTime=0,brakeTime=0;
+ bool parked=false,locked=false;
+ int intent=0;
+ float arc=0,radius=0,centerX=0,centerZ=0,entry=0;
+ double sx=0,sz=0,trip=0;
+ float exitX=0,exitZ=0;
+ bool leftOpen=false,rightOpen=false,through=true;
+ float distanceToCrossing=0;
+ float checkAfter=0;
+ // Keep one 100 km coordinate frame for rendering and physics. The integer
+ // indices preserve the trip across seams without accumulating float error.
+ void rebase(){
+  x=float(sx);z=float(sz);
+  if(inWorld(x,z))return;
+  int64_t rx=int64_t(std::floor((double(x)+50000.)/100000.));
+  int64_t rz=int64_t(std::floor((double(z)+50000.)/100000.));
+  regionX=int64_t(uint64_t(regionX)+uint64_t(rx));
+  regionZ=int64_t(uint64_t(regionZ)+uint64_t(rz));
+  float dx=float(rx)*100000.f,dz=float(rz)*100000.f;
+  sx-=dx;sz-=dz;x=float(sx);z=float(sz);
+  centerX-=dx;centerZ-=dz;exitX-=dx;exitZ-=dz;
+  aimX-=dx;aimZ-=dz;impactX-=dx;impactZ-=dz;enemyX-=dx;enemyZ-=dz;
+  for(auto& e:cars){e.x-=dx;e.z-=dz;}
+  for(auto& p:sparks){p.x-=dx;p.z-=dz;}
+ }
+ int activeCount()const{return slots;}
+ int targetCars()const{return launchTest?0:TrafficClock::demand(trafficLevel,hour,x,z,regionX,regionZ);}
+ int queuedCount()const{
+  int n=0;for(int i=0;i<slots;i++)if(!cars[i].type&&std::abs(cars[i].speed)<2.5f)++n;
+  return n;
+ }
+ float signalHour()const{return float(phase);}
+ void density(bool immediate,bool rebuild=false){
+  int demand=targetCars();
+  if(rebuild){for(auto& e:cars)e=Entity{};slots=0;}
+  while(slots<demand){
+   int i=slots++;
+   spawn(i,rebuild?(i==0?21.f:i==2?-16.f:33.f+i*7.2f):258.f+35.f*rng.next(),rebuild);
+   if(!immediate)break;
+  }
+  while(slots>demand){
+   int cut=slots-1;float far=0;
+   for(int i=cruise?0:std::min(18,demand);i<slots;++i){
+    float a=cars[i].x-x,b=cars[i].z-z,d=a*a+b*b;
+    if(cars[i].type==3)d=1e7f;
+    if(d>far){far=d;cut=i;}
+   }
+   if(!immediate&&far<80*80)break;
+   --slots;cars[cut]=cars[slots];cars[slots]=Entity{};
+   if(!immediate)break;
+  }
+ }
+ void setTraffic(int level){
+  int prior=trafficLevel;
+  trafficLevel=level<0?0:level>3?3:level;
+  density(true,!frame||(prior!=trafficLevel&&parked));
+ }
+ void setTime(float h,bool automatic){
+  hour=std::fmod(h,24.f);if(hour<0)hour+=24.f;
+  phase=hour;autoTime=automatic;density(true,!frame);
+ }
+ void advanceTime(float dt){
+  phase+=double(dt)/30.;if(phase>=24.)phase-=24.;
+  if(autoTime)hour=float(phase);
+  resizeIn-=dt;
+  if(resizeIn<=0){resizeIn=.12f;density(false);}
+ }
+ // Stop lines are fourteen metres before urban intersection centres.
+ // Vehicles already in the junction continue on to clear it.
+ float stopLine(float X,float Z,float u,float v)const{
+  if(trafficLevel!=3)return 10000.f;
+  bool east=std::abs(u)>.9f;
+  if((!east&&std::abs(v)<.9f)||TrafficClock::green(signalHour(),east))return 10000.f;
+  float along=east?(u>0?X:-X):(v>0?Z:-Z);
+  float dist=std::ceil((along+.05f)/250.f)*250.f-along;
+  // Evaluate the actual crossing, including streets on the far edge of town.
+  float crossX=std::round((X+dist*u)/250.f)*250.f;
+  float crossZ=std::round((Z+dist*v)/250.f)*250.f;
+  if(dist<12||WorldDetail::district(crossX,crossZ,regionX,regionZ)<0)return 10000.f;
+  return std::max(0.f,dist-14.f);
+ }
+ static float follow(float gap,float leader,float current){
+  return std::min(std::sqrt(leader*leader+13.f*std::max(0.f,gap-6.f)),
+                  std::max(0.f,leader+(gap-6.35f-current*.64f)*1.2f));
+ }
+ float jamLimit(float u,float v,float& side)const{
+  float limit=std::sqrt(18.f*stopLine(x,z,u,v));
+  for(int i=0;i<slots;i++){
+   const auto& e=cars[i];if(e.type)continue;
+   float X=e.x-x,Z=e.z-z,d=u*X+v*Z,w=v*X-u*Z;
+   if(std::abs(d)<5.f&&std::abs(w-side)<2.35f&&w*side>0)side=0;
+   if(d<=0||std::abs(w-side)>=2.28f)continue;
+   float lead=e.speed*std::cos(e.dir-track);
+   if(lead<-.3f)continue;
+   limit=std::min(limit,follow(d,std::max(0.f,lead),speed));
+  }
+  return limit;
+ }
+ void standstill(){
+  reset(true);
+  launchTest=true;speed=0;parked=true;boosting=false;
+  density(true,true);
+ }
+ void endLaunch(){
+  if(!launchTest)return;
+  launchTest=false;
+  density(true);
+ }
+ void reset(bool quiet=true){
+  cruise=quiet;teleport(2,-48,0);
+  if(!cruise)spawn(1,72);
+ }
+ void teleport(float X,float Z,float heading,int64_t rx=0,int64_t rz=0){
+  bool quiet=cruise;
+  int level=trafficLevel;float h=hour;bool automatic=autoTime;double t=phase;
+  int selected=model;
+  *this=Game{};model=selected;cruise=quiet;trafficLevel=level;regionX=rx;regionZ=rz;
+  hour=h;autoTime=automatic;phase=t;
+  sx=X;sz=Z;rebase();X=x;Z=z;
+  const float ring=WorldDetail::ring;
+  onRing=std::abs(X-ring)<=3.f&&std::abs(Z+ring)<=3.f;
+  if(onRing){X=ring+2.25f;Z=-ring;heading=0;}
+
+  float a,w,off;roadAt(X,Z,off,a,w,regionX,regionZ);
+  if(std::abs(off)>7.f){
+   X-=off*std::cos(a);Z+=off*std::sin(a);off=0;
+  }
+  // Honour the requested axis at crossroads even if the nearest-road
+  // tie-break chose the perpendicular lane.
+  const float cardinal=std::round(heading/Quarter)*Quarter;
+  if(std::abs(rad(heading-a))>.78f&&std::abs(rad(heading-a))<2.36f){
+   float cx=std::sin(cardinal),cz=std::cos(cardinal);
+   if(drivable(X+cx*23,Z+cz*23,regionX,regionZ)&&
+      std::abs(rad(heading-cardinal))<.35f){
+    a=cardinal;
+    float lateral=X*cz-Z*cx;
+    off=std::remainder(lateral,250.f);
+   }
+  }
+  if(std::cos(heading-a)<0){a+=RoadPi;off=-off;}
+  track=angle=rad(a);
+  float aheadX=std::sin(track)*21,aheadZ=std::cos(track)*21;
+  if(!drivable(X+aheadX,Z+aheadZ,regionX,regionZ)&&drivable(X-aheadX,Z-aheadZ,regionX,regionZ)){
+   track=angle=rad(track+RoadPi);off=-off;
+  }
+  offset=off;sx=X;sz=Z;rebase();
+  crossing();
+  density(true,true);
+ }
+ // Test the centre lines of upcoming streets, not the building positions.
+ // This also identifies urban T junctions and the mountain road entrances.
+ void crossing(){
+  leftOpen=rightOpen=false;through=true;junction=-1;distanceToCrossing=0;
+  const float cardinal=std::round(track/Quarter)*Quarter;
+  if(std::abs(rad(cardinal-track))>.002f)return;
+  float fx=std::round(std::sin(cardinal)),fz=std::round(std::cos(cardinal));
+  float s=x*fx+z*fz;
+  float d=std::ceil((s+.014f)/250.f)*250.f-s;
+  for(int i=0;i<5;++i,d+=250.f){
+   float X=x+fx*d-fz*offset,Z=z+fz*d+fx*offset;
+   auto clear=[&](float u,float v){
+    float xx=X+u*fx+v*fz,zz=Z+u*fz-v*fx;
+    return drivable(xx,zz,regionX,regionZ);
+   };
+   bool l=clear(0,-27),r=clear(0,27),th=clear(27,0);
+   if(!l&&!r&&th)continue;
+   junction=distanceToCrossing=d;exitX=X;exitZ=Z;
+   leftOpen=l;rightOpen=r;through=th;return;
+  }
+ }
+ // A circle tangent to the entry and exit lanes keeps the body centre on
+ // tarmac. Tiny corrections between simulation ticks do not accumulate.
+ void beginArc(){
+  float lane=3;
+  radius=sat(distanceToCrossing-turn*lane,2.f,12.f);
+  centerX=x+turn*radius*std::cos(track);
+  centerZ=z-turn*radius*std::sin(track);
+  entry=track;arc=0;speed=sat(speed,5.f,15.f);vx=0;
+ }
+ void forwardStep(float dt,float steer,bool gas,bool brake){
+  const auto& car=profile();
+  speed=std::min(speed,car.boostedTop);
+  const float ring=WorldDetail::ring;
+  if(onRing&&std::abs(std::abs(x)-ring)>10&&std::abs(std::abs(z)-ring)>10)onRing=false;
+  if(radius>0){
+   arc=advance(arc,Quarter,speed*dt/radius);
+   track=angle=rad(entry+turn*arc);
+   sx=centerX-turn*radius*std::cos(track);
+   sz=centerZ+turn*radius*std::sin(track);
+   x=float(sx);z=float(sz);vx=turn*7.f;
+   if(arc>=Quarter){
+    offset=(x-exitX)*std::cos(track)-(z-exitZ)*std::sin(track);
+    vx=0;turn=0;radius=0;locked=true;crossing();checkAfter=0;
+   }
+   return;
+  }
+  float off,ta,half;roadAt(x,z,off,ta,half,regionX,regionZ);
+  if(std::cos(track-ta)<0){ta+=RoadPi;off=-off;}
+  float change=rad(ta-track);
+  // Crossing a perpendicular road must never pull the driver onto it.
+  if(std::abs(change)<.51f){
+   if(std::abs(change)>.0002f)checkAfter=0;
+   track=rad(ta);offset=off;
+  }else{
+   float ax=std::round(std::sin(track)),az=std::round(std::cos(track));
+   offset=std::remainder(x*az-z*ax,250.f);
+  }
+  if(checkAfter<=0){crossing();checkAfter=.067f;}
+  checkAfter-=dt;
+  if(junction>=0){
+   distanceToCrossing=(exitX-x)*std::sin(track)+(exitZ-z)*std::cos(track);
+   junction=distanceToCrossing;
+   if(junction<=0){turn=0;crossing();}
+  }
+  int direction=steer<-.4f?-1:steer>.4f?1:0;
+  if(direction!=intent){intent=direction;steerTime=0;locked=false;}
+  if(!direction)locked=false;
+  steerTime+=dt;
+  if(!launchTest&&junction>=0&&speed>=0){
+   float lead=47.f+speed*speed/(car.production()?2.f*car.braking:69.f);
+   if(junction<=lead&&junction>3.1f&&turn==0){
+    const bool corner=onRing&&std::abs(std::abs(exitX)-ring)<.5f&&std::abs(std::abs(exitZ)-ring)<.5f;
+    if(corner&&leftOpen)turn=-1;
+    else if(!gas&&!locked&&steerTime>=.12f&&((direction<0&&leftOpen)||(direction>0&&rightOpen))){
+     turn=direction;onRing=false;
+    }
+    // At a dead end keep moving along an available road.
+    if(!through&&!turn){
+     if(direction<0&&leftOpen)turn=-1;
+     else if(rightOpen)turn=1;else if(leftOpen)turn=-1;
+    }
+   }
+   if(turn&&junction<=8.5f&&junction>1.f){beginArc();return;}
+  }
+  if(speed<-.1f)turn=0;
+  if(brake){
+   if(speed>0)speed=advance(speed,0,dt*car.braking);
+   if(speed<=0){
+    brakeTime+=dt;parked=true;
+    if(!launchTest&&brakeTime>.70f)speed=advance(speed,-11.f,dt*9.f);
+   }
+  }else{
+   brakeTime=0;
+   if(gas)parked=false;
+   if(parked)speed=advance(speed,0,dt*21.f);
+   else if(gas&&car.production())speed=car.throttle(speed,dt,steer);
+   else if(launchTest&&!gas)speed=advance(speed,0,dt*(.45f+.0004f*speed*speed));
+   else if(gas)speed=advance(speed,boosting?car.boostedTop:car.top,dt*(boosting?car.boostAccel:car.accel));
+   else speed=advance(speed,110.f/3.6f,dt*(speed>32.f?10.f:8.f));
+  }
+  if(turn&&junction>0){
+   // Start braking soon enough for the compact city turn.
+   float cap=std::sqrt(225.f+(car.production()?2.f*car.braking:72.f)*std::max(0.f,junction-8.5f));
+   speed=std::min(speed,cap);
+  }
+  // Limit cornering speed on the 125m hairpins. A look-ahead prevents
+  // entering a switchback at the full 550 km/h motorway speed.
+  float bx=WorldDetail::passOrigin(x),bz=WorldDetail::passOrigin(z);
+  if(WorldDetail::switchback(bx,bz,regionX,regionZ)&&x-bx>20&&x-bx<1180&&z-bz>=228&&z-bz<=1022&&speed>0){
+   float u=std::sin(track),v=std::cos(track),off2,a2,w2;
+   roadAt(x+u*55,z+v*55,off2,a2,w2,regionX,regionZ);
+   if(std::abs(std::sin(track-a2))>.04f||std::abs(change)>.001f)
+    speed=std::min(speed,36.f);
+   else speed=std::min(speed,68.f);
+  }
+  float available=std::max(2.f,half-1.7f);
+  available=std::min(available,7.7f);
+  float desired=turn?0:steer*sat(std::abs(speed)*.35f*car.steering,trafficLevel==3?4.f:0.f,std::min(12.f,12.f*car.steering));
+  vx=advance(vx,desired,(direction==0||turn?44.f:33.f)*dt*car.steering);
+  float side=sat(offset+vx*dt,-available,available)-offset;
+  if(std::abs(side)+.0004f<std::abs(vx*dt))vx=0;
+  if(!launchTest&&trafficLevel==3&&speed>=0){
+   speed=std::min(speed,jamLimit(std::sin(track),std::cos(track),side));
+   if(speed<32)boosting=false;
+  }
+  float along=speed*dt/Bends::stretch(x,z,track,regionX,regionZ);
+  float rx=std::cos(track),rz=-std::sin(track);
+  if(std::abs(rx)<.000001f)rx=0;
+  if(std::abs(rz)<.000001f)rz=0;
+  double nx=sx-rz*along+rx*side,nz=sz+rx*along+rz*side;
+  if(drivable(float(nx),float(nz),regionX,regionZ)){
+   sx=nx;sz=nz;x=float(sx);z=float(sz);
+  }else{
+   // Allow reversing away from the end of a one-way approach.
+   speed=0;vx=0;parked=true;turn=0;
+  }
+  angle=rad(track+sat(vx/(std::abs(speed)+15.f),-.195f,.195f)*(speed<0?-1:1));
+ }
+ // Each car has a preferred pace, a target lane, and a braking envelope.
+ // A staggered update spreads headway checks across eight simulation ticks.
+ bool clearSpot(int i,float X,float Z)const{
+  if(!drivable(X,Z,regionX,regionZ))return false;
+  for(int j=0;j<Count;j++)if(j!=i&&cars[j].type==0){
+   float u=cars[j].x-X,v=cars[j].z-Z;
+   if(u*u+v*v<43)return false;
+  }
+  return true;
+ }
+ static int cell(int X,int Z){return (uint32_t(X)*37u+uint32_t(Z)*97u)&255u;}
+ void neighbours(){
+  std::fill(buckets,buckets+256,-1);
+  for(int i=0;i<slots;i++)if(!cars[i].type){
+   int c=cell(int(std::floor(cars[i].x/10)),int(std::floor(cars[i].z/10)));
+   links[i]=buckets[c];buckets[c]=i;
+  }
+ }
+ bool occupied(int i,float X,float Z,float u,float v)const{
+  int cx=int(std::floor(X/10)),cz=int(std::floor(Z/10));
+  for(int p=cx-1;p<=cx+1;p++)for(int q=cz-1;q<=cz+1;q++)
+   for(int j=buckets[cell(p,q)];j>=0;j=links[j]){
+    const auto& o=cars[j];if(j==i||o.type)continue;
+    float a=o.x-X,b=o.z-Z;
+    if(std::abs(a)>5||std::abs(b)>5)continue;
+    if(std::abs(a*v-b*u)<2.45f&&std::abs(a*u+b*v)<4.95f&&
+      a*(X-cars[i].x)+b*(Z-cars[i].z)>0)return true;
+   }
+  return false;
+ }
+ bool seedRush(int i,float dx,float dz){
+  if(junction<39||junction>120||WorldDetail::district(x,z,regionX,regionZ)<0)return false;
+  Entity car;car.type=0;car.dir=track;
+  float lane=(i&1)?6.f:2.f;
+  // Vary the number waiting at the stop line as well as distant slots.
+  int load=targetCars(), rows=std::max(1,(load+12)/24);
+  int waiting=4*rows, moving=4*std::max(1,(load+16)/32);
+  int farStart=waiting+moving;
+  float d=0,sign=1;
+  if(i<waiting){
+   sign=i<rows*2?1.f:-1.f;lane*=sign;
+   d=junction-sign*(14.1f+6.9f*((i%(rows*2))/2));
+  }else if(i<farStart){
+   sign=(i&2)?-1.f:1.f;
+   car.dir=rad(track+sign*Quarter);
+   float reach=18.f+12.f*((i-waiting)/4);
+   car.crossing=true;
+   car.x=exitX-sign*(dz*reach+dx*lane);
+   car.z=exitZ+sign*(dx*reach-dz*lane);
+   if(!drivable(car.x,car.z,regionX,regionZ))return false;
+   car.lane=car.target=lane;
+   car.desired=11.f+i%4;
+   car.braking=stopLine(car.x,car.z,sign*dz,-sign*dx)<45;
+   car.pace=car.speed=car.braking?.01f:car.desired;
+   cars[i]=car;return true;
+  }else{
+   sign=(i&2)?-1.f:1.f;lane*=sign;
+   d=junction+73.f+std::min(30.f,864.f/load)*((i-farStart)/4);
+  }
+  car.x=x+dx*d+dz*(lane-offset);
+  car.z=z+dz*d-dx*(lane-offset);
+  if(!drivable(car.x,car.z,regionX,regionZ))return false;
+  car.lane=car.target=lane;car.previous=d;
+  car.desired=9.5f+rng.next()*6;
+  bool queued=i<waiting&&stopLine(car.x,car.z,sign*dx,sign*dz)<45;
+  car.pace=queued?0.f:car.desired*.60f;
+  car.speed=sign*std::max(.01f,car.pace);car.braking=queued;
+  cars[i]=car;return true;
+ }
+ void spawn(int i,float d,bool initial=false){
+  const int type=cruise||i>=18?0:(i%5==1?1:i%5==3?2:0);
+  float dx=std::sin(track),dz=std::cos(track);
+  auto& e=cars[i];e=Entity{};
+  if(!type&&trafficLevel==3&&initial&&seedRush(i,dx,dz))return;
+  if(!type&&i%5==4&&junction>(initial?13:115)&&junction<220&&!radius){
+   // A cross street has its own right-hand traffic. The near approach
+   // turns right on a six-metre radius and the far one crosses straight.
+   float sign=(i/5)%2?-1.f:1.f;
+   float dist=17+((i/5)%6)*11.f;
+   float X=exitX-sign*(dz*dist+dx*2),Z=exitZ+sign*(dx*dist-dz*2);
+   if(clearSpot(i,X,Z)){
+    e.x=X;e.z=Z;e.type=0;e.crossing=true;e.dir=rad(track+sign*Quarter);
+    e.lane=e.target=2;e.speed=e.desired=e.pace=10.f+float(i%7);
+    if((i/5)%2==0){e.untilTurn=dist-8;e.turnLeft=Quarter;}
+    return;
+   }
+  }
+  if(!type&&i%10==2&&speed<42)d=-16.f-(i%25);
+  if(!type&&!initial&&d>0)d=246.f+54.f*rng.next();
+  for(int tries=0;tries<12;tries++){
+   float lane=std::floor(rng.next()*4)*4.f-6;
+   if(i==0&&clock==0)lane=-6;
+   if(d<0)lane=i==2?6.f:2.f;
+   float sign=lane<0&&!type?-1.f:1.f;
+   float X=x+dx*d+dz*(lane-offset),Z=z+dz*d-dx*(lane-offset);
+   if(type?drivable(X,Z,regionX,regionZ):clearSpot(i,X,Z)){
+    e.x=X;e.z=Z;e.dir=track;e.type=type;
+    e.hp=type==1?3.f:1.f;
+    e.lane=e.target=lane;e.previous=d;
+    e.desired=trafficLevel==3?9.f+8.f*rng.next():d<0?43.f:13.f+18.f*rng.next();
+    e.pace=e.desired;
+    e.speed=type==2?0.f:(type==1?18.f:sign*e.desired);
+    return;
+   }
+   d=(!type&&!initial)?246.f+54.f*rng.next():tries<3?d+10.f:25.f+rng.next()*132.f;
+  }
+  e.hp=-.47f;
+ }
+ void traffic(int i,float dt,float dx,float dz){
+  auto& e=cars[i];
+  float u=std::sin(e.dir),v=std::cos(e.dir),sign=e.speed<0?-1.f:1.f;
+  float speedNow=std::abs(e.speed);
+  if(((frame+i)&7u)==0){
+   float stop=stopLine(e.x,e.z,u*sign,v*sign);
+   float pace=std::min(e.desired,std::sqrt(9.f*stop));
+   float next=sign*(std::abs(e.target)>4?2.f:6.f);
+   bool blocked=false,room=true;
+   for(int j=0;j<activeCount();j++){
+    const auto& other=cars[j];if(j==i||other.type!=0)continue;
+    float X=other.x-e.x,Z=other.z-e.z;
+    float along=sign*(u*X+v*Z),side=v*X-u*Z;
+    if(along< -16||along>42)continue;
+    if(std::abs(side+e.lane-next)<2.7f)room=false;
+    if(along>0&&std::abs(side)<2.65f){
+     float lead=std::abs(other.speed);
+     if(other.crossing!=e.crossing)lead=0;
+     if(along<9+speedNow*.72f){
+      blocked=true;
+      pace=std::min(pace,trafficLevel==3?follow(along,lead,speedNow):std::max(0.f,lead+(along-8-speedNow*.48f)*1.4f));
+     }
+    }
+   }
+   if(!e.crossing&&std::abs(e.target-e.lane)<.15f){
+    float rel=(x-e.x)*u+(z-e.z)*v,lat=(x-e.x)*v-(z-e.z)*u;
+    bool near=std::abs(rel)<std::max(34.f,std::abs(speed-e.speed)*1.25f);
+    if(near&&std::abs(lat+e.lane-next)<2.5f)room=false;
+    if(near&&std::abs(lat)<2.8f)blocked=true;
+    if(trafficLevel==3&&rel*sign>0&&std::abs(lat)<2.6f)
+     pace=std::min(pace,follow(rel*sign,std::max(0.f,speed*sign),speedNow));
+    if(room&&blocked&&stop>45&&speedNow>2)e.target=next;
+   }
+   e.pace=pace;
+  }
+  e.braking=e.pace<speedNow-.5f||e.pace<1.f;
+  speedNow=advance(speedNow,e.pace,dt*(speedNow>e.pace?trafficLevel==3?8.f:15.f:4.f));
+  if(trafficLevel==3){
+   float red=stopLine(e.x,e.z,u*sign,v*sign);
+   if(red<1.5f&&speedNow>red*1.6f){speedNow=red*1.6f;e.braking=true;}
+  }
+  float len=dt*speedNow/Bends::stretch(e.x,e.z,e.dir,regionX,regionZ);
+  float lateral=advance(e.lane,e.target,4.f*dt)-e.lane;
+  float delta=0;
+  if(e.turnLeft>0&&e.untilTurn<=0)delta=std::min(e.turnLeft,len/6.f);
+  float X=e.x+sign*len*std::sin(e.dir+delta*.5f)+v*lateral;
+  float Z=e.z+sign*len*std::cos(e.dir+delta*.5f)-u*lateral;
+  if(occupied(i,X,Z,u,v)){e.speed=sign*.01f;e.braking=true;return;}
+  e.x=X;e.z=Z;e.lane+=lateral;e.speed=sign*std::max(speedNow,.01f);
+  if(e.turnLeft>0){
+   e.untilTurn-=len;e.turnLeft-=delta;e.dir=rad(e.dir+delta);
+   if(e.turnLeft<=0){
+    e.crossing=false;
+    if(u*dx+v*dz<0){e.dir=rad(e.dir+RoadPi);e.speed=-e.speed;e.lane=-2;e.target=-2;}
+   }
+  }
+ }
+ void burst(float X,float Y,float Z,uint32_t tint){
+  for(int i=0;i<24;i++)sparks[head++%144]={X,Y,Z,(rng.next()-.5f)*16,rng.next()*8-2,(rng.next()-.5f)*16,.25f+rng.next()*.43f,tint};
+ }
+
+ void hit(float damage){
+  if(inv>0||cruise)return;
+  health=std::max(0.f,health-damage);inv=1.05f;flash=.37f;
+  burst(x,.7f,z,rose);
+ }
+ void step(float dt,float steer,bool gas,bool brake,bool fire,bool benchmark=false){
+  if(over||dt<=0)return;
+  steer=sat(steer,-1.f,1.f);
+  clock+=dt;
+  if(clock>=1000.f*RoadPi)clock-=1000.f*RoadPi;
+  inv-=dt;cooldown-=dt;flash=std::max(0.f,flash-dt);laser-=dt;pulse-=dt;
+  boosting=!profile().production()&&gas&&!brake&&boost>0&&!turn;
+  if(boosting)boost=std::max(0.f,boost-10.f*dt);
+  else if(!gas&&!profile().production())boost=std::min(100.f,boost+6.f*dt);
+  ++frame;advanceTime(dt);forwardStep(dt,steer,gas,brake);rebase();trip+=std::abs(speed)*dt;meters=float(trip);
+  for(auto& p:sparks)if(p.life>0){
+   p.x+=p.vx*dt;p.z+=p.vz*dt;p.y+=p.vy*dt;p.vy-=15.f*dt;p.life-=dt;
+  }
+  float dx=std::sin(track),dz=std::cos(track);
+  int target=-1;
+  float closest=160;
+  neighbours();
+  for(int i=0;i<activeCount();i++){
+   auto& e=cars[i];
+   if(e.type==3){
+    e.hp+=dt;
+    if(e.hp>=0)spawn(i,195.f+75.f*rng.next());
+    continue;
+   }
+   if(e.type==0)traffic(i,dt,dx,dz);
+   else{
+   float u=std::sin(e.dir),v=std::cos(e.dir);
+   float drift=e.type==1?std::sin(clock*2+i)*1.6f:0;
+   e.x+=dt*(u*e.speed+v*drift);e.z+=dt*(v*e.speed-u*drift);
+   }
+   float rx=e.x-x,rz=e.z-z;
+   float forward=rx*dx+rz*dz,side=rx*dz-rz*dx;
+   if(forward< -45.f||forward>310.f||std::abs(side)>(e.crossing?90.f:24.f)||!drivable(e.x,e.z,regionX,regionZ)){
+    spawn(i,195.f+75.f*rng.next());continue;
+   }
+   if(e.type==0&&!e.crossing){
+    if(e.previous>0&&forward<=0&&e.speed>0&&speed>e.speed&&
+       std::abs(side)>2.f&&std::abs(side)<15&&std::cos(e.dir-track)>.96f)passCount++;
+    e.previous=forward;
+   }
+   if(e.type==1){
+    if(forward>2&&forward<closest&&std::abs(side)<14){target=i;closest=forward;}
+   }else if(std::abs(side)<1.88f&&std::abs(forward)<(e.type==2?2.8f:4.3f)){
+    if(e.type==2){
+     health=std::min(100.f,health+18.f);boost=std::min(100.f,boost+36.f);
+     burst(e.x,.8f,e.z,ice);
+    }else if(trafficLevel==3)continue;
+    else if(!cruise)hit(18);
+    spawn(i,195.f+75.f*rng.next());
+   }
+  }
+  if(cruise)return;
+  // One visible missile at a time. The marked position is fixed at launch
+  // so changing either lane or speed can avoid the impact.
+  if(warning>0){
+   warning-=dt;
+   if(warning<=0){
+    burst(impactX,.65f,impactZ,sun);
+    if(std::abs((impactX-x)*dz-(impactZ-z)*dx)<2.f&&
+       std::abs((impactX-x)*dx+(impactZ-z)*dz)<4.75f)hit(24);
+   }
+  }
+  if(target>=0){
+   auto& e=cars[target];
+   if(closest<=67.f&&pulse<=0){
+    enemyX=e.x;enemyZ=e.z;warning=.72f;pulse=2.1f;
+    impactX=x+dx*speed*warning;impactZ=z+dz*speed*warning;
+   }
+   if(fire&&cooldown<=0){
+    cooldown=.118f;laser=.078f;
+    aimX=e.x;aimY=2.49f+.14f*std::sin(clock*3+target);aimZ=e.z;
+    if(--e.hp<=0){kills++;burst(e.x,aimY,e.z,sun);spawn(target,200.f+63.f*rng.next());}
+   }
+  }
+  if(benchmark){
+   if(health<=0||kills>=10)health=100;
+   if(kills>=10)kills=0;
+   return;
+  }
+  won=kills>=10&&health>0;over=won||health<=0;
+ }
+ void autoDrive(float dt){
+  step(dt,.54f*std::cos(clock*1.36f),true,false,true,true);
+ }
+ void dynamic(Batch& out,bool coachbuilt=false,bool customTraffic=false)const{
+  out.clear();
+  auto vehicle=[&](float X,float Z,float a,uint32_t paint,bool player){
+   auto part=[&](float px,float py,float pz,float w,float h,float len,uint32_t col,uint32_t mat=4,float slope=0.f){
+    box(out,X+px*std::cos(a)+pz*std::sin(a),py,Z+pz*std::cos(a)-px*std::sin(a),w,h,len,col,mat,a,slope);
+   };
+   part(0,.12f,0,2.17f,.03f,4.68f,0x101421,6);
+   part(0,.4f,0,2.05f,.42f,4.36f,0x10162a);
+   part(0,.72f,0,2.13f,.48f,4.21f,paint);
+   part(0,1.07f,.04f,1.76f,.47f,2.19f,0x152942,5);
+   part(0,1.336f,.06f,1.64f,.085f,1.73f,paint);
+   part(0,1.115f,-1.27f,1.74f,.075f,.99f,0x172738,5,.43f);
+   part(0,1.085f,1.32f,1.73f,.069f,1.13f,0x18374a,5,-.42f);
+   part(0,.676f,-2.114f,2.095f,.47f,.085f,0x10101d);
+   part(0,.815f,-2.17f,1.97f,.059f,.04f,rose,3);
+   part(0,.53f,-2.18f,.52f,.17f,.04f,0xfce8b7,3);
+   for(int s:{-1,1}){
+    for(int j:{-1,1}){
+     part(s*1.02f,.396f,j*1.34f,.25f,.74f,.78f,0x0b0d18);
+     part(s*1.155f,.398f,j*1.34f,.04f,.42f,.43f,0x445069);
+    }
+    part(s*.855f,1.124f,-1.27f,.088f,.095f,.99f,paint,4,.43f);
+    part(s*.965f,.824f,-1.36f,.24f,.32f,1.25f,paint);
+    part(s*.78f,.697f,-2.17f,.42f,.098f,.054f,rose,3);
+    part(s*.76f,.345f,-2.167f,.34f,.128f,.06f,0x677184);
+    part(s*.77f,.858f,2.14f,.48f,.098f,.06f,ice,3);
+    if(player){
+     part(s*.71f,1.078f,-1.95f,.074f,.32f,.17f,0x1a2030);
+     part(s*1.08f,1.22f,-1.96f,.055f,.232f,.44f,paint);
+     if(boosting)part(s*.76f,.35f,-2.72f,.198f,.079f,1.14f,ice,3);
+    }
+   }
+   if(player){
+    part(0,1.239f,-1.946f,2.19f,.083f,.364f,0x151d2c);
+    part(0,1.239f,-2.137f,2.12f,.026f,.03f,ice,3);
+    for(int i=-3;i<=3;i++)part(i*.16f,.274f,-2.07f,.028f,.21f,.34f,0x202941);
+   }
+  };
+
+  if(!coachbuilt)vehicle(x,z,angle,0xff5931,true);
+  float dx=std::sin(angle),dz=std::cos(angle);
+  constexpr uint32_t paints[]={0x467cad,0xeb8863,0x544c81,0xaebbc4,0x8c2c59,0x25968f};
+  for(int i=0;i<Count;i++){
+   const auto& e=cars[i];float X=e.x,Z=e.z,a=e.dir;
+   float d=(X-x)*dx+(Z-z)*dz;
+   if(d< -7.f||d>245.f)continue;
+   if(!customTraffic&&e.type==0)vehicle(X,Z,a+(e.speed<0?RoadPi:0),paints[i%6],false);
+   if(e.type==2){
+    float Y=1.f+.18f*std::sin(clock*2.6f+i);
+    box(out,X,Y,Z,.96f,.21f,.22f,ice,3,a);
+    box(out,X,Y,Z,.21f,.96f,.22f,ice,3,a);
+    box(out,X,.12f,Z,.92f,.06f,.92f,0x52ffac,3,clock*2);
+   }
+   if(e.type==1){
+    float Y=2.49f+.14f*std::sin(clock*3+i);
+    float u=std::sin(a),v=std::cos(a);
+    box(out,X,Y,Z,1.51f,.69f,1.4f,0x2b2949,4,a);
+    box(out,X-u*.71f,Y,Z-v*.71f,1.36f,.21f,.16f,rose,3,a);
+    for(int s:{-1,1}){
+     box(out,X+s*1.01f*v,Y,Z-s*1.01f*u,.75f,.22f,.96f,0x431e3a,4,a);
+     box(out,X+s*1.19f*v,Y+.27f,Z-s*1.19f*u,1.41f,.074f,.22f,rose,3,clock*18);
+    }
+   }
+  }
+  if(warning>0){
+   float u=enemyX-impactX,v=enemyZ-impactZ,t=sat(warning/.72f);
+   float a=std::atan2(u,v),length=std::hypot(u,v);
+   for(int i=0;i<12;i++){
+    float p=(i+.5f)/12*t;
+    box(out,impactX+u*p,.135f,impactZ+v*p,.18f,.06f,length*t/21.f+.04f,rose,3,a);
+   }
+   box(out,impactX+u*t,.52f+2.f*t,impactZ+v*t,.32f,.29f,1.3f,rose,3,a);
+   for(int s:{-1,1})box(out,impactX,.136f,impactZ,.15f,.04f,3.3f,rose,3,angle+s*.7854f);
+  }
+  if(laser>0)for(int s:{-1,1}){
+   float X=x+dx*1.7f+s*dz*.85f,Z=z+dz*1.7f-s*dx*.85f;
+   float L=std::hypot(aimX-X,aimZ-Z),dy=aimY-1;
+   box(out,(X+aimX)*.5f,(aimY+1)*.5f,(Z+aimZ)*.5f,.074f,.075f,std::hypot(L,dy),
+       ice,3,std::atan2(aimX-X,aimZ-Z),std::atan2(dy,L));
+  }
+  for(const auto& p:sparks)if(p.life>0&&p.y>0)
+   box(out,p.x,p.y,p.z,.115f,.12f,.4f,p.tint,3,p.life*18);
+ }
+};
+}

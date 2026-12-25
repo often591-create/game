@@ -1,0 +1,13 @@
+{
+ "FileVersion": 3,
+ "EngineAssociation": "5.8",
+ "Category":"Games",
+ "Description":"Neon Drive - touch driving and aerial combat",
+ "Modules":[{"Name":"NeonDrive","Type":"Runtime","LoadingPhase":"Default"}],
+ "Plugins":[
+  {"Name":"ProceduralMeshComponent","Enabled":true},
+  {"Name":"EditorScriptingUtilities","Enabled":true,"TargetAllowList":["Editor"]},
+  {"Name":"PythonScriptPlugin","Enabled":true,"TargetAllowList":["Editor"]}
+ ]
+}
+

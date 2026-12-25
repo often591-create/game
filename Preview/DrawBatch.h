@@ -1,0 +1,117 @@
+// Included inside Renderer. The indirect buffer has one host-coherent
+// region per flight. The selected flight's fence has signalled before use.
+ND::DrawPlan cityPlan;
+Buf cityDraws{};
+bool multiCity=false,computeCity=false;
+struct CullResources {
+ VkDescriptorSetLayout setLayout{};
+ VkDescriptorPool pool{};
+ VkDescriptorSet set{};
+ VkPipelineLayout layout{};
+ VkPipeline pipeline{};
+} cull;
+static constexpr size_t cityStride=sizeof(VkDrawIndirectCommand)*ND::DrawPlan::capacity;
+static_assert(sizeof(ND::DrawPlan::Command)==sizeof(VkDrawIndirectCommand));
+static_assert(offsetof(ND::DrawPlan::Command,firstInstance)==offsetof(VkDrawIndirectCommand,firstInstance));
+std::array<uint64_t,2> uploadedCity{};
+
+void enableDrawBatch(const VkPhysicalDeviceProperties& properties,VkPhysicalDeviceFeatures& enabled,VkQueueFlags flags){
+ VkPhysicalDeviceFeatures supported{};
+ vkGetPhysicalDeviceFeatures(gpu,&supported);
+ multiCity=supported.multiDrawIndirect&&supported.drawIndirectFirstInstance&&
+           properties.limits.maxDrawIndirectCount>=ND::DrawPlan::capacity;
+ if(multiCity)enabled.multiDrawIndirect=enabled.drawIndirectFirstInstance=VK_TRUE;
+ computeCity=multiCity&&(flags&VK_QUEUE_COMPUTE_BIT);
+}
+
+void releaseCityCompute(){
+ vkDestroyPipeline(dev,cull.pipeline,nullptr);
+ vkDestroyPipelineLayout(dev,cull.layout,nullptr);
+ vkDestroyDescriptorPool(dev,cull.pool,nullptr);
+ vkDestroyDescriptorSetLayout(dev,cull.setLayout,nullptr);
+ cull={};
+}
+void initCityCompute(){
+ VkDescriptorSetLayoutBinding binding{0,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_COMPUTE_BIT,nullptr};
+ VkDescriptorSetLayoutCreateInfo sl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+ sl.bindingCount=1;sl.pBindings=&binding;
+ CK(vkCreateDescriptorSetLayout(dev,&sl,nullptr,&cull.setLayout));
+ VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1};
+ VkDescriptorPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+ poolInfo.maxSets=poolInfo.poolSizeCount=1;poolInfo.pPoolSizes=&size;
+ CK(vkCreateDescriptorPool(dev,&poolInfo,nullptr,&cull.pool));
+ VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+ alloc.descriptorPool=cull.pool;alloc.descriptorSetCount=1;alloc.pSetLayouts=&cull.setLayout;
+ CK(vkAllocateDescriptorSets(dev,&alloc,&cull.set));
+ VkDescriptorBufferInfo storage{cityDraws.b,0,VK_WHOLE_SIZE};
+ VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+ write.dstSet=cull.set;write.descriptorCount=1;write.descriptorType=VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+ write.pBufferInfo=&storage;
+ vkUpdateDescriptorSets(dev,1,&write,0,nullptr);
+ VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(ND::DrawPlan::Push)};
+ VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+ layoutInfo.setLayoutCount=layoutInfo.pushConstantRangeCount=1;
+ layoutInfo.pSetLayouts=&cull.setLayout;layoutInfo.pPushConstantRanges=&push;
+ CK(vkCreatePipelineLayout(dev,&layoutInfo,nullptr,&cull.layout));
+ VkComputePipelineCreateInfo info{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+ info.layout=cull.layout;info.stage.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+ info.stage.stage=VK_SHADER_STAGE_COMPUTE_BIT;info.stage.pName="main";info.stage.module=shader("city.comp.spv");
+ auto status=vkCreateComputePipelines(dev,VK_NULL_HANDLE,1,&info,nullptr,&cull.pipeline);
+ vkDestroyShaderModule(dev,info.stage.module,nullptr);
+ CK(status);
+}
+void initDrawBatch(){
+ const VkDeviceSize bytes=uploadedCity.size()*cityStride;
+ if(computeCity)try{
+  cityDraws=buffer(bytes,VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT|VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,true);
+  initCityCompute();
+ }catch(const std::exception& e){
+  __android_log_print(ANDROID_LOG_WARN,"NeonDrive","City compute fallback: %s",e.what());
+  releaseCityCompute();
+  computeCity=false;
+ }
+ if(multiCity&&!cityDraws.b)try{
+  cityDraws=buffer(bytes,VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT,true);
+ }catch(const std::exception& e){
+  __android_log_print(ANDROID_LOG_WARN,"NeonDrive","City indirect fallback: %s",e.what());
+  multiCity=false;
+ }
+ __android_log_print(ANDROID_LOG_INFO,"NeonDrive","City multiDrawIndirect=%d compute=%d",int(multiCity),int(computeCity));
+}
+void destroyDrawBatch(){releaseCityCompute();drop(cityDraws);}
+
+// Outside the render pass. Only the selected flight's region is accessed.
+void prepareCity(unsigned slot,float x,float z,float sa,float ca,float tanFov,bool reference){
+ ND::DrawPlan::Camera camera{x,z,sa,ca,tanFov};
+ if(reference||!computeCity){cityPlan.prepare(camera);return;}
+ ND::DrawPlan::Push push;
+ if(!cityPlan.prepareGpu(slot,camera,cityDraws.ptr,push))return;
+ vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_COMPUTE,cull.pipeline);
+ vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_COMPUTE,cull.layout,0,1,&cull.set,0,nullptr);
+ vkCmdPushConstants(cb,cull.layout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(push),&push);
+ vkCmdDispatch(cb,(push.count+63)/64,1,1);
+ VkMemoryBarrier barrier{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+ barrier.srcAccessMask=VK_ACCESS_SHADER_WRITE_BIT;
+ barrier.dstAccessMask=VK_ACCESS_INDIRECT_COMMAND_READ_BIT;
+ vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT,0,
+                      1,&barrier,0,nullptr,0,nullptr);
+}
+void drawCity(unsigned slot,bool reference){
+ const auto n=!reference&&computeCity?cityPlan.total():cityPlan.count();
+ if(!n)return;
+ if(reference||!multiCity){
+  // Direct draws support nonzero firstInstance independently of the
+  // drawIndirectFirstInstance feature. Both routes use the same vertex shader.
+  for(uint32_t i=0;i<n;i++){
+   const auto& d=cityPlan.data()[i];
+   vkCmdDraw(cb,d.vertexCount,d.instanceCount,d.firstVertex,d.firstInstance);
+  }
+  return;
+ }
+ VkDeviceSize offset=slot*cityStride;
+ if(!computeCity&&uploadedCity[slot]!=cityPlan.generation()){
+  memcpy(static_cast<char*>(cityDraws.ptr)+offset,cityPlan.data(),n*sizeof(VkDrawIndirectCommand));
+  uploadedCity[slot]=cityPlan.generation();
+ }
+ vkCmdDrawIndirect(cb,cityDraws.b,offset,n,sizeof(VkDrawIndirectCommand));
+}

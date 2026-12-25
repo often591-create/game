@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="tw.neondrive" android:versionCode="13" android:versionName="0.13">
+ <uses-permission android:name="android.permission.INTERNET"/>
+ <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36"/>
+ <uses-feature android:name="android.hardware.vulkan.version" android:version="4198400" android:required="true"/>
+ <application android:label="夜弦飛馳" android:icon="@drawable/racer" android:allowBackup="false" android:hardwareAccelerated="true" android:theme="@style/Flight">
+ <activity android:name=".Main" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|uiMode|density" android:screenOrientation="sensorLandscape" android:exported="true">
+ <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+ </activity></application>
+</manifest>

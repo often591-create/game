@@ -1,0 +1,1398 @@
+package tw.neondrive;
+
+import android.app.Activity;
+import android.os.*;
+import android.graphics.*;
+import android.view.*;
+import android.content.*;
+import android.content.res.AssetManager;
+import android.widget.FrameLayout;
+import java.io.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.*;
+
+public class Main extends Activity implements SurfaceHolder.Callback {
+ static {System.loadLibrary("drive");}
+ static native long create(Surface surface,AssetManager assets);
+ static native String model(long p);
+ static native void plan(long rx,long rz,int[] layout);
+ static native void bends(long rx,long rz,int[] amplitudes);
+ static native boolean step(long p,float steer,int keys,int command,float[] stats,long targetRegionX,long targetRegionZ,long[] currentRegion,float yaw,float height,float zoom);
+ static native void destroy(long p);
+
+ // javac -h also exports this contract to the native renderer.
+ static final int RUN=42,RUN_TIME=43,SPLIT=44,FINISH=45,TRAP=46,RIVAL=47,
+  LIGHTS=48,REACTION=49,JUMP=50,RIVAL_TOTAL=51,RIVAL_METRES=52,
+  SHOT_SLOT=53,SHOT_PERIOD=54,STAGE=55,ST_LENGTH=56,ST_PROGRESS=57,
+  ST_TIME=58,ST_RESULT=59,ST_TRAP=60,ST_PASS=61,ST_MISS=62,ST_COUNT=63,
+  ST_NEXT=64,ST_LANE=65,ST_OFFSET=66,ST_GHOST=67,BENCH_MS=68,BEAM=69,METRICS=BEAM+1;
+ static final int HIDE_GHOST=1<<17,LAMP_SHIFT=18,PANORAMA=1<<20,REFERENCE_TEST=1<<21;
+ volatile int lampMode;
+ static final int NEXT_LIGHT=43,STAGE_START=44,DESTINATION=47,VISIT=64,PLAN_SITES=425,PLAN_SIZE=PLAN_SITES+16;
+ static final int[] CAPS={0,60,45,40,30,90,120};
+ volatile int capIndex;
+ static final String[] STOPS={"都會商店街","階梯樓群","紅瓦小鎮","水田穀倉","山麓果園","夕照農場"};
+ static final String[] STOP_TIME={"19:30","14:00","08:00","11:00","15:30","17:33"};
+ static final int RUN_SOLO=36,RUN_BACK=RUN_SOLO+5,RUN_ARM=RUN_BACK+1;
+ static native boolean loadRoute(long p,float[] xz,int theme);
+ float[] pendingRoute;
+ int pendingTheme;
+ String activeLabel="";
+ final Path tripPath=new Path();
+ void startTrip(float[] xy,String label,int theme){
+  if(isFinishing()||isDestroyed())return;
+  tripPath.rewind();tripPath.moveTo(xy[0],-xy[1]);
+  for(int i=2;i+1<xy.length;i+=2)tripPath.lineTo(xy[i],-xy[i+1]);
+  activeLabel=label;
+  hud.intro=false;hud.navigating=false;hud.fromDrive=false;hud.consumed=true;
+  hud.hintEnd=SystemClock.elapsedRealtime()+5000;hud.noticeEnd=0;
+  buttons=0;steering=0;showStats=false;
+  synchronized(command){pendingRoute=xy;pendingTheme=theme;command.set(0);}
+ }
+ volatile boolean running,visible,paused=true,showStats,hideGhost;
+ volatile int buttons;
+ volatile float steering;
+ volatile String gpu="",error="",cpuLoad="—",gpuLoad="—",battery="—",watts="—";
+ final AtomicInteger command=new AtomicInteger();
+ // Publish location and command in the same transaction. Native snapshots
+ // are read by the UI under the same lock as their matching positions.
+ long targetRegionX,targetRegionZ,currentRegionX,currentRegionZ;
+ final float[] values=new float[METRICS];
+ final BenchLog benchLog=new BenchLog();
+ volatile boolean measuring,referenceTest;
+ final ScheduledExecutorService sensors=Executors.newSingleThreadScheduledExecutor();
+ Thread renderThread;
+ SurfaceView surface;
+ Hud hud;
+ Motor motor;
+ volatile boolean garageOpen,soundOn=true;
+ volatile int drivingCar,shownCar,camera;
+ volatile boolean photoOpen;
+ volatile float orbitYaw=.81f,orbitHeight=2.23f;
+ PhotoMode photo;
+ Postcards album;
+ boolean albumOpen;
+ final String[] viewName={"追車","遠景","車頭","賞景"};
+
+ @Override public void onCreate(Bundle state){
+  super.onCreate(state);
+  SharedPreferences settings=getSharedPreferences("drive",0);
+  drivingCar=shownCar=Math.min(15,Math.max(0,settings.getInt("car",12)));
+  soundOn=settings.getBoolean("sound",true);
+  lampMode=settings.getInt("lamps",0);
+  capIndex=Math.max(0,Math.min(CAPS.length-1,settings.getInt("cap",0)));
+  motor=new Motor(this);
+  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+  FrameLayout root=new FrameLayout(this);
+  surface=new SurfaceView(this);album=new Postcards(this);
+  photo=new PhotoMode(this,surface,album,()->command.set(NEXT_LIGHT));hud=new Hud();
+  root.addView(surface,new FrameLayout.LayoutParams(-1,-1));
+  root.addView(hud,new FrameLayout.LayoutParams(-1,-1));
+  setContentView(root);surface.getHolder().addCallback(this);
+  if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::back);
+  sensors.scheduleWithFixedDelay(this::readSensors,400,1000,TimeUnit.MILLISECONDS);
+ }
+ void hold(){
+  paused=true;buttons=0;steering=0;
+ }
+ void back(){
+  if(hud.pickingStop){hud.pickingStop=false;hud.invalidate();return;}
+  if(albumOpen){if(!album.back())hud.closeAlbum();return;}
+  if(photoOpen){photoOpen=false;return;}
+  if(hud.visitSlot>=0){hud.visitSlot=-1;return;}
+  if(garageOpen){hud.endGarage(false);return;}
+  if(hud.pendingStage>=0)return;
+  if(hud.pickingStage){hud.pickingStage=false;hud.invalidate();return;}
+  if(hud.racing()){
+   if(paused||hud.s[FINISH]>0||hud.s[ST_RESULT]>0)hud.leaveRace();else hold();
+   return;
+  }
+  if(hud.clockOpen){hud.closeClock();return;}
+  if(hud.map){hud.closeMap(false);return;}
+  if(hud.s[14]==2){hud.exitBenchmark();return;}
+  if(showStats){showStats=false;return;}
+  if(!paused){hold();return;}
+  finish();
+ }
+ @Override public void onBackPressed(){back();}
+ @Override public void onWindowFocusChanged(boolean focused){
+  super.onWindowFocusChanged(focused);
+  if(focused){
+   WindowInsetsController c=getWindow().getInsetsController();
+   if(c!=null){c.hide(WindowInsets.Type.systemBars());c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);}
+  }else if(!paused){hold();}
+ }
+ @Override protected void onPause(){visible=false;hold();motor.quiet();if(hud!=null)hud.fromDrive=false;super.onPause();}
+ @Override protected void onResume(){super.onResume();visible=true;}
+ @Override protected void onDestroy(){motor.release();album.release();sensors.shutdownNow();super.onDestroy();}
+ @Override public void surfaceCreated(SurfaceHolder h){}
+ @Override public void surfaceChanged(SurfaceHolder h,int fmt,int w,int height){
+  stopRender();hold();hud.visitSlot=-1;running=true;error="";gpu="";command.set(0);
+  synchronized(values){Arrays.fill(values,0);values[STAGE]=-1;}
+  hud.pendingStage=-1;
+  final Surface target=h.getSurface();
+  float preferred=0;
+  try{
+   Display disp=getDisplay();
+   Display.Mode active=disp.getMode();float refresh=active.getRefreshRate();
+   for(Display.Mode candidate:disp.getSupportedModes()){
+    if(candidate.getPhysicalWidth()==active.getPhysicalWidth()&&candidate.getPhysicalHeight()==active.getPhysicalHeight()&&candidate.getRefreshRate()<=120.1f)
+     refresh=Math.max(refresh,candidate.getRefreshRate());
+   }
+   preferred=refresh;
+  }catch(Exception ignored){}
+  final float peakRefresh=preferred;
+  renderThread=new Thread(()->{
+   int requested=-1;
+   float[] status=new float[METRICS];
+   long[] region=new long[2];
+   int failures=0;
+   while(running&&target.isValid()){
+    long p=create(target,getAssets());
+    if(p==0){error="無法啟動 Vulkan，請確認裝置支持 Vulkan 1.1";hud.postInvalidate();break;}
+    gpu=model(p);
+    int lastControls=-1;
+    long lastChange=0;
+    try{
+     while(running&&target.isValid()){
+      if(!visible){SystemClock.sleep(30);continue;}
+      long now=System.nanoTime();
+      int cap=CAPS[capIndex];
+      if(cap!=requested){
+       try{target.setFrameRate(cap==0?peakRefresh:cap,Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);}
+       catch(IllegalArgumentException|IllegalStateException ignored){}
+       requested=cap;
+      }
+      int cmd;long rx,rz;float[] trip;int theme;
+      synchronized(command){cmd=command.getAndSet(0);rx=targetRegionX;rz=targetRegionZ;trip=pendingRoute;pendingRoute=null;theme=pendingTheme;}
+      if(trip!=null){
+       if(loadRoute(p,trip,theme))paused=false;
+       else{hold();hud.post(()->hud.message("道路形狀無法載入，請改用其他路線"));}
+      }
+      boolean preview=garageOpen;
+      int chosen=shownCar,controls=buttons;
+      boolean still=photoOpen;
+      int viewpoint=camera;
+      int lens=still?3:viewpoint==3?0:viewpoint;
+      int packed=controls|(paused?8:0)|(preview?16:0)|(chosen<<5)|(lens<<9);
+      if(!still&&!preview&&viewpoint==3)packed|=PANORAMA;
+      if(hideGhost)packed|=HIDE_GHOST;
+      if(referenceTest)packed|=REFERENCE_TEST;
+      packed|=lampMode<<LAMP_SHIFT;
+      if(still)packed|=(photo.look<<11)|(photo.exposure<<13)|(photo.landscape?1<<16:0);
+      // A paused, unchanged background stays on the Surface. Android draws
+      // the menu separately. Keep rendering for camera tools and transitions.
+      if(!paused||preview||still||trip!=null||cmd!=0||packed!=lastControls)lastChange=now;
+      lastControls=packed;
+      if(now-lastChange>800000000L){
+       hud.postInvalidateOnAnimation();
+       SystemClock.sleep(32);
+       continue;
+      }
+      if(!step(p,steering,packed,cmd,status,rx,rz,region,
+          still?photo.yaw:orbitYaw,still?photo.height:orbitHeight,still?photo.zoom:1))break;
+      measuring=status[14]==1;
+      benchLog.sample(this,status);
+      motor.tick(chosen,status[2],(controls&1)!=0||(status[14]==1),(controls&2)!=0,preview,
+        visible&&soundOn&&(preview||!paused&&status[8]==0&&status[14]!=2&&status[FINISH]<=0&&status[ST_RESULT]<=0));
+      synchronized(values){
+       System.arraycopy(status,0,values,0,METRICS);
+       currentRegionX=region[0];currentRegionZ=region[1];
+      }
+      hud.postInvalidateOnAnimation();
+      if(paused||status[ST_RESULT]>0||status[14]==2||status[8]!=0)cap=30;
+      if(cap>0){
+       long deadline=now+1000000000L/cap,remaining;
+       while(running&&(remaining=deadline-System.nanoTime())>0)
+        java.util.concurrent.locks.LockSupport.parkNanos(remaining);
+      }
+     }
+    }finally{measuring=false;destroy(p);}
+    if(++failures>=3&&running){error="畫面初始化失敗";hud.postInvalidate();break;}
+   }
+  },"Neon.Vulkan");renderThread.start();
+ }
+ void stopRender(){
+  running=false;
+  if(renderThread!=null)try{renderThread.join();}catch(InterruptedException e){Thread.currentThread().interrupt();}
+  renderThread=null;
+ }
+ @Override public void surfaceDestroyed(SurfaceHolder h){stopRender();}
+ static String line(String path){try(BufferedReader b=new BufferedReader(new FileReader(path))){return b.readLine();}catch(Exception e){return null;}}
+ static String f(String format,Object... args){return String.format(Locale.US,format,args);}
+ long cpu,wall;
+ void readSensors(){
+  if(!visible||(!showStats&&!measuring)){
+   if(wall!=0)cpuLoad=gpuLoad=battery=watts="—";
+   benchLog.clearBattery(this);wall=0;return;
+  }
+  try{
+   long now=SystemClock.elapsedRealtime(),used=android.os.Process.getElapsedCpuTime();
+   if(wall!=0&&now>wall)cpuLoad=f("%.0f%%",100.*(used-cpu)/(now-wall));
+   cpu=used;wall=now;
+   benchLog.pollBattery(this);
+   gpuLoad="無讀值";
+   for(String path:new String[]{"/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage","/sys/class/kgsl/kgsl-3d0/gpubusy","/sys/kernel/ged/hal/gpu_utilization","/sys/class/misc/mali0/device/utilization"}){
+    String text=line(path);if(text==null)continue;
+    Matcher m=Pattern.compile("[0-9]+").matcher(text);if(!m.find())continue;
+    double v=Double.parseDouble(m.group());if(path.endsWith("gpubusy")){if(!m.find())continue;v*=100./Double.parseDouble(m.group());}
+    if(v>=0&&v<=100){gpuLoad=f("%.0f%%",v);break;}
+   }
+  }catch(Exception ignored){}
+ }
+ static float clamp(float v,float min,float max){return Math.max(min,Math.min(v,max));}
+ static float roundGrid(float x,float step){return Math.round(x/step)*step;}
+ static float d2(float x,float y){return x*x+y*y;}
+ static String distance(float d){return d<1000?Math.round(d)+" m":f("%.1f km",d*.001f);}
+ static final int[] TRIP_LIMIT={5,10,16,24};
+ static final String[] TRAFFIC={"稀疏","一般","密集","塞車"};
+ static final int[] LIMIT={12,22,32,96};
+ static final String[] PERIOD={"深夜","日出","早尖峰","上午","午後","晚尖峰","日落","夜晚"};
+ static final String[] HIGHLIGHT={"","","深夜","","","","日出","","早尖峰","","","","正午","","","","","晚尖峰","日落","","","夜晚","",""};
+ static final String[] ATLAS={"西","北","南","東","原點"};
+ static String regionLabel(long x,long z){return "分區  "+x+"  /  "+z;}
+ static final String[] PERIODS_PHOTO={"晨曦","白晝","夕照","深夜"};
+ static final String[] SITES={"霓虹中心","東岸碼頭","山城","北境城","跨海大橋","髮夾彎","赤沙公路","環線東南角"};
+ static final String[] WEATHER={"自動","晴朗","陰天","降雨"};
+ static final int[] CITY_COLOR={0xffcb759d,0xff53d8e4,0xffffb678,0xffcbebff};
+ static final String[] DIRECTIONS={"北","東北","東","東南","南","西南","西","西北"};
+ static final class RegionPlan {
+  final long rx,rz;
+  final int[] data=new int[PLAN_SIZE],cx=new int[8],cz=new int[8],radius=new int[8];
+  final int[] amplitudes;
+  final int[] siteX=new int[SITES.length],siteZ=new int[SITES.length];
+  final int count;
+  RegionPlan(long rx,long rz){
+   this.rx=rx;this.rz=rz;plan(rx,rz,data);
+   amplitudes=rx==0&&rz==0?null:new int[12800];
+   if(amplitudes!=null)bends(rx,rz,amplitudes);
+   count=data[0];
+   for(int i=0;i<count;i++){
+    cx[i]=data[1+3*i];cz[i]=data[2+3*i];radius[i]=data[3+3*i];
+   }
+   for(int i=0;i<SITES.length;i++){
+    siteX[i]=data[PLAN_SITES+2*i];siteZ[i]=data[PLAN_SITES+2*i+1];
+   }
+  }
+  int amplitude(boolean ns,float lane,float along){
+   if(amplitudes==null||lane< -50000||lane>=50000||along< -50000||along>=50000||lane%1250!=0)return 0;
+   int a=(int)((lane+50000)/1250),b=(int)((along+50000)/1250);
+   if(a>=80||b>=80)return 0;
+   return amplitudes[ns?a*80+b:6400+b*80+a];
+  }
+  int cityAt(float x,float z){
+   for(int i=0;i<count;i++)
+    if(Math.abs(x-cx[i])<=radius[i]&&Math.abs(z-cz[i])<=radius[i])return i;
+   return -1;
+  }
+  String zone(float x,float z){
+   int i=cityAt(x,z);
+   if(i>=0)return i<4?SITES[i]:"衛星城鎮";
+   return x>=31250?"跨海大橋":x>=25000?"東部海岸":x< -15000?"西部山地":z< -15000?"赤沙平原":"林間公路";
+  }
+ }
+ class Hud extends View {
+  final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+  final Typeface face=Typeface.create("sans-serif-medium",Typeface.NORMAL);
+  final Typeface bold=Typeface.create("sans-serif-black",Typeface.ITALIC);
+  final Typeface strong=Typeface.create("sans-serif",Typeface.BOLD);
+  final float[] s=new float[METRICS];
+  final int ink=0xf10a1323,glass=0xc9081425,white=0xfff5f9ff,cyan=0xff72ffe1,red=0xffff665b,gray=0xffb0c5d8,
+    dark=0xff0b1624,slate=0xff1e3046,gold=0xffffc465;
+  final Path path=new Path(),clip=new Path();
+  float W=800,H=360,k=1,offsetX,offsetY;
+  final Garage garage=new Garage();
+  final Stages stages=new Stages(Main.this);
+  boolean pickingStage;
+  int pendingStage=-1;
+  float spinX,spinY,baseYaw,baseHeight;
+  boolean spinning;
+  // The renderer owns race state. Keep the UI concerned with input, display and saved records.
+  float best400;
+  boolean recorded,returnNavigation;
+  void openGarage(){
+   hold();garage.selected=shownCar=drivingCar;orbitYaw=.81f;orbitHeight=2.23f;
+   spinning=false;garageOpen=consumed=true;
+  }
+  void openPhoto(){
+   hold();photo.open(visitSlot<0?-1:visitSlot%SITES.length);
+   visitSlot=-1;photoOpen=consumed=true;
+  }
+  int visitSlot=-1;
+  long visitDeadline;
+  void closeAlbum(){album.close();albumOpen=false;consumed=true;}
+  void albumTap(float x,float y){
+   int action=album.tap(x,y,W,H);
+   if(action==-2)return;
+   closeAlbum();
+   if(action>=0){
+    hold();intro=navigating=showStats=false;
+    selected=action%SITES.length;
+    hintEnd=0;noticeEnd=0;
+    visitSlot=action;visitDeadline=SystemClock.elapsedRealtime()+6000;command.set(VISIT+action);
+   }
+  }
+  int rivalChoice(){return s[RIVAL]<12?0:(int)s[RIVAL]-11;}
+  boolean racing(){return s[RUN]>0||s[STAGE]>=0;}
+  void startRace(int action){
+   if(!racing())returnNavigation=navigating;
+   hold();navigating=intro=showStats=recorded=false;noticeEnd=hintEnd=0;
+   command.set(action);paused=false;consumed=true;
+  }
+  void startSprint(int choice){
+   best400=getSharedPreferences("drive",0).getFloat("best400_"+drivingCar,0);
+   startRace(RUN_SOLO+choice);
+  }
+  void leaveRace(){
+   hold();command.set(RUN_BACK);noticeEnd=0;consumed=true;
+  }
+  void lightButton(Canvas c,float y){
+   boolean high=s[BEAM]>0;
+   String name=lampMode==0?(high?"自動 · 遠燈":"自動 · 近燈"):lampMode==1?"近光燈":"遠光燈";
+   key(c,name,W-108,y,92,33,glass,high?cyan:white);
+  }
+  void changeLights(){
+   lampMode=(lampMode+1)%3;
+   getSharedPreferences("drive",0).edit().putInt("lamps",lampMode).apply();
+  }
+  void stageTap(float x,float y){
+   if(pendingStage>=0)return;
+   int action=stages.tap(x,y,W,H,s,paused);
+   if(action>=0){
+    pendingStage=action;
+    startRace(STAGE_START+action);
+   }else switch(action){
+    case Stages.DRIVE: consumed=false;break;
+    case Stages.BACK: pickingStage=false;if(racing())leaveRace();break;
+    case Stages.PICK: pickingStage=true;leaveRace();break;
+    case Stages.PAUSE: hold();break;
+    case Stages.RESUME: paused=false;break;
+    case Stages.CAMERA: camera=(camera+1)%viewName.length;break;
+    case Stages.GHOST: hideGhost=!hideGhost;break;
+    case Stages.LIGHTS: changeLights();break;
+   }
+  }
+  void updateRecord(){
+   if(s[FINISH]<=0){recorded=false;return;}
+   if(recorded)return;
+   recorded=true;buttons=0;
+   if(best400==0||s[FINISH]<best400)
+    getSharedPreferences("drive",0).edit().putFloat("best400_"+drivingCar,s[FINISH]).apply();
+  }
+  void sprintResult(Canvas c){
+   boolean result=s[FINISH]>0,duel=rivalChoice()!=0;
+   float myTime=s[RUN_TIME]+Math.max(0,s[REACTION]);
+   String title="已暫停";
+   if(result){
+    if(duel){
+     int margin=Math.round((s[RIVAL_TOTAL]-myTime)*1000);
+     title=s[RIVAL_TOTAL]==0||margin>0?"對決勝利":margin<0?"對手先到":"平手";
+    }else title=best400==0||s[FINISH]<best400?"個人新紀錄":"衝線成績";
+   }
+   c.drawColor(0x54040b16);
+   c.save();c.translate(W/2-177,H/2-126);
+   rect(c,0,0,354,252,0xf30a1525,16);
+   type(c,"400 M    /    "+title,19,29,14,cyan,strong,Paint.Align.LEFT);
+   type(c,Garage.NAME[drivingCar],336,29,11,white,face,Paint.Align.RIGHT);
+   String time=f("%.3f",myTime);
+   text(c,time,20,83,time.length()>6?35:45,white,true,false);
+   text(c,"秒",184,80,15,gray,true,false);
+   text(c,duel?Garage.SHORT[rivalChoice()-1]:"上次最佳",224,56,11,gray,false,false);
+   float score=duel?s[RIVAL_TOTAL]:best400;
+   text(c,score>0?f("%.3f 秒",score):duel?"未衝線":"尚無紀錄",224,79,16,gold,true,false);
+   stroke(c,19,99,335,99,1,slate);
+   text(c,"0–100 km/h",20,119,12,gray,false,false);
+   text(c,s[SPLIT]>0?f("%.3f 秒",s[SPLIT]):"—",20,145,18,white,true,false);
+   text(c,"通過終點",188,119,12,gray,false,false);
+   text(c,result?f("%.1f km/h",s[TRAP]):"—",188,145,18,white,true,false);
+   String info=duel?(s[JUMP]>0?"搶跑  ·  ":"")+"總計含反應時間  "+(s[REACTION]<0?"—":f("%.3f s",s[REACTION]))+f("   /   行駛 %.3f s",s[RUN_TIME]):
+    "從起步計時   ·   每款車分別記錄最佳成績";
+   text(c,info,20,172,11,s[JUMP]>0?red:gray,false,false);
+   key(c,"離開",19,191,83,42,slate,white);
+   key(c,"重跑",110,191,83,42,result?cyan:slate,result?dark:white);
+   key(c,result?"返回車庫":"繼續",201,191,133,42,result?slate:cyan,result?white:dark);c.restore();
+  }
+  boolean choosingRival(){return s[RUN_TIME]==0&&s[LIGHTS]<0;}
+  static final int CHOICES_WIDTH=484,CHOICES_Y=86;
+  void drawLaunch(Canvas c){
+   int choice=rivalChoice();
+   if(choosingRival()){
+    float x=(W-CHOICES_WIDTH)/2,y=CHOICES_Y;
+    rect(c,x,y,CHOICES_WIDTH,82,ink,12);
+    String action=choice==0?"按住加速測速，或點選下方車款挑戰對手":"等綠燈再按加速  ·  搶跑延遲 0.8 秒";
+    text(c,action,x+12,y+24,12,white,false,false);
+    if(choice>0)key(c,"準備",x+374,y+5,98,30,cyan,dark);
+    for(int i=0;i<=4;i++){
+     key(c,i==0?"單人":Garage.SHORT[i-1],x+12+93*i,y+40,88,33,i==choice?gold:slate,i==choice?dark:white);
+    }
+    return;
+   }
+   if(choice==0)return;
+   String line;
+   int color=white;
+   if(s[LIGHTS]>0){line="等待綠燈";color=red;}
+   else if(s[REACTION]<0){line="起跑！";color=cyan;}
+   else{
+    float lead=Math.min(s[5],400)-Math.min(s[RIVAL_METRES],400);
+    line=Garage.SHORT[choice-1]+f("   /   %s %.1f m",lead<0?"落後":"領先",Math.abs(lead));
+    color=lead<0?gold:cyan;
+   }
+   if(s[JUMP]>0&&s[REACTION]<0){line="搶跑  ·  延遲 0.8 秒";color=red;}
+   rect(c,W/2-110,86,220,36,ink,12);
+   circle(c,W/2-93,104,6,color);
+   text(c,line,W/2+7,109,14,color,true,true);
+  }
+  void sprintOverlay(Canvas c){
+   if(s[FINISH]>0||paused){sprintResult(c);return;}
+   float cx=W*.5f;
+   rect(c,16,14,163,65,glass,12);
+   text(c,Garage.NAME[drivingCar],26,32,11,cyan,true,false);
+   text(c,Integer.toString(Math.round(s[2])),27,67,30,white,true,false);
+   text(c,"km/h",92,65,11,white,false,false);
+   text(c,"D"+motor.gear,150,64,13,gold,true,false);
+   rect(c,cx-101,14,202,63,glass,11);
+   type(c,"400 M",cx-87,34,12,cyan,bold,Paint.Align.LEFT);
+   type(c,f("%.3f  s",s[RUN_TIME]),cx+85,36,18,white,strong,Paint.Align.RIGHT);
+   text(c,s[SPLIT]>0?f("0–100  %.3f s",s[SPLIT]):"0–100  —",cx-87,57,11,gray,false,false);
+   type(c,f("%d m",Math.round(Math.min(s[5],400))),cx+86,57,11,gold,strong,Paint.Align.RIGHT);
+   rect(c,cx-87,65,174,3,slate,2);rect(c,cx-87,65,174*clamp(s[5]/400,0,1),3,cyan,2);
+   key(c,viewName[camera],W-155,14,81,36,glass,white);
+   key(c,"Ⅱ",W-65,14,48,36,glass,white);
+   pad(c,"煞車",W-141,H-57,32,white,(buttons&2)!=0,0);
+   pad(c,"加速",W-69,H-66,38,cyan,(buttons&1)!=0,0);
+   drawLaunch(c);
+  }
+  void sprintTap(float x,float y){
+   if(paused||s[FINISH]>0){
+    float left=x-W/2+177,top=y-H/2+126;
+    if(top>=188&&top<=236){
+     if(left>=17&&left<=105)leaveRace();
+     else if(left>=108&&left<=196)startSprint(rivalChoice());
+     else if(left>=198&&left<=337){
+      if(s[FINISH]<=0)paused=false;
+      else{leaveRace();openGarage();}
+     }
+    }
+   }else if(y<=56&&x>W-69)hold();
+   else if(y<=56&&x>=W-158)camera=(camera+1)%viewName.length;
+   else if(choosingRival()&&y>=CHOICES_Y&&y<CHOICES_Y+82){
+    float local=x-(W-CHOICES_WIDTH)/2-12;
+    if(y>=CHOICES_Y+38&&local>=0&&local<460)startSprint((int)(local/93));
+    else if(rivalChoice()>0&&local>=358&&local<=466)command.set(RUN_ARM);
+   }else consumed=false;
+  }
+  boolean intro=true,map,fromDrive,consumed,dragged,clockOpen;
+  int lastMinute=-1;
+  String clockValue="",period="";
+  long hintEnd,noticeEnd;
+  String notice="";
+  float mx=0,mz=0,zoom=1,downX,downY,lastX,lastY,pinch;
+  float selectX=0,selectZ=0,destX,destZ;
+  long rx,rz,atlasX,atlasZ;
+  final RegionPlan[] cache=new RegionPlan[12];
+  int cacheHead;
+  RegionPlan layoutFor(long x,long z){
+   for(RegionPlan r:cache)if(r!=null&&r.rx==x&&r.rz==z)return r;
+   RegionPlan found=new RegionPlan(x,z);
+   cache[cacheHead]=found;cacheHead=(cacheHead+1)%cache.length;
+   return found;
+  }
+  RegionPlan current=layoutFor(0,0),atlas=current;
+  String district=regionLabel(0,0);
+  boolean navigating;
+  int selected=0,pinned=-1;
+  final float[] routeX=new float[10],routeZ=new float[10];
+  int routeCount;
+  float routeMeters;
+  int heading;
+  float mapX,mapZ;
+  float mapL,mapT,mapSize,sidebar,panelW;
+  Hud(){super(Main.this);s[STAGE]=-1;setClickable(true);}
+  void rect(Canvas c,float x,float y,float w,float h,int color,float radius){
+   p.setStyle(Paint.Style.FILL);p.setColor(color);c.drawRoundRect(x,y,x+w,y+h,radius,radius,p);
+  }
+  void type(Canvas c,String t,float x,float y,float size,int color,Typeface font,Paint.Align align){
+   p.setTextAlign(align);p.setTextSize(size);p.setTypeface(font);p.setColor(color);p.setStyle(Paint.Style.FILL);c.drawText(t,x,y,p);
+  }
+  void text(Canvas c,String t,float x,float y,float size,int color,boolean heavy,boolean center){
+   type(c,t,x,y,size,color,heavy?bold:face,center?Paint.Align.CENTER:Paint.Align.LEFT);
+  }
+  void stroke(Canvas c,float x1,float y1,float x2,float y2,float width,int color){
+   p.setStyle(Paint.Style.STROKE);p.setColor(color);p.setStrokeWidth(width);c.drawLine(x1,y1,x2,y2,p);
+  }
+  void circle(Canvas c,float x,float y,float r,int color){
+   p.setStyle(Paint.Style.FILL);p.setColor(color);c.drawCircle(x,y,r,p);
+  }
+  void ring(Canvas c,float x,float y,float r,int color,float width){
+   p.setStyle(Paint.Style.STROKE);p.setColor(color);p.setStrokeWidth(width);c.drawCircle(x,y,r,p);
+  }
+  void key(Canvas c,String t,float x,float y,float w,float h,int fill,int color){
+   rect(c,x,y,w,h,fill,8);type(c,t,x+w/2,y+h/2+4.8f,13.5f,color,strong,Paint.Align.CENTER);
+  }
+  void pad(Canvas c,String label,float x,float y,float r,int color,boolean active,int dir){
+   boolean fade=camera==3&&s[7]>0&&!active&&buttons==0&&steering==0;
+   if(fade)color=(color&0xffffff)|0x9a000000;
+   circle(c,x,y,r,active?color:fade?0x57101b29:glass);ring(c,x,y,r-2,color,1.35f);
+   if(dir==0)type(c,label,x,y+5,15,active?ink:white,strong,Paint.Align.CENTER);
+   else{
+    stroke(c,x+dir*4,y,x-dir*6,y-11,3.4f,active?ink:white);
+    stroke(c,x+dir*4,y,x-dir*6,y+11,3.4f,active?ink:white);
+   }
+  }
+  void arrow(Canvas c,float x,float y,float angle,float size){
+   c.save();c.translate(x,y);c.rotate(angle);
+   path.rewind();path.moveTo(0,-size);path.lineTo(size*.72f,size*.78f);path.lineTo(0,size*.45f);path.lineTo(-size*.72f,size*.78f);path.close();
+   p.setColor(dark);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2.1f);c.drawPath(path,p);
+   p.setStyle(Paint.Style.FILL);p.setColor(cyan);c.drawPath(path,p);c.restore();
+  }
+  void message(String t){notice=t;noticeEnd=SystemClock.elapsedRealtime()+2300;}
+  void stat(Canvas c,String a,String b,float y){
+   text(c,a,14,y,10,gray,false,false);type(c,b,194,y,10,white,face,Paint.Align.RIGHT);
+  }
+  void metrics(Canvas c){
+   key(c,s[0]==0?"FPS":Math.round(s[0])+" FPS",W-152,14,81,36,showStats?cyan:glass,showStats?ink:white);
+   if(!showStats)return;
+   c.save();c.translate(W-223,55);rect(c,0,0,208,209,ink,12);
+   String name=gpu.length()>31?gpu.substring(0,30)+"…":gpu;
+   text(c,name,14,19,10,cyan,true,false);
+   stat(c,"渲染解析度",(int)s[11]+" × "+(int)s[12],36);
+   stat(c,"光追",s[9]>1?"反射＋陰影":s[9]>0?"近距反射":"關閉",52);
+   stat(c,"已載入區塊",Integer.toString((int)s[24]),68);
+   stat(c,"幀間隔 > 17.2 ms",f("%.1f%%",s[1]),84);
+   stat(c,"遊戲 CPU",cpuLoad,100);stat(c,"GPU 使用率",gpuLoad,116);
+   stat(c,"全機功耗估算",watts,132);stat(c,"電池",battery,148);
+   stat(c,"電池電流",benchLog.current,164);stat(c,"每幀耗能估算",benchLog.frameEnergy,180);
+   boolean waiting=paused||s[8]!=0;
+   text(c,waiting?"暫停時保留最後畫面":capIndex==0?"浮動幀率  ·  原生解析度":"上限 "+CAPS[capIndex]+" FPS  ·  原生解析度",14,197,10,waiting?gray:cyan,false,false);c.restore();
+  }
+  // Both maps use world metres. X grows east, Z north, and headings turn clockwise.
+  void point(float x,float z){
+   if(routeCount>0){
+    float dx=x-routeX[routeCount-1],dz=z-routeZ[routeCount-1];
+    if(d2(dx,dz)<.01f)return;
+    routeMeters+=(float)Math.sqrt(d2(dx,dz));
+   }
+   routeX[routeCount]=x;routeZ[routeCount]=z;routeCount++;
+  }
+  void roadPoint(boolean ns,float lane,float along){
+   if(ns)point(lane,along);else point(along,lane);
+  }
+  void route(float tx,float tz){
+   float x=s[21],z=s[22];
+   routeCount=0;routeMeters=0;point(x,z);
+   float step=current.cityAt(x,z)>=0?250:1250;
+   float a=roundGrid(x,step),b=roundGrid(z,step);
+   boolean onX=Math.abs(a-x)<18,onZ=Math.abs(b-z)<18;
+   float u=tx,v=tz;
+   // A minor road ends at the city's perimeter. Leave it via a through road.
+   if(roundGrid(tx,1250)!=tx||roundGrid(tz,1250)!=tz){
+    if(current.cityAt(x,z)!=current.cityAt(tx,tz)||current.cityAt(x,z)<0){
+     u=roundGrid(tx,1250);v=roundGrid(tz,1250);
+    }
+   }
+   if(!onX&&!onZ){
+    point(roundGrid(x,1250),roundGrid(z,1250));
+    a=roundGrid(x,1250);b=roundGrid(z,1250);x=a;z=b;onX=onZ=true;
+   }
+   boolean ns=onX&&(!onZ||Math.abs(Math.cos(s[23]))>.7);
+   float lane=ns?a:b,along=ns?z:x,targetLane=ns?u:v,targetAlong=ns?v:u;
+   float sign=(ns?Math.cos(s[23]):Math.sin(s[23]))<0?-1:1;
+   int city=current.cityAt(x,z);
+   boolean local=city>=0&&city==current.cityAt(u,v);
+   float pitch=local?250:1250;
+   // Missed turns are rerouted around the next block instead of asking
+   // for a U-turn, which straight-road assistance won't perform.
+   boolean behind=(targetAlong-along)*sign<0;
+   boolean feeder=city>=0&&!local&&lane!=roundGrid(lane,1250);
+   float intercept=targetAlong;
+   if(behind||feeder){
+    intercept=sign*(float)Math.ceil((sign*along+1)/pitch)*pitch;
+    float center=local||feeder?(ns?current.cz[city]:current.cx[city]):0;
+    float limit=local||feeder?current.radius[city]:50000;
+    intercept=clamp(intercept,center-limit,center+limit);
+   }
+   roadPoint(ns,lane,intercept);
+   float via=targetLane;
+   if(behind&&lane==targetLane){
+    float center=local?(ns?current.cx[city]:current.cz[city]):0;
+    via=lane+(lane<center?pitch:-pitch);
+   }
+   roadPoint(ns,via,intercept);roadPoint(ns,via,targetAlong);point(u,v);
+   point(tx,v);point(tx,tz);
+  }
+  String nextStep(){
+   for(int i=1;i<routeCount;i++){
+    float dx=routeX[i]-routeX[0],dz=routeZ[i]-routeZ[0];
+    float d=(float)Math.sqrt(d2(dx,dz));
+    if(d<10)continue;
+    if(i+1<routeCount){
+     float ax=routeX[i+1]-routeX[i],az=routeZ[i+1]-routeZ[i];
+     if(Math.abs(ax*dz-az*dx)>0.6f*d*(float)Math.hypot(ax,az))
+      return distance(d)+(ax*dz-az*dx<0?" 後左轉":" 後右轉");
+    }
+    int dir=(Math.round((float)Math.atan2(dx,dz)*4f/(float)Math.PI)+8)%8;
+    return "向"+DIRECTIONS[dir]+"  "+distance(d);
+   }
+   return "即將到達";
+  }
+  void land(Canvas c,float x,float z,float scale,float cx,float cy,float minX,float maxX,float minZ,float maxZ,int tint){
+   rect(c,cx+(minX-x)*scale,cy+(z-maxZ)*scale,(maxX-minX)*scale,(maxZ-minZ)*scale,tint,0);
+  }
+  void roads(Canvas c,float x,float z,float k,float cx,float cy,float span,float minX,float maxX,float minZ,float maxZ,int step,float width,int color){
+   float r=span/k;
+   float x1=Math.max(x-r,minX),x2=Math.min(x+r,maxX),z1=Math.max(z-r,minZ),z2=Math.min(z+r,maxZ);
+   if(x1>x2||z1>z2)return;
+   for(float a=(float)Math.ceil(x1/step)*step;a<=x2;a+=step){
+    float lineX=cx+(a-x)*k;stroke(c,lineX,cy+(z-z1)*k,lineX,cy+(z-z2)*k,width,color);
+   }
+   for(float a=(float)Math.ceil(z1/step)*step;a<=z2;a+=step){
+    float lineY=cy+(z-a)*k;stroke(c,cx+(x1-x)*k,lineY,cx+(x2-x)*k,lineY,width,color);
+   }
+  }
+  float curveT(float along){
+   return clamp((along-1250*(float)Math.floor(along/1250)-30)/1190,0,1);
+  }
+  float curveOffset(float amplitude,float t){
+   float q=t*(1-t);
+   return amplitude*16*q*q;
+  }
+  void projectPlayer(){
+   mapX=s[21];mapZ=s[22];float yaw=s[23];
+   boolean ns=Math.abs(Math.cos(yaw))>.707;
+   float across=ns?mapX:mapZ,along=ns?mapZ:mapX,lane=roundGrid(across,1250);
+   if(current.amplitudes!=null&&Math.abs(across-lane)<18){
+    float amp=current.amplitude(ns,lane,along),t=curveT(along);
+    if(ns)mapX+=curveOffset(amp,t);else mapZ+=curveOffset(amp,t);
+    yaw+=(ns?1:-1)*(float)Math.atan(amp*32*t*(1-t)*(1-2*t)/1190);
+   }
+   heading=Math.round((float)Math.toDegrees(yaw));
+  }
+  void curvedRoads(Canvas c,RegionPlan region,float x,float z,float scale,float cx,float cy,float r,float width){
+   path.rewind();
+   int samples=scale>.085f?24:10;
+   for(int axis=0;axis<2;axis++){
+    boolean ns=axis==0;
+    float across=ns?x:z,along=ns?z:x;
+    int start=Math.max(-50000,1250*(int)Math.floor((along-r)/1250));
+    int first=Math.max(-50000,1250*(int)Math.floor((across-r)/1250));
+    for(int lane=first;lane<=50000&&lane<=across+r+1250;lane+=1250){
+     path.moveTo(cx+((ns?lane:start)-x)*scale,cy+(z-(ns?start:lane))*scale);
+     for(int base=start;base<50000&&base<along+r;base+=1250){
+      int amp=region.amplitude(ns,lane,base);
+      if(amp!=0)for(int j=0;j<=samples;j++){
+       float t=(float)j/samples,a=base+30+1190*t,b=lane+curveOffset(amp,t);
+       path.lineTo(cx+((ns?b:a)-x)*scale,cy+(z-(ns?a:b))*scale);
+      }
+      path.lineTo(cx+((ns?lane:base+1250)-x)*scale,cy+(z-(ns?base+1250:lane))*scale);
+     }
+    }
+   }
+   p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(width);p.setColor(0xff89acc4);c.drawPath(path,p);
+  }
+  void drawNetwork(Canvas c,RegionPlan region,float x,float z,float scale,float cx,float cy,float span,boolean large){
+   // Limit the road work to the current map viewport.
+   float r=span/scale;
+   land(c,x,z,scale,cx,cy,-50000,50000,-50000,50000,0xff183639);
+   land(c,x,z,scale,cx,cy,-15000,25000,-50000,-15000,0xff553c37);
+   land(c,x,z,scale,cx,cy,-50000,-15000,-50000,50000,0xff41384a);
+   land(c,x,z,scale,cx,cy,25000,31250,-50000,50000,0xff225450);
+   land(c,x,z,scale,cx,cy,31250,50000,-50000,50000,0xff103459);
+   if(large&&scale<.015f){
+    text(c,"西嶺",cx+(-36500-x)*scale,cy+(z-36500)*scale,10,0x9affcbba,false,true);
+    text(c,"赤沙",cx+(9500-x)*scale,cy+(z+34500)*scale,10,0xcaffbe8d,false,true);
+    text(c,"東海",cx+(38750-x)*scale,cy+(z-28800)*scale,10,0xca83c3ff,false,true);
+   }
+   for(int i=0;i<region.count;i++){
+    int a=region.cx[i],b=region.cz[i],h=region.radius[i];
+    if(Math.abs(a-x)>r+h||Math.abs(b-z)>r+h)continue;
+    land(c,x,z,scale,cx,cy,a-h,a+h,b-h,b+h,0xff202c46);
+    if(scale>.02f)roads(c,x,z,scale,cx,cy,span,a-h,a+h,b-h,b+h,250,clamp(14*scale,.7f,3.1f),0xff617798);
+    else land(c,x,z,scale,cx,cy,a-h,a+h,b-h,b+h,i<4?(CITY_COLOR[i]&0xffffff)|0x66000000:0xa25cce9c);
+   }
+   float wide=clamp(22*scale,1,4.8f);
+   if(region.amplitudes!=null&&scale>.015f)curvedRoads(c,region,x,z,scale,cx,cy,r,wide);
+   else{
+    roads(c,x,z,scale,cx,cy,span,-50000,50000,-50000,50000,1250,scale>.015f?wide:.6f,scale>.015f?0xff89acc4:0x375ca1b9);
+    if(scale<.03f)roads(c,x,z,scale,cx,cy,span,-50000,50000,-50000,50000,5000,.8f,0x865a9ba5);
+   }
+   // Ring expressway at 43.75 km in all four directions.
+   for(int i=-1;i<=1;i+=2){
+    float off=i*43750;
+    stroke(c,cx+(off-x)*scale,cy+(z+43750)*scale,cx+(off-x)*scale,cy+(z-43750)*scale,wide+.3f,0xfff0a752);
+    stroke(c,cx+(-43750-x)*scale,cy+(z-off)*scale,cx+(43750-x)*scale,cy+(z-off)*scale,wide+.3f,0xfff0a752);
+   }
+   if(scale>.016f){
+    for(int X=-50000;X<=45000;X+=5000){
+     if(X+1250<x-r||X>x+r)continue;
+     for(int Z=-50000;Z<=45000;Z+=5000){
+      if(Z+1250<z-r||Z>z+r||region.data[25+(X+50000)/5000*20+(Z+50000)/5000]==0)continue;
+      float sx=cx+(X-x)*scale,sy=cy+(z-Z)*scale,h=125*scale;
+      path.rewind();path.moveTo(sx,sy-2*h);path.lineTo(sx+8*h,sy-2*h);
+      path.arcTo(sx+7*h,sy-4*h,sx+9*h,sy-2*h,90,-180,false);
+      path.lineTo(sx+2*h,sy-4*h);path.arcTo(sx+h,sy-6*h,sx+3*h,sy-4*h,90,180,false);
+      path.lineTo(sx+8*h,sy-6*h);path.arcTo(sx+7*h,sy-8*h,sx+9*h,sy-6*h,90,-180,false);
+      path.lineTo(sx,sy-8*h);p.setColor(0xffc89e77);p.setStrokeWidth(wide);p.setStyle(Paint.Style.STROKE);c.drawPath(path,p);
+     }
+    }
+   }
+   if(routeCount>1&&region.rx==rx&&region.rz==rz){
+    path.rewind();
+    path.moveTo(cx+(mapX-x)*scale,cy+(z-mapZ)*scale);
+    for(int j=1;j<routeCount;j++){
+     if(region.amplitudes!=null&&scale>.015f){
+      boolean ns=Math.abs(routeX[j]-routeX[j-1])<18;
+      float lane=ns?routeX[j]:routeZ[j],start=ns?routeZ[j-1]:routeX[j-1],end=ns?routeZ[j]:routeX[j];
+      float dir=start<end?1:-1,center=dir*(ns?z:x);
+      float limit=Math.min(end*dir,center+r+85);
+      for(float v=Math.max(start*dir+50,center-r-85);v<limit;v+=50){
+       float a=v*dir,b=lane+curveOffset(region.amplitude(ns,lane,a),curveT(a));
+       path.lineTo(cx+((ns?b:a)-x)*scale,cy+(z-(ns?a:b))*scale);
+      }
+     }
+     path.lineTo(cx+(routeX[j]-x)*scale,cy+(z-routeZ[j])*scale);
+    }
+    p.setStyle(Paint.Style.STROKE);p.setStrokeJoin(Paint.Join.ROUND);p.setColor(0xc5091527);p.setStrokeWidth(large?4.3f:6.4f);c.drawPath(path,p);
+    p.setColor(gold);p.setStrokeWidth(large?2.05f:3.35f);c.drawPath(path,p);
+   }
+  }
+  boolean touring(){return s[40]>0;}
+  int maxCars(){return (touring()?TRIP_LIMIT:LIMIT)[trafficMode()];}
+  void tripMap(Canvas c){
+   float cx=75,cy=58,scale=.158f;
+   clip.rewind();clip.addRoundRect(16,14,134,110,11,11,Path.Direction.CW);
+   c.save();c.clipPath(clip);c.drawColor(0xf30b1725);
+   for(int i=-4;i<=4;i++){
+    stroke(c,cx+i*18,14,cx+i*18,110,.65f,slate);
+    stroke(c,16,cy+i*18,134,cy+i*18,.65f,slate);
+   }
+   c.save();c.translate(cx,cy);c.scale(scale,scale);c.translate(-s[21],s[22]);
+   p.setStyle(Paint.Style.STROKE);p.setStrokeJoin(Paint.Join.ROUND);
+   p.setColor(0xff224b61);p.setStrokeWidth(8/scale);c.drawPath(tripPath,p);
+   p.setColor(gold);p.setStrokeWidth(2/scale);c.drawPath(tripPath,p);c.restore();
+   arrow(c,cx,cy,(float)Math.toDegrees(s[23]),8);
+   text(c,"N",122,29,10,white,true,true);
+   rect(c,16,90,118,20,ink,0);
+   text(c,"© OpenStreetMap contributors",75,103,7.4f,gray,false,true);
+   c.restore();
+  }
+  void miniMap(Canvas c){
+   if(touring()){tripMap(c);return;}
+   final float cx=75,cy=62;
+   float scale=clamp(.13f-Math.abs(s[2])*.000145f,.057f,.125f);
+   clip.rewind();clip.addRoundRect(16,14,134,110,11,11,Path.Direction.CW);
+   c.save();c.clipPath(clip);c.drawColor(0xff0a1121);
+   drawNetwork(c,current,mapX,mapZ,scale,cx,cy,65,false);
+   // Use the adjoining region's roads on the far side of each seam.
+   float rim=50000-65/scale;
+   float dxMap=Math.abs(mapX)>rim?-Math.copySign(100000f,mapX):0;
+   float dzMap=Math.abs(mapZ)>rim?-Math.copySign(100000f,mapZ):0;
+   long nearX=rx+(dxMap<0?1:-1),nearZ=rz+(dzMap<0?1:-1);
+   if(dxMap!=0)drawNetwork(c,layoutFor(nearX,rz),mapX+dxMap,mapZ,scale,cx,cy,65,false);
+   if(dzMap!=0)drawNetwork(c,layoutFor(rx,nearZ),mapX,mapZ+dzMap,scale,cx,cy,65,false);
+   if(dxMap*dzMap!=0)drawNetwork(c,layoutFor(nearX,nearZ),mapX+dxMap,mapZ+dzMap,scale,cx,cy,65,false);
+   if(navigating){
+    float dx=(destX-mapX)*scale,dy=(mapZ-destZ)*scale;
+    float fit=Math.max(1,Math.max(Math.abs(dx)/51,Math.abs(dy)/40));
+    circle(c,cx+dx/fit,cy+dy/fit,4,gold);ring(c,cx+dx/fit,cy+dy/fit,6.5f,gold,1.2f);
+   }
+   circle(c,cx,cy,12,0x64152732);arrow(c,cx,cy,heading,8.5f);
+   circle(c,122,26,8,dark);text(c,"N",122,29,9,white,true,true);
+   rect(c,16,91,118,19,0xc4071124,0);
+   text(c,s[30]>0?"環線巡航":current.zone(mapX,mapZ),23,104,10,s[30]>0?gold:white,false,false);text(c,"地圖",104,104,10,cyan,false,false);
+   c.restore();p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(.7f);p.setColor(0x88b9c9dc);c.drawPath(clip,p);
+  }
+  void openMap(){
+   fromDrive=!paused;hold();map=true;showStats=false;consumed=true;
+   mx=mz=0;zoom=1;downX=-1;
+   atlasX=rx;atlasZ=rz;atlas=current;
+   if(navigating){selectX=destX;selectZ=destZ;selected=pinned;}
+   else{selectX=atlas.siteX[selected<0?0:selected];selectZ=atlas.siteZ[selected<0?0:selected];if(selected<0)selected=0;}
+  }
+  void closeMap(boolean resume){
+   map=false;consumed=true;buttons=0;steering=0;
+   if(resume||fromDrive){intro=false;paused=false;}
+   fromDrive=false;
+  }
+  void chooseSite(int i){
+   selectX=atlas.siteX[i];selectZ=atlas.siteZ[i];selected=i;
+   if(zoom>1.05f){mx=selectX;mz=selectZ;boundMap();}
+  }
+  String place(int site){return site<0?"自選路口":SITES[site];}
+  void boundMap(){
+   float extent=50000*(1-1/zoom);
+   mx=clamp(mx,-extent,extent);mz=clamp(mz,-extent,extent);
+  }
+  void mapZoom(float ratio,float x,float y){
+   float before=zoom;zoom=clamp(zoom*ratio,1,128);
+   float v=100000/mapSize*(1/before-1/zoom);
+   mx+=(x-mapL-mapSize/2)*v;mz-=(y-mapT-mapSize/2)*v;boundMap();
+  }
+  void layoutMap(){
+   mapSize=Math.min(H-68,Math.min(W-335,420));
+   panelW=Math.min(W-mapSize-52,377);
+   mapL=(W-panelW-mapSize-14)*.5f;mapT=(H-mapSize-38)*.5f;sidebar=mapL+mapSize+14;
+  }
+  boolean localRegion(){return atlasX==rx&&atlasZ==rz;}
+  void browse(long x,long z){
+   atlasX=x;atlasZ=z;zoom=1;mx=mz=0;atlas=localRegion()?current:layoutFor(x,z);
+   chooseSite(selected<0?0:selected);
+  }
+  void travel(boolean border){
+   // The switchback starts 52 m east of the crossing. Positive 50 km
+   // belongs to the next region, so keep custom pins just inside the edge.
+   float tx=border?2:Math.min(49996,selectX+(selected==5?52:0));
+   float tz=border?49800:Math.min(49996,selectZ);
+   int wx=Math.round((tx+50000)/4),wz=Math.round((tz+50000)/4);
+   hold();map=false;fromDrive=false;intro=false;consumed=true;navigating=false;
+   synchronized(command){
+    targetRegionX=atlasX;targetRegionZ=atlasZ;
+    command.set(0x40000000|(wx<<15)|wz);
+    paused=!border;
+   }
+   if(border)message("北界試駕  ·  直行 200 m 進入下一區");
+   else message(selected==7?"環線巡航已就緒，點繼續出發":"已傳送至"+place(selected)+"，點繼續出發");
+  }
+  void worldMap(Canvas c){
+   layoutMap();boolean here=localRegion();
+   if(here)route(selectX,selectZ);else routeCount=0;
+   c.drawColor(0xeb060d19);
+   float scale=mapSize*zoom/100000,cx=mapL+mapSize*.5f,cy=mapT+mapSize*.5f;
+   clip.rewind();clip.addRoundRect(mapL,mapT,mapL+mapSize,mapT+mapSize,12,12,Path.Direction.CW);
+   c.save();c.clipPath(clip);
+   drawNetwork(c,atlas,mx,mz,scale,cx,cy,mapSize*.5f,true);
+   for(int j=0;j<SITES.length;j++){
+    float x=cx+(atlas.siteX[j]-mx)*scale,z=cy+(mz-atlas.siteZ[j])*scale;
+    circle(c,x,z,8.5f,dark);ring(c,x,z,8,j==selected?gold:0xaacfe7ff,1.2f);
+    text(c,Integer.toString(j+1),x,z+3.4f,10,j==selected?gold:white,true,true);
+   }
+   float dx=cx+(selectX-mx)*scale,dz=cy+(mz-selectZ)*scale;
+   if(selected<0)circle(c,dx,dz,5,gold);
+   ring(c,dx,dz,11.5f,gold,1.55f);
+   float px=cx+(mapX-mx)*scale,pz=cy+(mz-mapZ)*scale;
+   if(here){circle(c,px,pz,10,0xc20b182a);arrow(c,px,pz,heading,8);}
+   c.restore();
+   float cell=(mapSize+5)/5;
+   for(int i=0;i<5;i++)key(c,ATLAS[i],mapL+i*cell,mapT+mapSize+6,cell-5,32,slate,i==4?gold:white);
+   float x=sidebar,y=H*.5f-162,w=panelW,half=(w-8)*.5f;
+   type(c,"無界圖冊",x,y+24,22,white,strong,Paint.Align.LEFT);
+   text(c,regionLabel(atlasX,atlasZ),x+102,y+22,12,here?cyan:gold,false,false);
+   key(c,"返回",x+w-62,y-1,62,32,slate,white);
+   text(c,"每區 100 × 100 km  ·  地圖下方換區，點圖選路口",x,y+46,11,gray,false,false);
+   for(int i=0;i<SITES.length;i++){
+    boolean active=i==selected;
+    float lx=x+(i%2)*(half+8),ly=y+58+(i/2)*34;
+    rect(c,lx,ly,half,29,active?gold:slate,7);
+    text(c,"0"+(i+1),lx+10,ly+19,11,active?ink:cyan,true,false);
+    text(c,SITES[i],lx+35,ly+19,12,active?ink:white,false,false);
+    for(int t=0;t<4;t++){
+     float sx=lx+half-31+t*7;
+     if(album.has(t*8+i))circle(c,sx,ly+14,2.6f,active?dark:cyan);
+     else ring(c,sx,ly+14,2,active?0x60000000:0x60ffffff,.9f);
+    }
+   }
+   float bar=y+196;
+   type(c,place(selected),x,bar+15,14,gold,strong,Paint.Align.LEFT);
+   text(c,here?"約 "+distance(routeMeters):"跨區傳送",x+88,bar+14,11,white,false,false);
+   String coord=f("X %+.2f    Z %+.2f km",selectX/1000,selectZ/1000);
+   text(c,selected==7?"快速傳送開啟 350 km 環線巡航":coord,x,bar+34,11,gray,false,false);
+   key(c,"北界試駕",x+w-111,bar,111,37,0xff29425b,cyan);
+   key(c,"–",x,y+240,36,33,slate,white);
+   key(c,"＋",x+42,y+240,36,33,slate,white);
+   float zoomW=(w-90)*.5f;
+   key(c,"定位車輛",x+84,y+240,zoomW,33,slate,white);
+   key(c,navigating?"結束導航":"全圖",x+90+zoomW,y+240,zoomW,33,slate,navigating?gold:white);
+   key(c,here?"導航出發":"回所在區",x,y+281,half,41,here?cyan:slate,here?dark:white);
+   key(c,here?"快速傳送":"跨區傳送",x+half+8,y+281,half,41,here?0xff30435e:cyan,here?white:dark);
+  }
+  void mapInput(MotionEvent ev,float x,float y){
+   int action=ev.getActionMasked();
+   if(action==MotionEvent.ACTION_DOWN){
+    layoutMap();dragged=false;downX=-1;pinch=0;
+    if(x>=mapL&&x<=mapL+mapSize&&y>=mapT&&y<=mapT+mapSize){
+     lastX=downX=x;lastY=downY=y;return;
+    }
+    if(x>=mapL&&x<=mapL+mapSize&&y>=mapT+mapSize+4&&y<=mapT+mapSize+39){
+     int direction=(int)((x-mapL)*5/(mapSize+5));
+     if(direction==4)browse(0,0);
+     else browse(atlasX+(direction==0?-1:direction==3?1:0),atlasZ+(direction==1?1:direction==2?-1:0));
+     return;
+    }
+    float u=x-sidebar,v=y-H*.5f+162,w=panelW;
+    if(u<0||u>w)return;
+    if(v>=-1&&v<32&&u>=w-62)closeMap(false);
+    else if(v>=58&&v<191)chooseSite((int)((v-58)/34)*2+(u>w/2?1:0));
+    else if(v>=196&&v<=233&&u>=w-111)travel(true);
+    else if(v>=240&&v<274){
+     if(u<81)mapZoom(u<39?.5f:2,mapL+mapSize*.5f,mapT+mapSize*.5f);
+     else if(u<87+(w-90)*.5f){browse(rx,rz);mx=mapX;mz=mapZ;zoom=64;boundMap();}
+     else if(navigating)navigating=false;
+     else{zoom=1;mx=mz=0;}
+    }else if(v>=281&&v<323){
+     if(u<w/2){
+      if(!localRegion()){browse(rx,rz);return;}
+      navigating=true;destX=selectX;destZ=selectZ;pinned=selected;
+      closeMap(true);
+     }else travel(false);
+    }
+    return;
+   }
+   if(downX<0)return;
+   if(action==MotionEvent.ACTION_CANCEL){
+    spinning=false;downX=-1;return;}
+   if(action==MotionEvent.ACTION_POINTER_UP){
+    int rem=ev.getActionIndex()==0?1:0;
+    lastX=(ev.getX(rem)-offsetX)/k;lastY=(ev.getY(rem)-offsetY)/k;
+    dragged=true;pinch=0;return;
+   }
+   float m=100000/zoom/mapSize;
+   if(ev.getPointerCount()>1){
+    float bx=(ev.getX(1)-offsetX)/k,by=(ev.getY(1)-offsetY)/k;
+    float d=(float)Math.hypot(bx-x,by-y);
+    if(pinch>1&&d>1)mapZoom(d/pinch,(x+bx)/2,(y+by)/2);
+    dragged=true;pinch=d;return;
+   }
+   if(action==MotionEvent.ACTION_MOVE){
+    if(!dragged&&d2(x-downX,y-downY)<16)return;
+    dragged=true;mx-=(x-lastX)*m;mz+=(y-lastY)*m;lastX=x;lastY=y;boundMap();
+   }else if(action==MotionEvent.ACTION_UP&&!dragged){
+    float qx=mx+(x-mapL-mapSize*.5f)*m,qz=mz-(y-mapT-mapSize*.5f)*m;
+    float best=144*m*m;int index=-1;
+    for(int i=0;i<SITES.length;i++){
+     float d=d2(qx-atlas.siteX[i],qz-atlas.siteZ[i]);
+     if(d<best){best=d;index=i;}
+    }
+    if(index>=0)chooseSite(index);
+    else{
+     float grid=atlas.cityAt(qx,qz)<0?1250:250;
+     selectX=clamp(roundGrid(qx,grid),-50000,50000);selectZ=clamp(roundGrid(qz,grid),-50000,50000);selected=-1;
+    }
+   }
+  }
+  int trafficMode(){return (int)clamp(s[31],0,3);}
+  void endGarage(boolean accept){
+   if(accept){
+    drivingCar=garage.selected;
+    getSharedPreferences("drive",0).edit().putInt("car",drivingCar).apply();
+    if(s[8]!=0)command.set(1);
+    else if(touring()&&s[41]>0)command.set(35);
+    intro=false;paused=false;message(Garage.NAME[drivingCar]+"   ·   "+Garage.TOP[drivingCar]+" km/h");
+   }
+   shownCar=drivingCar;garageOpen=false;consumed=true;
+  }
+  void timeBadge(Canvas c,boolean waiting){
+   int minute=(int)(Math.max(0,s[34])*60+.0001f)%1440;
+   if(minute!=lastMinute){
+    clockValue=f("%02d:%02d",minute/60,minute%60);lastMinute=minute;
+   }
+   period=PERIOD[(int)clamp(s[38],0,7)];
+   float x=W-251;
+   int tint=s[35]>0?cyan:gold;
+   rect(c,x,14,91,36,glass,9);
+   circle(c,x+13,26,3,tint);
+   type(c,clockValue,x+47,30,15,white,strong,Paint.Align.CENTER);
+   text(c,period+(s[35]>0?"  ·  自動":"  ·  固定"),x+45.5f,44,10,tint,false,true);
+   if(waiting&&!showStats){
+    key(c,"城鄉選景    ·    6 處出發點",x,56,180,37,0xff543829,gold);
+    rect(c,x,97,180,22,glass,6);
+    text(c,"即時車流目標  "+(int)s[36]+"  /  "+maxCars()+" 輛",x+90,112,11,white,false,true);
+    key(c,touring()?"更換路線":"線上路線  ↗",x,124,88,37,0xee104955,cyan);
+    key(c,"區間計時",x+93,124,87,37,0xff49352b,gold);
+    key(c,"車庫  ·  16 款",x,167,112,37,0xff56edd0,dark);
+    key(c,soundOn?"聲浪 開":"聲浪 關",x+117,167,63,37,slate,soundOn?white:gray);
+    rect(c,x,208,180,23,glass,6);
+    type(c,Garage.NAME[drivingCar],x+90,224,11.5f,white,strong,Paint.Align.CENTER);
+    key(c,"400 m 衝刺",x,237,95,37,0xff30374a,gold);
+    key(c,"拍照",x+101,237,79,37,slate,white);
+    key(c,"風景手冊    "+album.count()+" / 32",x,280,180,37,0xed16494d,cyan);
+   }
+  }
+  void openClock(){
+   fromDrive=!paused&&s[8]==0;hold();clockOpen=true;consumed=true;
+  }
+  void closeClock(){
+   clockOpen=false;consumed=true;
+   if(fromDrive)paused=false;
+   fromDrive=false;
+  }
+  void clockPicker(Canvas c){
+   c.drawColor(0x85020a15);
+   c.save();c.translate(W/2-260,H/2-158);
+   rect(c,0,0,520,316,0xf9081526,16);
+   type(c,"世界時間",18,33,21,white,strong,Paint.Align.LEFT);
+   text(c,clockValue+"   /   "+period,123,32,13,cyan,false,false);
+   key(c,"返回",428,11,74,32,slate,white);
+   for(int i=0;i<24;i++){
+    byte col=(byte)(i%6);int row=i/6;
+    float x=18+col*81,y=54+row*46;
+    boolean current=i==lastMinute/60;
+    boolean special=!HIGHLIGHT[i].isEmpty();
+    int accent=(i==8||i==17)?gold:(i==6||i==18)?0xffff9b70:cyan;
+    rect(c,x,y,74,41,current?cyan:special?0xff243e54:slate,7);
+    String hour=(i<10?"0":"")+i+":00";
+    type(c,hour,x+37,y+(special?17:25),14,current?ink:white,strong,Paint.Align.CENTER);
+    if(special)text(c,HIGHLIGHT[i],x+37,y+32,10,current?dark:accent,false,true);
+   }
+   text(c,"選擇整點會固定光線與車流時段，號誌仍會切換。",18,257,11,gray,false,false);
+   key(c,s[35]>0?"自動循環中":"恢復自動循環",18,269,228,36,s[35]>0?cyan:slate,s[35]>0?dark:cyan);
+   text(c,"自動模式每 12 分鐘過一天",263,292,12,white,false,false);
+   c.restore();
+  }
+  void pickHour(float x,float y){
+   x-=W/2-260;y-=H/2-158;
+   if(x<0||x>520||y<0||y>316||(x>=420&&y<48)){closeClock();return;}
+   if(x>=18&&x<=246&&y>=266&&y<=308){
+    command.set(9);closeClock();message("自動時間  ·  12 分鐘循環一天");return;
+   }
+   if(x<18||x>=502||y<54||y>=233)return;
+   int index=(int)((y-54)/46)*6+(int)((x-18)/81);
+   command.set(10+index);closeClock();
+   message("固定時間  ·  "+(index<10?"0":"")+index+":00");
+  }
+  boolean pickingStop;
+  void destinations(Canvas c){
+   c.drawColor(0x93040810);
+   c.save();c.translate(W/2-223,H/2-150);
+   rect(c,0,0,446,300,0xf3091423,16);
+   text(c,"城鄉選景",21,36,21,white,true,false);
+   key(c,"返回",356,12,72,35,slate,cyan);
+   text(c,"選擇出發地，時間將自動流動。保留目前車款、天氣和車流設定。",21,60,11,gray,false,false);
+   for(int i=0;i<STOPS.length;i++){
+    float x=18+(i%2)*209,y=76+(i/2)*58;
+    int accent=i<2?cyan:gold;
+    rect(c,x,y,201,50,i<2?0xff103946:0xff393028,10);
+    rect(c,x+9,y+11,3,28,accent,1.5f);
+    text(c,STOPS[i],x+22,y+31,15,white,true,false);
+    type(c,STOP_TIME[i],x+187,y+30,13,accent,bold,Paint.Align.RIGHT);
+   }
+   text(c,"從紅瓦小鎮一路向北，穿過水田，再開進果園。",21,274,12,gold,false,false);
+   c.restore();
+  }
+  void pickStop(float x,float y){
+   x-=W/2-223;y-=H/2-150;
+   if(y<55||y>300||x<0||x>446){pickingStop=false;return;}
+   for(int i=0;i<STOPS.length;i++){
+    float dx=x-18-(i%2)*209,dy=y-76-(i/2)*58;
+    if(dx<0||dx>201||dy<0||dy>50)continue;
+    pickingStop=intro=navigating=fromDrive=false;
+    buttons=0;steering=0;hintEnd=0;camera=3;
+    command.set(DESTINATION+i);paused=false;
+    message(STOPS[i]+"    ·    "+STOP_TIME[i]+"    /    自由駕駛");
+    return;
+   }
+  }
+  void menu(Canvas c){
+   boolean free=s[7]>0,end=s[8]!=0;
+   c.save();c.translate(26,H/2-154);
+   rect(c,0,0,298,308,0xe0091423,17);
+   rect(c,18,18,23,3,cyan,1.5f);
+   type(c,"NEON  /  DRIVE",48,24,13,cyan,bold,Paint.Align.LEFT);
+   type(c,touring()?"道路巡遊":free?"自由駕駛":"城市戰鬥",280,24,12,white,face,Paint.Align.RIGHT);
+   String title=touring()?(s[41]>0?"已抵達終點":"道路巡遊"):end?(s[8]>0?"空域已肅清":"車輛受損"):intro?"夜弦飛馳  ·  無界":"已暫停";
+   type(c,title,16,64,intro?29:32,white,strong,Paint.Align.LEFT);
+   String sub=touring()?activeLabel+"   ·   "+distance(s[40]):end?"擊落 "+(int)s[6]+" / 10     里程 "+distance(s[5]):
+     intro?"每區 10,000 km²   ·   全天候動態車流":
+     district+"    ·    "+(s[30]>0?"環線巡航":current.zone(s[21],s[22]))+"    ·    "+distance(s[5]);
+   text(c,sub,18,91,12,gray,false,false);
+   key(c,touring()&&s[41]>0?"再跑一次":end?"再次挑戰":intro?"自由駕駛":"繼續",17,114,128,44,cyan,dark);
+   key(c,touring()?"返回無界":free?"切換戰鬥":"自由兜風",153,114,128,44,slate,white);
+   key(c,touring()?"從頭出發":end?"擊落 10 架無人機":"無界圖冊",17,167,128,38,slate,end?gray:gold);
+   int mode=trafficMode();
+   key(c,"車流  "+TRAFFIC[mode]+"  ≤ "+maxCars(),153,167,128,38,slate,mode==3?gold:white);
+   key(c,"天氣  ·  "+WEATHER[(int)clamp(s[25],0,3)],17,212,128,36,slate,white);
+   key(c,capIndex==0?"幀率  ·  浮動":"上限  "+CAPS[capIndex]+" FPS",153,212,128,36,slate,white);
+   key(c,s[10]>0?(s[9]>1?"光追 · 反射陰影":s[9]>0?"光追 · 反射":"光追 · 關"):"光追不可用",17,254,128,36,slate,s[10]>0?white:gray);
+   key(c,"基準 A",153,254,50,36,slate,white);key(c,"實測 B",207,254,74,36,slate,white);c.restore();
+  }
+  void menuInput(float x,float y){
+   if(!showStats&&x>=W-251&&x<=W-71&&y>=56&&y<=93){
+    hold();pickingStop=true;return;
+   }
+   if(!showStats&&x>=W-251&&x<=W-71&&y>=280&&y<=317){
+    hold();album.open((int)s[SHOT_PERIOD]);albumOpen=consumed=true;return;
+   }
+   if(!showStats&&x>=W-251&&x<=W-71&&y>=237&&y<=274){
+    if(x<W-153)startSprint(0);else openPhoto();
+    return;
+   }
+   if(!showStats&&x>=W-251&&x<=W-71&&y>=167&&y<=204){
+    if(x<W-136)openGarage();
+    else{soundOn=!soundOn;getSharedPreferences("drive",0).edit().putBoolean("sound",soundOn).apply();}
+    return;
+   }
+   if(!showStats&&x>=W-251&&x<=W-71&&y>=124&&y<=161){
+    if(x<W-160)RouteDialog.show(Main.this,Main.this::startTrip);
+    else{hold();pickingStage=true;}
+    return;
+   }
+   x-=26;y-=H/2-154;
+   if(x<17||x>281)return;
+   boolean left=x<149;
+   if(y>=114&&y<=158){
+    if(touring()&&!left){hold();command.set(34);return;}
+    else if(touring()&&s[41]>0)command.set(35);
+    else if(!left){command.set(2);navigating=false;}
+    else if(s[8]!=0)command.set(1);
+    intro=false;paused=false;buttons=0;steering=0;noticeEnd=0;
+    hintEnd=SystemClock.elapsedRealtime()+4700;
+   }else if(y>=167&&y<=205){
+    if(!left){command.set(8);message("點按切換  ·  稀疏 / 一般 / 密集 / 塞車");}
+    else if(touring()){command.set(35);paused=false;}
+    else if(s[8]==0)openMap();
+   }
+   else if(y>=212&&y<=248){
+    if(left)command.set(7);
+    else{
+     capIndex=(capIndex+1)%CAPS.length;
+     getSharedPreferences("drive",0).edit().putInt("cap",capIndex).apply();
+     message("僅調整幀率上限，解析度與光追維持原設定");
+    }
+   }
+   else if(y>=254&&y<=290){
+    if(left){if(s[10]>0)command.set(4);else message("裝置或驅動程式未提供所需的 Vulkan 光追擴充功能");}
+    else{referenceTest=x<205;camera=0;buttons=0;steering=0;command.set(5);navigating=false;intro=false;paused=false;noticeEnd=0;}
+   }
+  }
+  void exitBenchmark(){
+   hold();intro=true;navigating=false;showStats=false;command.set(6);
+  }
+  void report(Canvas c){
+   c.drawColor(0x7604101d);c.save();c.translate(W/2-184,H/2-135);
+   rect(c,0,0,368,270,ink,16);
+   text(c,(referenceTest?"60 SEC   /   A  基準":"60 SEC   /   B  實測"),21,30,13,cyan,true,false);
+   type(c,"實測結果",346,30,15,white,strong,Paint.Align.RIGHT);
+   text(c,f("%.1f",s[16]),21,83,41,white,true,false);
+   text(c,f("%.1f",s[20]),194,83,41,white,true,false);
+   text(c,"平均 FPS",23,103,12,gray,false,false);text(c,"1% LOW FPS",196,103,12,gray,false,false);
+   stroke(c,22,119,346,119,1,slate);
+   text(c,f("P99   %.2f ms      最慢幀   %.2f ms",s[17],s[18]),22,144,13,white,false,false);
+   text(c,s[18]>0?f("最低 %.1f FPS",1000f/s[18]):"最低 FPS —",22,167,13,gold,false,false);
+   type(c,f("幀間隔 > 16.67 ms   %.1f%%",s[19]),346,167,12,gold,face,Paint.Align.RIGHT);
+   text(c,(s[9]>1?"光追反射與陰影":"光追關閉")+"    /    原生解析度    /    "+(capIndex==0?"浮動":CAPS[capIndex]+" FPS"),22,191,12,gray,false,false);
+   text(c,benchLog.summary,22,207,11,cyan,false,false);
+   key(c,benchLog.label,20,215,159,42,slate,white);
+   key(c,"返回主選單",189,215,159,42,cyan,ink);c.restore();
+  }
+  void drive(Canvas c){
+   boolean free=s[7]>0,bench=s[14]==1;
+   boolean panorama=camera==3&&free&&!bench&&!navigating&&!touring();
+   if(navigating&&d2(s[21]-destX,s[22]-destZ)<1200){
+    message("已到達"+place(pinned));navigating=false;
+   }
+   if(navigating)route(destX,destZ);else routeCount=0;
+   if(panorama){
+    rect(c,16,14,115,32,0x73101b29,10);
+    text(c,"地圖",28,35,11,cyan,false,false);
+    type(c,Math.round(Math.abs(s[2]))+" km/h",119,35,12,white,bold,Paint.Align.RIGHT);
+   }else{
+   miniMap(c);
+   rect(c,16,115,228,42,glass,8);
+   text(c,touring()?"道路巡遊":district,24,130,10,cyan,false,false);
+   type(c,"附近 AI "+(int)s[33]+" 輛   ·   超車 "+(int)s[32],235,130,10,white,face,Paint.Align.RIGHT);
+   text(c,TRAFFIC[trafficMode()]+"  ·  目標 "+(int)s[36]+" 輛    排隊 "+(int)s[37]+" 輛",24,148,10,s[37]>0?gold:gray,false,false);
+   if(s[39]>=0){
+    boolean green=s[39]>0;
+    circle(c,198,144,3.6f,green?cyan:red);
+    text(c,green?"綠燈":"紅燈",207,148,10,white,false,false);
+   }
+   rect(c,141,14,103,free?71:96,glass,11);
+   text(c,Integer.toString(Math.round(Math.abs(s[2]))),150,44,27,white,true,false);
+   boolean stopped=Math.abs(s[2])<.36f;
+   text(c,stopped?"P":s[2]<0?"R":"D"+motor.gear,218,30,12,stopped||s[2]<0?gold:cyan,true,true);
+   text(c,"km/h",218,44,10,gray,false,true);
+   rect(c,151,52,83,4,slate,2);rect(c,151,52,83*clamp(drivingCar>=12?Math.abs(s[2])/Garage.TOP[drivingCar]:s[4]/100,0,1),4,cyan,2);
+   text(c,distance(s[5]),151,72,10,white,false,false);
+   type(c,Integer.toString(motor.rpm),235,72,9,gold,face,Paint.Align.RIGHT);
+   rect(c,151,76,83,2,slate,1);rect(c,151,76,83*clamp(motor.rpm/9200f,0,1),2,gold,1);
+   if(!free){
+    rect(c,151,81,83,4,slate,2);rect(c,151,81,83*clamp(s[3]/100,0,1),4,red,2);
+    text(c,"擊落  "+(int)s[6]+" / 10",151,100,11,white,false,false);
+   }
+   }
+   boolean parked=Math.abs(s[2])<.36f;
+   String junction=s[28]!=0?(s[28]<0?"左轉":"右轉"):"前方路口";
+   String turn=parked?"已停車  ·  點加速起步":s[2]<0?"倒車  ·  點加速前進":
+     s[30]>0?"環線  "+distance(s[5]%350000f)+" / 350 km":
+     s[29]>=0?junction+"  "+distance(s[29]):current.zone(s[21],s[22]);
+   if(!bench){
+    float bx=W/2-84;
+    if(touring()){
+     rect(c,bx,14,168,49,glass,10);
+     text(c,activeLabel,W/2,32,11,white,true,true);
+     text(c,s[41]>0?"已抵達  ·  暫停可重跑":"剩餘  "+distance(Math.max(0,s[40]-s[5])),W/2,48,11,gold,true,true);
+     rect(c,bx+12,55,144,2,slate,1);rect(c,bx+12,55,144*clamp(s[5]/s[40],0,1),2,cyan,1);
+    }else if(!panorama||s[28]!=0||parked||s[2]<0){
+    rect(c,bx,14,168,navigating?47:29,glass,10);
+    type(c,navigating?nextStep():turn,W/2,33,12,navigating?gold:white,strong,Paint.Align.CENTER);
+    if(navigating)text(c,place(pinned)+"    "+distance(routeMeters),W/2,51,11,white,false,true);
+    }
+    pad(c,"",64,H-60,36,white,steering<-.2f,-1);
+    pad(c,"",148,H-60,36,white,steering>.2f,1);
+    int shift=free?74:0;
+    pad(c,"煞車",W-215+shift,H-57,32,white,(buttons&2)!=0,0);
+    pad(c,"加速",W-143+shift,H-66,38,cyan,(buttons&1)!=0,0);
+    if(!free)pad(c,"開火",W-61,H-74,42,red,(buttons&4)!=0,0);
+    if(SystemClock.elapsedRealtime()<hintEnd&&noticeEnd<SystemClock.elapsedRealtime()){
+     rect(c,W/2-130,H-35,260,24,glass,9);
+     text(c,touring()?"自動循線  ·  左右換道  ·  點小地圖更換路線":free?"鬆開加速，路口前按住方向轉彎 · 長按煞車倒車":"按住開火鎖定無人機 · 收集青色補給恢復耐久",W/2,H-19,10.5f,white,false,true);
+    }
+   }else{
+    rect(c,W/2-125,H-62,250,44,ink,10);
+    text(c,(referenceTest?"基準 A   ":"實測 B   ")+(int)s[15]+" / 60 秒    ·    暫停可取消",W/2,H-41,12,white,false,true);
+    rect(c,W/2-110,H-33,220,3,slate,2);rect(c,W/2-110,H-33,220*clamp(s[15]/60,0,1),3,cyan,2);
+   }
+   if(!bench&&!showStats){
+    key(c,viewName[camera],W-81,57,65,33,glass,white);
+    int slot=(int)s[SHOT_SLOT];
+    boolean fresh=slot>=0&&!album.has(slot);
+    key(c,"拍照",W-81,96,65,33,fresh?0xe1104953:glass,fresh?cyan:white);
+    lightButton(c,135);
+    if(fresh)circle(c,W-25,104,2.8f,gold);
+   }
+   rect(c,W-63,14,47,36,glass,9);
+   rect(c,W-46,25,4,14,white,1);rect(c,W-37,25,4,14,white,1);
+  }
+  @Override protected void onDraw(Canvas c){
+   long oldX=rx,oldZ=rz;boolean wasRacing=racing();
+   synchronized(values){
+    System.arraycopy(values,0,s,0,METRICS);
+    rx=currentRegionX;rz=currentRegionZ;
+   }
+   if(oldX!=rx||oldZ!=rz){
+    current=layoutFor(rx,rz);
+    district=regionLabel(rx,rz);
+    if(navigating){navigating=false;message("已跨區，原區導航結束");}
+    else if(!paused&&noticeEnd<=SystemClock.elapsedRealtime())message("進入"+district);
+   }
+   if(visitSlot>=0&&s[SHOT_SLOT]==visitSlot&&s[5]==0&&s[35]==0&&s[11]>0){
+    openPhoto();
+   }else if(visitSlot>=0&&SystemClock.elapsedRealtime()>visitDeadline){
+    visitSlot=-1;message("未能定位景點，請重新選擇");
+   }
+   if(pendingStage>=0&&s[STAGE]==pendingStage&&s[ST_TIME]==0){
+    pendingStage=-1;pickingStage=false;stages.reset();
+   }
+   if(wasRacing&&!racing()){navigating=returnNavigation;returnNavigation=false;}
+   if(!touring()&&!racing())projectPlayer();
+   updateRecord();
+   WindowInsets in=getRootWindowInsets();DisplayCutout cut=in==null?null:in.getDisplayCutout();
+   offsetX=cut==null?0:cut.getSafeInsetLeft();offsetY=cut==null?0:cut.getSafeInsetTop();
+   float aw=getWidth()-offsetX-(cut==null?0:cut.getSafeInsetRight());
+   float ah=getHeight()-offsetY-(cut==null?0:cut.getSafeInsetBottom());
+   if(aw<=0||ah<=0)return;
+   k=Math.min(ah/360f,aw/680f);W=aw/k;H=ah/k;
+   c.save();c.translate(offsetX,offsetY);c.scale(k,k);
+   if(!error.isEmpty()||s[11]<=0){
+    c.drawColor(dark);type(c,"NEON  /  DRIVE",W/2,H/2-10,27,cyan,bold,Paint.Align.CENTER);
+    text(c,error.isEmpty()?"正在載入周圍街區":error,W/2,H/2+24,14,white,false,true);
+   }else if(visitSlot>=0){
+    c.drawColor(0xbd091526);text(c,"前往"+place(selected)+"  ·  "+PERIODS_PHOTO[visitSlot/8],W/2,H/2,18,cyan,true,true);
+   }else if(albumOpen)album.draw(c,W,H);
+   else if(photoOpen)photo.draw(c,W,H,(int)s[SHOT_SLOT],(int)s[SHOT_PERIOD]);
+   else if(garageOpen)garage.draw(c,W,H);
+   else if(pickingStage||s[STAGE]>=0)stages.draw(c,W,H,s,drivingCar,paused);
+   else if(s[RUN]>0)sprintOverlay(c);
+   else if(map)worldMap(c);
+   else if(s[14]==2)report(c);
+   else if(clockOpen)clockPicker(c);
+   else if(pickingStop)destinations(c);
+   else{
+    if(paused||s[8]!=0)menu(c);else drive(c);
+    timeBadge(c,paused||s[8]!=0);
+    metrics(c);
+    if(SystemClock.elapsedRealtime()<noticeEnd){
+     float x=paused?W*.5f+128:W/2,y=paused?H-37:H-43;
+     rect(c,x-125,y,250,27,ink,9);text(c,notice,x,y+18,11,gold,false,true);
+    }
+   }
+   c.restore();
+  }
+  @Override public boolean onTouchEvent(MotionEvent ev){
+   if(visitSlot>=0)return true;
+   if(albumOpen&&k>0){
+    if(ev.getActionMasked()==MotionEvent.ACTION_DOWN)
+     albumTap((ev.getX()-offsetX)/k,(ev.getY()-offsetY)/k);
+    invalidate();return true;
+   }
+   if(photoOpen&&k>0){
+    if(photo.touch(ev,(ev.getX()-offsetX)/k,(ev.getY()-offsetY)/k,W,H))photoOpen=false;
+    invalidate();return true;
+   }
+
+   int action=ev.getActionMasked();
+   if(action==MotionEvent.ACTION_CANCEL){
+    buttons=0;steering=0;consumed=true;spinning=false;downX=-1;return true;
+   }
+   if(k<=0||s[11]<=0||!error.isEmpty())return true;
+   float x=(ev.getX()-offsetX)/k,y=(ev.getY()-offsetY)/k;
+   if(pickingStop){
+    if(action==MotionEvent.ACTION_DOWN){consumed=true;pickStop(x,y);}
+    invalidate();return true;
+   }
+   if(garageOpen){
+    consumed=true;
+    if(action==MotionEvent.ACTION_DOWN){
+     spinning=x>=90&&x<=W-90&&y>=88&&y<H-87;
+     if(spinning){spinX=x;spinY=y;baseYaw=orbitYaw;baseHeight=orbitHeight;}
+     else{
+      int actionCar=garage.tap(x,y,W,H);shownCar=garage.selected;
+      if(actionCar!=0)endGarage(actionCar==1);
+     }
+    }else if(action==MotionEvent.ACTION_MOVE&&spinning){
+     orbitYaw=(float)Math.IEEEremainder(baseYaw+(x-spinX)*.012,Math.PI*2);
+     orbitHeight=clamp(baseHeight-(y-spinY)*.015f,1.25f,3.3f);
+    }else if(action==MotionEvent.ACTION_UP)spinning=false;
+    invalidate();return true;
+   }
+   if(map){mapInput(ev,x,y);invalidate();return true;}
+   if(action==MotionEvent.ACTION_DOWN){
+    consumed=true;
+    if(pickingStage||s[STAGE]>=0){
+     stageTap(x,y);
+     if(consumed)return true;
+    }else if(s[RUN]>0){
+     sprintTap(x,y);
+     if(consumed)return true;
+    }else if(!paused&&!showStats&&s[8]==0&&s[14]==0&&x>=W-110&&y>=133&&y<171){
+     changeLights();return true;
+    }else if(!paused&&!showStats&&s[8]==0&&s[14]==0&&x>=W-84&&y>55&&y<132){
+     if(y<93)camera=(camera+1)%viewName.length;
+     else openPhoto();
+     return true;
+    }
+    else if(s[14]==2){
+     float local=x-W/2;
+     if(y>=H/2+80&&y<=H/2+122){
+      if(local>=-164&&local<=-5)benchLog.export(Main.this);
+      else if(local>=5&&local<=164)exitBenchmark();
+     }
+     return true;
+    }
+    else if(clockOpen){pickHour(x,y);return true;}
+    else if(s[14]==0&&y<=55&&x>=W-254&&x<W-157){openClock();return true;}
+    else if(y<=55&&x>=W-157&&x<W-67){showStats=!showStats;invalidate();return true;}
+    else if(paused||s[8]!=0){menuInput(x,y);return true;}
+    else if(y<=55&&x>=W-67){
+     if(s[14]==1)exitBenchmark();else hold();
+     return true;
+    }
+    else if(x<=138&&y<=114&&s[14]==0){if(touring()){hold();RouteDialog.show(Main.this,Main.this::startTrip);}else openMap();return true;}
+    consumed=false;
+   }
+   if(consumed||paused||s[FINISH]>0||s[ST_RESULT]>0||s[8]!=0||s[14]!=0)return true;
+   int keys=0;float turn=0;boolean free=s[7]>0;
+   int ignore=action==MotionEvent.ACTION_POINTER_UP||action==MotionEvent.ACTION_UP?ev.getActionIndex():-1;
+   for(int i=0;i<ev.getPointerCount();i++){
+    if(i==ignore)continue;
+    float px=(ev.getX(i)-offsetX)/k,py=(ev.getY(i)-offsetY)/k;
+    if(py<H-131)continue;
+    if(px<208)turn=clamp((px-106)/37,-1,1);
+    else if(!free&&px>=W-103)keys|=4;
+    else if(px>=W-179+(free?74:0))keys|=1;
+    else if(px>=W-262+(free?74:0))keys|=2;
+   }
+   steering=turn;buttons=keys;return true;
+  }
+ }
+}
