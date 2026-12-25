@@ -12,6 +12,7 @@ function Invoke-BuildStage([string]$tool, [string[]]$params) {
 $null=New-Item -ItemType Directory -Force build,build/classes
 # javac exports the exact Java constants and native signatures used by the Android bridge.
 $sources = (Get-ChildItem -LiteralPath src -Filter '*.java' -File | Sort-Object Name).FullName
+$sources += (Get-ChildItem -LiteralPath ../Source/NeonDrive/Android -Filter 'DriveReport*.java' -File).FullName
 Invoke-BuildStage javac.exe (@('-encoding','UTF-8','-source','8','-target','8','-classpath',$jar,'-h','build/jni','-d','build/classes') + $sources)
 if(!($env:NEON_REUSE -eq '1')){& .\native.ps1}
 Invoke-BuildStage aapt2.exe @('compile','--dir','res','-o','build/res.zip')

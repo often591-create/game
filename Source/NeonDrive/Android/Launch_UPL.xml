@@ -23,6 +23,25 @@
     </addElements>
   </androidManifestUpdates>
   <resourceCopies>
+    <copyFile src="$S(PluginDir)/DriveReports.java" dst="$S(BuildDir)/src/tw/neondrive/DriveReports.java"/>
+    <copyFile src="$S(PluginDir)/DriveReportStats.java" dst="$S(BuildDir)/src/tw/neondrive/DriveReportStats.java"/>
     <copyFile src="$S(PluginDir)/LaunchActivity.java" dst="$S(BuildDir)/src/tw/neondrive/unreal/LaunchActivity.java"/>
   </resourceCopies>
+  <gameActivityClassAdditions>
+    <insert><![CDATA[
+      private volatile tw.neondrive.DriveReports neonReports;
+      public boolean neonFrameBatch(float[] ms, int mode, int width, int height, int rt) {
+        tw.neondrive.DriveReports target = neonReports;
+        if (target == null || !target.enabled()) return false;
+        if (ms != null) target.batch(ms,mode,width,height,rt);
+        return true;
+      }
+    ]]></insert>
+  </gameActivityClassAdditions>
+  <gameActivityOnResumeAdditions>
+    <insert>neonReports = tw.neondrive.DriveReports.open(this);</insert>
+  </gameActivityOnResumeAdditions>
+  <gameActivityOnPauseAdditions>
+    <insert>if (neonReports != null) neonReports.flush(); neonReports = null;</insert>
+  </gameActivityOnPauseAdditions>
 </root>

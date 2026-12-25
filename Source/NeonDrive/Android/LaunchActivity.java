@@ -79,7 +79,7 @@ public final class LaunchActivity extends Activity {
         page.setGravity(Gravity.CENTER_VERTICAL);
         page.setPadding(dp(28),dp(12),dp(18),dp(12));
         scroll.addView(page);
-        label(page,"NEON  /  DRIVE     •     UE 5.8.4     /     0.14",13,MINT,true);
+        label(page,"NEON  /  DRIVE     •     UE 5.8.4     /     0.15",13,MINT,true);
         label(page,"選擇啟動方式",25,0xffffffff,true);
         label(page,"先試原畫質。若啟動時閃退，重新開啟後可查看診斷或選擇相容模式。",14,MUTED,false);
         LinearLayout row = new LinearLayout(this);
@@ -87,6 +87,8 @@ public final class LaunchActivity extends Activity {
         Button normal = button(row,"原畫質啟動",MINT,INK);
         Button mobile = button(row,"相容模式",0xff243854,0xfff1f7ff);
         Button details = button(row,"啟動診斷",0xff243854,0xfff1f7ff);
+        tw.neondrive.DriveReports reports = tw.neondrive.DriveReports.open(this);
+        button(row,"自動回傳",0xff243854,0xfff1f7ff).setOnClickListener(v -> reports.settings(this));
         label(page,"原畫質保留裝置的光追設定。相容模式使用 Vulkan ES 3.1，關閉硬體光追與完整體積雲。",13,MUTED,false);
         TextView status = label(page,"正在檢查上一次的退出紀錄…",13,0xffffce87,false);
         normal.setOnClickListener(v -> startGame(false));
@@ -119,7 +121,7 @@ public final class LaunchActivity extends Activity {
 
     private String previousExit(String mode) {
         String hardware = Build.MANUFACTURER+" "+Build.MODEL+"  •  Android "+Build.VERSION.RELEASE
-            +"\n"+Build.SOC_MODEL+"  •  Neon Drive 0.14  •  上次選擇 "+mode;
+            +"\n"+Build.SOC_MODEL+"  •  Neon Drive 0.15  •  上次選擇 "+mode;
         try {
             ActivityManager manager = getSystemService(ActivityManager.class);
             for (ApplicationExitInfo x : manager.getHistoricalProcessExitReasons(getPackageName(),0,24)) {

@@ -27,8 +27,9 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   LIGHTS=48,REACTION=49,JUMP=50,RIVAL_TOTAL=51,RIVAL_METRES=52,
   SHOT_SLOT=53,SHOT_PERIOD=54,STAGE=55,ST_LENGTH=56,ST_PROGRESS=57,
   ST_TIME=58,ST_RESULT=59,ST_TRAP=60,ST_PASS=61,ST_MISS=62,ST_COUNT=63,
-  ST_NEXT=64,ST_LANE=65,ST_OFFSET=66,ST_GHOST=67,BENCH_MS=68,BEAM=69,METRICS=BEAM+1;
+  ST_NEXT=64,ST_LANE=65,ST_OFFSET=66,ST_GHOST=67,BENCH_MS=68,BEAM=69,WAIT_MS=70,METRICS=WAIT_MS+7;
  static final int HIDE_GHOST=1<<17,LAMP_SHIFT=18,PANORAMA=1<<20,REFERENCE_TEST=1<<21;
+ static final int REPORT_TIMES=1<<22;
  volatile int lampMode;
  static final int NEXT_LIGHT=43,STAGE_START=44,DESTINATION=47,VISIT=64,PLAN_SITES=425,PLAN_SIZE=PLAN_SITES+16;
  static final int[] CAPS={0,60,45,40,30,90,120};
@@ -61,6 +62,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
  long targetRegionX,targetRegionZ,currentRegionX,currentRegionZ;
  final float[] values=new float[METRICS];
  final BenchLog benchLog=new BenchLog();
+ DriveReports reports;
  volatile boolean measuring,referenceTest;
  final ScheduledExecutorService sensors=Executors.newSingleThreadScheduledExecutor();
  Thread renderThread;
@@ -78,6 +80,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
 
  @Override public void onCreate(Bundle state){
   super.onCreate(state);
+  reports=DriveReports.open(this);
   SharedPreferences settings=getSharedPreferences("drive",0);
   drivingCar=shownCar=Math.min(15,Math.max(0,settings.getInt("car",12)));
   soundOn=settings.getBoolean("sound",true);
@@ -124,7 +127,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    if(c!=null){c.hide(WindowInsets.Type.systemBars());c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);}
   }else if(!paused){hold();}
  }
- @Override protected void onPause(){visible=false;hold();motor.quiet();if(hud!=null)hud.fromDrive=false;super.onPause();}
+ @Override protected void onPause(){visible=false;hold();reports.flush();motor.quiet();if(hud!=null)hud.fromDrive=false;super.onPause();}
  @Override protected void onResume(){super.onResume();visible=true;}
  @Override protected void onDestroy(){motor.release();album.release();sensors.shutdownNow();super.onDestroy();}
  @Override public void surfaceCreated(SurfaceHolder h){}
@@ -180,6 +183,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
       if(!still&&!preview&&viewpoint==3)packed|=PANORAMA;
       if(hideGhost)packed|=HIDE_GHOST;
       if(referenceTest)packed|=REFERENCE_TEST;
+      if(reports.enabled())packed|=REPORT_TIMES;
       packed|=lampMode<<LAMP_SHIFT;
       if(still)packed|=(photo.look<<11)|(photo.exposure<<13)|(photo.landscape?1<<16:0);
       // A paused, unchanged background stays on the Surface. Android draws
@@ -195,6 +199,11 @@ public class Main extends Activity implements SurfaceHolder.Callback {
           still?photo.yaw:orbitYaw,still?photo.height:orbitHeight,still?photo.zoom:1))break;
       measuring=status[14]==1;
       benchLog.sample(this,status);
+      if(reports.enabled()){
+       boolean active=visible&&!paused&&!still&&!preview&&status[8]==0&&status[FINISH]<=0&&status[ST_RESULT]<=0&&status[14]!=2;
+       int mode=measuring?(referenceTest?4:5):status[STAGE]>=0?3:status[RUN]>0?6:status[7]>0?1:2;
+       reports.frame(active?mode:0,(int)status[11],(int)status[12],(int)status[9],(int)status[33],cap,status,WAIT_MS);
+      }
       motor.tick(chosen,status[2],(controls&1)!=0||(status[14]==1),(controls&2)!=0,preview,
         visible&&soundOn&&(preview||!paused&&status[8]==0&&status[14]!=2&&status[FINISH]<=0&&status[ST_RESULT]<=0));
       synchronized(values){
@@ -220,11 +229,10 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   renderThread=null;
  }
  @Override public void surfaceDestroyed(SurfaceHolder h){stopRender();}
- static String line(String path){try(BufferedReader b=new BufferedReader(new FileReader(path))){return b.readLine();}catch(Exception e){return null;}}
  static String f(String format,Object... args){return String.format(Locale.US,format,args);}
  long cpu,wall;
  void readSensors(){
-  if(!visible||(!showStats&&!measuring)){
+  if(!visible||(!showStats&&!measuring&&!(reports.enabled()&&!paused))){
    if(wall!=0)cpuLoad=gpuLoad=battery=watts="—";
    benchLog.clearBattery(this);wall=0;return;
   }
@@ -233,12 +241,10 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    if(wall!=0&&now>wall)cpuLoad=f("%.0f%%",100.*(used-cpu)/(now-wall));
    cpu=used;wall=now;
    benchLog.pollBattery(this);
-   gpuLoad="無讀值";
-   for(String path:new String[]{"/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage","/sys/class/kgsl/kgsl-3d0/gpubusy","/sys/kernel/ged/hal/gpu_utilization","/sys/class/misc/mali0/device/utilization"}){
-    String text=line(path);if(text==null)continue;
-    Matcher m=Pattern.compile("[0-9]+").matcher(text);if(!m.find())continue;
-    double v=Double.parseDouble(m.group());if(path.endsWith("gpubusy")){if(!m.find())continue;v*=100./Double.parseDouble(m.group());}
-    if(v>=0&&v<=100){gpuLoad=f("%.0f%%",v);break;}
+   gpuLoad=DriveReports.gpuLoad();
+   if(reports.enabled()&&!paused){
+    BenchPower b=benchLog.reading();
+    reports.sensors(cpuLoad,gpuLoad,b.power,b.tenths);
    }
   }catch(Exception ignored){}
  }
@@ -554,7 +560,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   void metrics(Canvas c){
    key(c,s[0]==0?"FPS":Math.round(s[0])+" FPS",W-152,14,81,36,showStats?cyan:glass,showStats?ink:white);
    if(!showStats)return;
-   c.save();c.translate(W-223,55);rect(c,0,0,208,209,ink,12);
+   c.save();c.translate(W-223,55);rect(c,0,0,208,254,ink,12);
    String name=gpu.length()>31?gpu.substring(0,30)+"…":gpu;
    text(c,name,14,19,10,cyan,true,false);
    stat(c,"渲染解析度",(int)s[11]+" × "+(int)s[12],36);
@@ -565,7 +571,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    stat(c,"全機功耗估算",watts,132);stat(c,"電池",battery,148);
    stat(c,"電池電流",benchLog.current,164);stat(c,"每幀耗能估算",benchLog.frameEnergy,180);
    boolean waiting=paused||s[8]!=0;
-   text(c,waiting?"暫停時保留最後畫面":capIndex==0?"浮動幀率  ·  原生解析度":"上限 "+CAPS[capIndex]+" FPS  ·  原生解析度",14,197,10,waiting?gray:cyan,false,false);c.restore();
+   text(c,waiting?"暫停時保留最後畫面":capIndex==0?"浮動幀率  ·  原生解析度":"上限 "+CAPS[capIndex]+" FPS  ·  原生解析度",14,197,10,waiting?gray:cyan,false,false);
+   key(c,reports.enabled()?"自動回傳  ·  已開啟":"自動回傳  ·  設定",10,208,188,37,slate,cyan);c.restore();
   }
   // Both maps use world metres. X grows east, Z north, and headings turn clockwise.
   void point(float x,float z){
@@ -1372,6 +1379,9 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     else if(clockOpen){pickHour(x,y);return true;}
     else if(s[14]==0&&y<=55&&x>=W-254&&x<W-157){openClock();return true;}
     else if(y<=55&&x>=W-157&&x<W-67){showStats=!showStats;invalidate();return true;}
+    else if(showStats&&x>=W-213&&x<=W-25&&y>=263&&y<=300){
+     hold();reports.settings(Main.this);return true;
+    }
     else if(paused||s[8]!=0){menuInput(x,y);return true;}
     else if(y<=55&&x>=W-67){
      if(s[14]==1)exitBenchmark();else hold();

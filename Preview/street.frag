@@ -241,13 +241,14 @@ void main(){
  vec3 c=col,ray=reflect(v,N);
  float highlight=max(dot(sunDir,N),0.)*keyPower*(.34+.66*dusk)*(1.-.64*overcast);
  float cloudSun=1.;
+ float roadVisibility=1.;
 #ifdef RAYS
- // Cloud transmittance is strictly positive (optical depth <= 13.04).
- // An opaque hit makes both direct terms zero, independently of the cloud.
- if(!road&&pc.params.x>.5&&d<pc.params.y&&highlight>.0&&mat<20u&&mat!=3u){
-  float direct=shadow(pos+N*.034);
-  highlight*=direct;
-  cloudSun*=direct;
+ // Finish the shadow query before the reflection query. Keep road visibility
+ // separate: it affects only the road key, not the common dusk multiplier.
+ if(pc.params.x>.5&&d<pc.params.y&&(road||(highlight>.0&&mat<20u&&mat!=3u))){
+  float direct=shadow(pos+N*(road?.03:.034));
+  if(road)roadVisibility=direct;
+  else{highlight*=direct;cloudSun=direct;}
  }
 #endif
  if(cloudSun>0.&&dusk>.01&&keyPower>.01&&mat!=3u&&mat<20u){
@@ -295,11 +296,8 @@ void main(){
   float track=1.-smoothstep(.04,.42,abs(abs(mod(x,4.5)-2.25)-.82));
   c=vec3(.067,.082,.123)+vec3(.044,.037,.045)*wet+(.047*grain)+.115*day-.029*track;
   vec3 spec=traced?reflected:haze(.05)*(.49+.16*wet);
-  float key=cloudSun;
+  float key=cloudSun*roadVisibility;
   bool urban=mat==11u?col.r>.138:n.z<0.;
-#ifdef RAYS
-  if(traced)key*=shadow(pos+N*.03);
-#endif
   float gloss=clamp(.17+.46*rain+.36*(1.-day)*wet+.23*pow(1.-abs(v.y),3.),.07,.84);
   c=mix(c,spec,gloss*(.61+.39*wet));
   c+=mix(vec3(.23,.31,.58),vec3(1.,.51,.24),dusk)*exp(-length(ray-sunDir)*17.)*(.64+.48*wet)*key*keyPower*(1.-overcast*.95);

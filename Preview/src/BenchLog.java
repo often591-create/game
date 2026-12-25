@@ -29,6 +29,7 @@ final class BenchLog {
  volatile String label=EXPORT;
  volatile String current="—",frameEnergy="—",summary="—";
  private volatile BenchPower latest=BenchPower.EMPTY;
+ BenchPower reading(){return latest;}
  private Report recording,ready;
 
  void clearBattery(Main host){

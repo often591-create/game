@@ -1,10 +1,16 @@
-# 夜弦飛馳 · 無界 0.14
+# 夜弦飛馳 · 無界 0.15
 
-[下載 UE 5.8.4 手機版](https://github.com/often591-create/game/releases/download/v0.14/NeonDrive-UE5.8.4-0.14-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.14/NeonDrive-Vulkan-0.14.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.14/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
+[下載 UE 5.8.4 手機版](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-Vulkan-0.15.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.15/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
+
+## 自動回傳
+
+[下載電腦接收器](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-Receiver-0.15.zip) · [配對與報告說明](Receiver/README.md)
+
+手機和電腦在同一私人區網時開啟接收器。原生版點右上角 FPS → 自動回傳，UE 版在啟動頁點自動回傳。預設關閉，配對後每約 10 秒傳送效能摘要至自己的電腦，離線暫存最近 48 筆。原生版新增 Vulkan 分段計時，縮小跨幀同步的範圍並合併陰影查詢程式。畫質、解析度和光追設定保持原樣。尚未在實體手機驗證效能差異。
 
 ## 啟動閃退與卡頓測試
 
-**Neon Drive（UE 5.8.4）** 可直接覆蓋安裝。開啟後選「原畫質啟動」，略過舊的 Vulkan 管線快取並使用一般快取。若仍在 UE 標誌後退出，重開後點「啟動診斷」查看時間及系統退出原因。若有可讀的錯誤，會顯示本遊戲最近的錯誤摘要。系統可能沒有保留紀錄。診斷不會自動上傳。需要測試不同渲染路徑時，才手動選「相容模式」，使用 ES 3.1，無硬體光追與完整體積雲。
+**Neon Drive（UE 5.8.4）** 可直接覆蓋安裝。開啟後選「原畫質啟動」，略過舊的 Vulkan 管線快取並使用一般快取。若仍在 UE 標誌後退出，重開後點「啟動診斷」查看時間及系統退出原因。若有可讀的錯誤，會顯示本遊戲最近的錯誤摘要。系統可能沒有保留紀錄。診斷文字只在本機顯示。配對後可自動回傳異常退出代碼及記憶體摘要。需要測試不同渲染路徑時，才手動選「相容模式」，使用 ES 3.1，無硬體光追與完整體積雲。
 
 ![獨立啟動選單](docs/UE/Launcher.png)
 
@@ -25,11 +31,11 @@ UE 版截圖來自 Android 模擬器的 Vulkan ES 3.1 相容模式，光追關�
 
 [市區駕駛](docs/UE/Drive.png) · [跨海大橋夜景](docs/UE/Night.png) · [城市戰鬥](docs/UE/Combat.png) · [原生版農場](docs/Shots/Sunset.png) · [原生版村落](docs/Shots/Village.png)
 
-兩個 0.14 APK 均已在模擬器上從 GitHub 0.13 版覆蓋安裝。UE 版已用正式交付檔測試兩種啟動方式和本機診斷頁。兩種方式在模擬器都使用 ES 3.1。以上風景截圖取自 0.13 版。
+兩個 0.15 APK 已在模擬器上從 0.14 版覆蓋安裝。0.14 曾測試兩種啟動方式和本機診斷頁。兩種方式在模擬器都使用 ES 3.1。以上風景截圖取自 0.13 版。
 
 ## UE 5.8.4 手機版
 
-安裝發行包中的 NeonDrive-UE5.8.4-0.14-arm64.apk，約 219 MB。需要 64 位元 ARM、Android 12 以上及相容的 Vulkan 驅動。這是開發簽章測試版，已內嵌遊戲資料，不用刷機、Root 或另外下載 OBB。開啟「Neon Drive」並橫向操作。
+安裝發行包中的 NeonDrive-UE5.8.4-0.15-arm64.apk，約 219 MB。需要 64 位元 ARM、Android 12 以上及相容的 Vulkan 驅動。這是開發簽章測試版，已內嵌遊戲資料，不用刷機、Root 或另外下載 OBB。開啟「Neon Drive」並橫向操作。
 
 1. 點「自由駕駛」，按住右下「W 油門」，用左下兩個方向鍵轉向。「S 煞車」減速。想換車可先點「G 車庫」。
 2. 點「Y」每次快進一小時並固定時間，點「U」恢復日夜流動。「T」依序切換輕量、一般、密集和塞車，路況也會隨區域及時間改變。「M 地圖」切換地點。
@@ -40,7 +46,7 @@ UE 版有 4 款車。下面的原生 Vulkan 版有 16 款車、線上巡遊及 6
 
 ## 原生 Vulkan 手機版
 
-安裝 NeonDrive-Vulkan-0.14.apk 即可試玩。這是 Android 11 以上的原生 Vulkan 版，支援 64 位 ARM 與 x86、Vulkan 1.1。套件 tw.neondrive，版本碼 14，沿用開發簽章，可覆蓋本專案的 0.5 至 0.13 版。無需刷機或 Root。遊戲不要求定位、麥克風或儲存權限。UE 5.8.4 工程另附，兩者使用不同套件名稱和存檔。
+安裝 NeonDrive-Vulkan-0.15.apk 即可試玩。這是 Android 11 以上的原生 Vulkan 版，支援 64 位 ARM 與 x86、Vulkan 1.1。套件 tw.neondrive，版本碼 15，沿用開發簽章，可覆蓋本專案的 0.5 至 0.14 版。無需刷機或 Root。遊戲不要求定位、麥克風或儲存權限。UE 5.8.4 工程另附，兩者使用不同套件名稱和存檔。
 
 ## 先去看風景
 

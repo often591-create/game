@@ -754,6 +754,9 @@ void ANeonPilot::PlayerTick(float DeltaSeconds)
     }
     if(WasInputKeyJustPressed(EKeys::I))bShowTelemetry=!bShowTelemetry;
     Photo.Update();
+    ND::ReportFrames(Now, Photo.Active || bWaiting || bMap || bGarage || Drive.over || bTrialPicker ||
+        (Trial.id>=0 && (Trial.finish>0.f || Trial.elapsed==0.f)) ? 0 :
+        Trial.id>=0 ? 3 : Drive.cruise ? 1 : 2, W,H,bInlineRayTracing ? 2 : bSceneRayTracing ? 1 : 0);
     if(Photo.Active){UpdatePhoto(DeltaSeconds,W,H);return;}
     bool OpenPhoto=WasInputKeyJustPressed(EKeys::P);
     bool VisitNext=bMap&&WasInputKeyJustPressed(EKeys::V);

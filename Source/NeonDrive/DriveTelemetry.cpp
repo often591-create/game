@@ -117,6 +117,45 @@ namespace ND::TelemetryDetail
 }
 #endif
 
+// Send one batch per second. Use wall time, never the clamped simulation step.
+void ND::ReportFrames(double Now, int32 Mode, int32 Width, int32 Height, int32 RaySupport)
+{
+#if PLATFORM_ANDROID && USE_ANDROID_JNI
+    static double Previous=0., Sent=0.;
+    static float Buffer[512];
+    static int32 Count=0, PreviousMode=0;
+    static bool Enabled=false;
+    if (!FApp::HasFocus()) Mode=0;
+    if (Enabled && Mode && PreviousMode==Mode && Previous>0. && Now>Previous)
+        Buffer[Count++]=float((Now-Previous)*1000.);
+    Previous=Now;
+    const bool Changed=PreviousMode!=Mode;
+    const int32 BatchMode=PreviousMode;
+    PreviousMode=Mode;
+    if (Count<512 && !(Changed && Count) && Now-Sent<1.) return;
+    Sent=Now;
+    const int32 N=Count;
+    Count=0;
+    JNIEnv* Env=AndroidJavaEnv::GetJavaEnv();
+    jobject Activity=AndroidJavaEnv::GetGameActivityThis();
+    if (!Env || !Activity || Env->ExceptionCheck()) return;
+    if (Env->PushLocalFrame(4)<0) { Env->ExceptionClear(); return; }
+    ON_SCOPE_EXIT {
+        if (Env->ExceptionCheck()) Env->ExceptionClear();
+        Env->PopLocalFrame(nullptr);
+    };
+    jclass Class=Env->GetObjectClass(Activity);
+    if (!Class) return;
+    jmethodID Send=Env->GetMethodID(Class,"neonFrameBatch","([FIIII)Z");
+    if (!Send) return;
+    jfloatArray Data=N ? Env->NewFloatArray(N) : nullptr;
+    if (N && !Data) return;
+    if (Data) Env->SetFloatArrayRegion(Data,0,N,Buffer);
+    if (!Env->ExceptionCheck())
+        Enabled=Env->CallBooleanMethod(Activity,Send,Data,BatchMode,Width,Height,RaySupport)==JNI_TRUE;
+#endif
+}
+
 const FString& ND::DriveTelemetry(bool bEnabled)
 {
     static FString Text;

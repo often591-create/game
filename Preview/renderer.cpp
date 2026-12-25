@@ -122,6 +122,7 @@ struct Renderer {
  VkCommandPool pool{};VkCommandBuffer cb{};std::vector<VkSemaphore> sent;
  struct Flight {VkCommandBuffer commands{};VkFence done{};VkSemaphore acquired{};};
  Flight flight[2];unsigned frameNo=0;
+ VkQueryPool clocks{};uint64_t tickMask=0;double tickMs=0;bool recorded[2]{};
  VkRenderPass pass{},present{};VkPipelineLayout layout{},screenLayout{};VkPipeline pipe{},screen{},decal{},rayPipe{},depthOnly{};
  VkDescriptorPool descPool{};VkDescriptorSetLayout rtLayout{},texLayout{};VkDescriptorSet rtSet{},texSet[2]{};
  Img target[2],depth,clouds;VkSampler sampler{},cloudSampler{};VkFramebuffer fb[2]{};Buf town,instances,scratch;VkDeviceAddress scratchAddress{};
@@ -209,7 +210,7 @@ struct Renderer {
  bool ghostSeen=false;
  Game sim,parkedCity; Batch objects;std::vector<V> vertices,glows;
  int rays=0;bool wasPaused=true;
- using Time=std::chrono::steady_clock;Time::time_point last{};
+ using Time=std::chrono::steady_clock;Time::time_point last{},nextGpuSample{};
  uint32_t memType(uint32_t mask,VkMemoryPropertyFlags props){
   VkPhysicalDeviceMemoryProperties m;vkGetPhysicalDeviceMemoryProperties(gpu,&m);
   for(uint32_t i=0;i<m.memoryTypeCount;i++)if((mask&(1u<<i))&&(m.memoryTypes[i].propertyFlags&props)==props)return i;
@@ -231,12 +232,19 @@ struct Renderer {
  VkDeviceAddress addr(Buf& b){VkBufferDeviceAddressInfo ai{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO};ai.buffer=b.b;return addressOf(dev,&ai);}
  void begin(){
   CK(vkResetCommandBuffer(cb,0));VkCommandBufferBeginInfo start{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};start.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;CK(vkBeginCommandBuffer(cb,&start));
-  // CPU recording overlaps the preceding GPU frame. Serialize use of the
-  // shared scene/post targets, AS storage and scratch on the graphics queue.
+  // The two slots already isolate vertex uploads, indirect draws and culling.
+  // Only shared depth, scene history and AS updates depend on the previous pass.
   VkMemoryBarrier m{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
-  m.srcAccessMask=VK_ACCESS_MEMORY_WRITE_BIT;
-  m.dstAccessMask=VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT;
-  vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,0,1,&m,0,nullptr,0,nullptr);
+  auto stages=VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT|VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT|
+      VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT|VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+  m.srcAccessMask=VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT|VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+  m.dstAccessMask=m.srcAccessMask|VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+  if(rt){
+   stages|=VK_PIPELINE_STAGE_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
+   m.srcAccessMask|=VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
+   m.dstAccessMask|=VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR|VK_ACCESS_ACCELERATION_STRUCTURE_READ_BIT_KHR;
+  }
+  vkCmdPipelineBarrier(cb,stages,stages,0,1,&m,0,nullptr,0,nullptr);
  }
  VkAccelerationStructureGeometryKHR triangles(uint32_t first,uint32_t count){
   VkAccelerationStructureGeometryKHR g{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
@@ -505,6 +513,13 @@ struct Renderer {
   enableDrawBatch(prop,drawFeatures,queues[family].queueFlags);di.pEnabledFeatures=&drawFeatures;
   if(rt)di.pNext=&ba;
   CK(vkCreateDevice(gpu,&di,nullptr,&dev));vkGetDeviceQueue(dev,family,0,&queue);
+  const uint32_t bits=queues[family].timestampValidBits;
+  if(bits&&bits<=64&&prop.limits.timestampPeriod>0){
+   VkQueryPoolCreateInfo q{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+   q.queryType=VK_QUERY_TYPE_TIMESTAMP;q.queryCount=8;
+   if(vkCreateQueryPool(dev,&q,nullptr,&clocks)!=VK_SUCCESS)clocks=VK_NULL_HANDLE;
+   tickMask=UINT64_MAX>>(64-bits);tickMs=prop.limits.timestampPeriod*1.e-6;
+  }
   VkSurfaceCapabilitiesKHR caps;CK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu,surface,&caps));
   CK(vkGetPhysicalDeviceSurfaceFormatsKHR(gpu,surface,&n,nullptr));std::vector<VkSurfaceFormatKHR> formats(n);CK(vkGetPhysicalDeviceSurfaceFormatsKHR(gpu,surface,&n,formats.data()));
   sf=formats.at(0);for(auto f:formats)if(f.format==VK_FORMAT_R8G8B8A8_UNORM||f.format==VK_FORMAT_B8G8R8A8_UNORM){sf=f;break;}
@@ -653,13 +668,32 @@ struct Renderer {
   const auto& flightFrame=flight[slot];cb=flightFrame.commands;
   VkFence fence=flightFrame.done;VkSemaphore ready=flightFrame.acquired;
   const uint32_t dynamicStart=Stream::mobileStart+slot*Stream::dynamicSlots;
+  const bool measure=(keys&tw_neondrive_Main_REPORT_TIMES)!=0;
+  const auto waitStart=Time::now();
+  auto ms=[](auto dt){return std::chrono::duration<float,std::milli>(dt).count();};
   CK(vkWaitForFences(dev,1,&fence,VK_TRUE,UINT64_MAX));
+  float waitMs=ms(Time::now()-waitStart),gpuMs[3]={-1,-1,-1};
+  const uint32_t first=slot*4;
+  // Read the completed slot only. No query WAIT flag or new CPU fence.
+  if(measure&&recorded[slot]){
+   uint64_t ticks[4]{};
+   if(vkGetQueryPoolResults(dev,clocks,first,4,sizeof(ticks),ticks,sizeof(uint64_t),VK_QUERY_RESULT_64_BIT)==VK_SUCCESS)
+    for(int i=0;i<3;i++)gpuMs[i]=float(((ticks[i+1]-ticks[i])&tickMask)*tickMs);
+  }
+  // Sample GPU stages once a second. Frame intervals are still measured for
+  // every active frame. Driver timestamp commands can disrupt tile overlap.
+  recorded[slot]=measure&&clocks&&waitStart>=nextGpuSample;
+  if(recorded[slot])nextGpuSample=waitStart+std::chrono::seconds(1);
   bool previousDone=false;
+  float uploadWait=0;
   auto syncPrevious=[&](){
    if(previousDone)return;
+   auto start=Time::now();
    CK(vkWaitForFences(dev,1,&flight[1-slot].done,VK_TRUE,UINT64_MAX));
+   uploadWait=ms(Time::now()-start);
    previousDone=true;
   };
+  auto acquireStart=Time::now();
   uint32_t idx;auto result=vkAcquireNextImageKHR(dev,swap,UINT64_MAX,ready,VK_NULL_HANDLE,&idx);
   if(result!=VK_SUCCESS&&result!=VK_SUBOPTIMAL_KHR)throw std::runtime_error("Swapchain changed");
   auto now=Time::now();float elapsed=last==Time::time_point{}?.016667f:std::chrono::duration<float>(now-last).count();last=now;
@@ -709,6 +743,10 @@ struct Renderer {
    }
   }
   begin();
+  auto gpuStamp=[&](unsigned i){
+   if(recorded[slot])vkCmdWriteTimestamp(cb,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,clocks,first+i);
+  };
+  if(recorded[slot]){vkCmdResetQueryPool(cb,clocks,first,4);gpuStamp(0);}
   if(touring){
    const int part=int(tour.at/200.f);
    bool refresh=part!=roadPart;
@@ -891,6 +929,7 @@ struct Renderer {
   const bool reuse=sky.accepts(previousSky,command!=0,elapsed);
   const VkExtent2D scaled=internal;
   if(!preview&&!touring)prepareCity(slot,X,Z,sa,ca,constants.lens[1]/constants.lens[0],reference);
+  gpuStamp(1);
   for(int post=0;post<=1;post++){
    VkExtent2D ext=post?size:scaled;VkClearValue clears[2]{};clears[1].depthStencil={1,0};
    VkRenderPassBeginInfo bi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};bi.renderPass=post?present:pass;bi.framebuffer=post?fbs[idx]:fb[slot];
@@ -960,12 +999,15 @@ struct Renderer {
     }
    }
    vkCmdEndRenderPass(cb);
+   gpuStamp(2+post);
   }
   CK(vkEndCommandBuffer(cb));CK(vkResetFences(dev,1,&fence));VkPipelineStageFlags wait=VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
   VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};submit.waitSemaphoreCount=1;submit.pWaitSemaphores=&ready;submit.pWaitDstStageMask=&wait;
   submit.commandBufferCount=1;submit.pCommandBuffers=&cb;submit.signalSemaphoreCount=1;submit.pSignalSemaphores=&sent[idx];
   CK(vkQueueSubmit(queue,1,&submit,fence));VkPresentInfoKHR pi{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};pi.waitSemaphoreCount=1;pi.pWaitSemaphores=&sent[idx];pi.swapchainCount=1;pi.pSwapchains=&swap;pi.pImageIndices=&idx;
+  auto presentStart=Time::now();
   result=vkQueuePresentKHR(queue,&pi);if(result!=VK_SUCCESS&&result!=VK_SUBOPTIMAL_KHR)throw std::runtime_error("Presentation changed");
+  const float presentMs=ms(Time::now()-presentStart);
   float data[]={timing.fps,timing.slow,sim.speed*3.6f,sim.health,sim.boost,sim.meters,float(sim.kills),float(sim.cruise),sim.over?(sim.won?1.f:-1.f):0.f,float(rays),float(rt),float(scaled.width),float(scaled.height),0.f,float(bench),duration,average,p99,worst,miss,oneLow,sim.x,sim.z,sim.angle,touring?1.f:float(cache.live.chunks.size()),float(weather),light,rain,float(sim.turn),sim.junction,float(sim.onRing),float(sim.trafficLevel),float(sim.passCount),float(traffic),
    hour,float(sim.autoTime),float(targetCount),float(queued),float(TrafficClock::period(hour)),float(signal),touring?tour.length:0.f,float(touring&&tour.finished),
    float(sim.launchTest&&stage.id<0),sprint.elapsed,sprint.split,sprint.finish,sprint.trap,
@@ -973,13 +1015,15 @@ struct Renderer {
    touring?-1.f:float(Scenic::slot(sim)),float(Scenic::period(hour)),
    float(stage.id),stage.length,stage.progress,stage.elapsed,stage.finish,stage.trap,
    float(stage.passed),float(stage.missed),float(stage.count()),
-   stage.nextDistance(),stage.nextLane(),sim.offset,previous,frameMs,float(lamps.raised)};
+   stage.nextDistance(),stage.nextLane(),sim.offset,previous,frameMs,float(lamps.raised),
+   waitMs+uploadWait,ms(now-acquireStart),ms(presentStart-now)-uploadWait,presentMs,gpuMs[0],gpuMs[1],gpuMs[2]};
   static_assert(sizeof(data)==tw_neondrive_Main_METRICS*sizeof(float));
   memcpy(stats,data,sizeof(data));
  }
  ~Renderer(){
   if(dev){
    vkDeviceWaitIdle(dev);
+   if(clocks)vkDestroyQueryPool(dev,clocks,nullptr);
    vkDestroyPipeline(dev,depthOnly,nullptr);vkDestroyPipeline(dev,rayPipe,nullptr);
    vkDestroyPipeline(dev,decal,nullptr);vkDestroyPipeline(dev,pipe,nullptr);vkDestroyPipeline(dev,screen,nullptr);
    vkDestroyPipelineLayout(dev,layout,nullptr);vkDestroyPipelineLayout(dev,screenLayout,nullptr);

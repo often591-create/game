@@ -71,10 +71,14 @@ float shafts(vec3 eye,vec3 v,float endKm,float jitter){
  vec3 deltaUV=(v-upward*v.y)*(.1*stepKm);
  vec3 span=upward*(thickness*.1);
  float reach=1.,delta=exp(-stepKm*.19),sum=0.;
- for(int i=0;i<32;i++){
-  sum+=reach*beamVisibility(uv,span);
-  reach*=delta;
-  uv+=deltaUV;
+ // Expose independent 3D texture fetches from adjacent steps together.
+ // Preserve all 32 samples, the incremental UVs and accumulation order.
+ for(int i=0;i<16;i++){
+  vec3 next=uv+deltaUV;
+  float a=beamVisibility(uv,span),b=beamVisibility(next,span);
+  sum+=reach*a;reach*=delta;
+  sum+=reach*b;reach*=delta;
+  uv=next+deltaUV;
  }
  return sum*(1.-delta);
 }
