@@ -20,9 +20,11 @@ Invoke-BuildStage jar.exe @('cf','build/flight.jar','-C','build/classes','.')
 Invoke-BuildStage java.exe @('-cp',"$bin\lib\d8.jar",'com.android.tools.r8.D8','--min-api','29','--lib',$jar,'--output','build','build/flight.jar')
 Invoke-BuildStage jar.exe @('uf','build/unsigned.apk','-C','build','classes.dex','-C','build','lib')
 Invoke-BuildStage zipalign.exe @('-f','4','build/unsigned.apk','build/aligned.apk')
-if (!(Test-Path 'build/neon-debug.jks')) {
+$key=$env:NEON_DEBUG_KEYSTORE ?? 'build/neon-debug.jks'
+if (!(Test-Path -LiteralPath $key)) {
+    if ($env:NEON_DEBUG_KEYSTORE) {throw 'Configured development keystore is missing'}
     Invoke-BuildStage keytool.exe @('-genkeypair','-keystore','build/neon-debug.jks','-storepass','android','-keypass','android','-alias','neondev','-keyalg','RSA','-keysize','2048','-validity','7300','-dname','CN=Neon Development')
 }
-Invoke-BuildStage java.exe @('-jar',"$bin\lib\apksigner.jar",'sign','--ks','build/neon-debug.jks','--ks-pass','pass:android','--out','NeonDrive.apk','build/aligned.apk')
+Invoke-BuildStage java.exe @('-jar',"$bin\lib\apksigner.jar",'sign','--ks',$key,'--ks-pass','pass:android','--out','NeonDrive.apk','build/aligned.apk')
 Invoke-BuildStage java.exe @('-jar',"$bin\lib\apksigner.jar",'verify','--verbose','NeonDrive.apk')
 Get-FileHash NeonDrive.apk

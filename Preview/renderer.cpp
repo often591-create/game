@@ -122,7 +122,7 @@ struct Renderer {
  VkCommandPool pool{};VkCommandBuffer cb{};std::vector<VkSemaphore> sent;
  struct Flight {VkCommandBuffer commands{};VkFence done{};VkSemaphore acquired{};};
  Flight flight[2];unsigned frameNo=0;
- VkRenderPass pass{},present{};VkPipelineLayout layout{},screenLayout{};VkPipeline pipe{},screen{},decal{};
+ VkRenderPass pass{},present{};VkPipelineLayout layout{},screenLayout{};VkPipeline pipe{},screen{},decal{},rayPipe{},depthOnly{};
  VkDescriptorPool descPool{};VkDescriptorSetLayout rtLayout{},texLayout{};VkDescriptorSet rtSet{},texSet[2]{};
  Img target[2],depth,clouds;VkSampler sampler{},cloudSampler{};VkFramebuffer fb[2]{};Buf town,instances,scratch;VkDeviceAddress scratchAddress{};
  // Each frame has its own host-visible instance region and vertex range.
@@ -356,8 +356,10 @@ struct Renderer {
   AAsset_read(asset,src.data(),info.codeSize);AAsset_close(asset);info.pCode=src.data();
   VkShaderModule result;CK(vkCreateShaderModule(dev,&info,nullptr,&result));return result;
  }
- VkPipeline pipeline(bool post,bool glow=false){
-  VkShaderModule vs=shader(post?"post.vert.spv":"street.vert.spv"),fs=shader(post?"post.frag.spv":glow?"traffic.frag.spv":rt?"rt.spv":"street.frag.spv");
+ enum class Pass { Surface, RaySurface, Depth, Glow, Post };
+ VkPipeline pipeline(Pass kind){
+  const bool post=kind==Pass::Post, glow=kind==Pass::Glow, depthPass=kind==Pass::Depth;
+  VkShaderModule vs=shader(post?"post.vert.spv":"street.vert.spv"),fs=depthPass?VK_NULL_HANDLE:shader(post?"post.frag.spv":glow?"traffic.frag.spv":kind==Pass::RaySurface?"rt.spv":"street.frag.spv");
   VkPipelineShaderStageCreateInfo stages[2]{};
   for(int j=0;j<2;j++){auto& s=stages[j];s.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;s.module=j?fs:vs;s.pName="main";s.stage=j?VK_SHADER_STAGE_FRAGMENT_BIT:VK_SHADER_STAGE_VERTEX_BIT;}
   VkVertexInputBindingDescription bind{0,sizeof(V),VK_VERTEX_INPUT_RATE_VERTEX};
@@ -369,7 +371,7 @@ struct Renderer {
   VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};rs.lineWidth=1;rs.polygonMode=VK_POLYGON_MODE_FILL;
   VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};ms.rasterizationSamples=VK_SAMPLE_COUNT_1_BIT;
   VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};ds.depthTestEnable=ds.depthWriteEnable=!post;ds.depthCompareOp=VK_COMPARE_OP_LESS_OR_EQUAL;
-  VkPipelineColorBlendAttachmentState blend{};blend.colorWriteMask=15;
+  VkPipelineColorBlendAttachmentState blend{};blend.colorWriteMask=depthPass?0:15;
   if(glow){
    ds.depthWriteEnable=false;
    blend.blendEnable=true;blend.srcColorBlendFactor=VK_BLEND_FACTOR_ONE;
@@ -379,7 +381,7 @@ struct Renderer {
   VkPipelineColorBlendStateCreateInfo bs{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};bs.attachmentCount=1;bs.pAttachments=&blend;
   VkDynamicState dyn[]={VK_DYNAMIC_STATE_VIEWPORT,VK_DYNAMIC_STATE_SCISSOR};
   VkPipelineDynamicStateCreateInfo dyns{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};dyns.dynamicStateCount=2;dyns.pDynamicStates=dyn;
-  VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};info.stageCount=2;info.pStages=stages;info.pVertexInputState=&vi;info.pInputAssemblyState=&ia;
+  VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};info.stageCount=depthPass?1:2;info.pStages=stages;info.pVertexInputState=&vi;info.pInputAssemblyState=&ia;
   info.pViewportState=&vp;info.pRasterizationState=&rs;info.pMultisampleState=&ms;info.pDepthStencilState=&ds;info.pColorBlendState=&bs;info.pDynamicState=&dyns;
   info.layout=post?screenLayout:layout;info.renderPass=post?present:pass;
   VkPipeline result;CK(vkCreateGraphicsPipelines(dev,VK_NULL_HANDLE,1,&info,nullptr,&result));
@@ -535,7 +537,12 @@ struct Renderer {
   glows.reserve(32768);
   objects.reserve(128);
   if(rt)acceleration();
-  uploadClouds();descriptors();pipe=pipeline(false);screen=pipeline(true);decal=pipeline(false,true);
+  uploadClouds();descriptors();
+  pipe=pipeline(Pass::Surface);screen=pipeline(Pass::Post);decal=pipeline(Pass::Glow);
+  if(rt)rayPipe=pipeline(Pass::RaySurface);
+  // Depth-only rasterization uses the identical vertex shader, viewport, sample count
+  // and draw order. No fragment shader, ray query, extra depth image or render pass.
+  if(rt)depthOnly=pipeline(Pass::Depth);
   __android_log_print(ANDROID_LOG_INFO,"NeonDrive","%s RayQuery=%d",model.c_str(),int(rt));
  }
  int bench=0;
@@ -925,15 +932,27 @@ struct Renderer {
     }
    }
    auto pl=post?screenLayout:layout;
-   vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,post?screen:pipe);
+   const bool trace=rt&&rays&&!preview;
+   const bool prefill=trace&&!reference;
+   vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,post?screen:prefill?depthOnly:trace?rayPipe:pipe);
    vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,pl,0,1,post?&texSet[slot]:&rtSet,0,nullptr);
    vkCmdPushConstants(cb,pl,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(Frame),&constants);
    if(post)vkCmdDraw(cb,3,1,0,0);
    else{
     VkDeviceSize off=0;vkCmdBindVertexBuffers(cb,0,1,&town.b,&off);
-    vkCmdDraw(cb,opaqueCount,1,dynamicStart,0);
-    if(!preview&&touring)vkCmdDraw(cb,roadVertices,1,Stream::maxVertices,0);
-    else if(!preview)drawCity(slot,reference);
+    auto drawOpaque=[&](){
+     vkCmdDraw(cb,opaqueCount,1,dynamicStart,0);
+     if(!preview&&touring)vkCmdDraw(cb,roadVertices,1,Stream::maxVertices,0);
+     else if(!preview)drawCity(slot,reference);
+    };
+    if(prefill){
+     drawOpaque();
+     vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,rayPipe);
+    }
+    // LESS_OR_EQUAL keeps ties in the original order. Early tests now reject
+    // hidden surfaces before expensive fragment work. Draw sky and decals once.
+    drawOpaque();
+    if(trace)vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,pipe);
     vkCmdDraw(cb,3,1,dynamicStart+skyFirst,0);
     if(!glows.empty()){
      vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,decal);
@@ -961,6 +980,7 @@ struct Renderer {
  ~Renderer(){
   if(dev){
    vkDeviceWaitIdle(dev);
+   vkDestroyPipeline(dev,depthOnly,nullptr);vkDestroyPipeline(dev,rayPipe,nullptr);
    vkDestroyPipeline(dev,decal,nullptr);vkDestroyPipeline(dev,pipe,nullptr);vkDestroyPipeline(dev,screen,nullptr);
    vkDestroyPipelineLayout(dev,layout,nullptr);vkDestroyPipelineLayout(dev,screenLayout,nullptr);
    vkDestroyDescriptorPool(dev,descPool,nullptr);vkDestroyDescriptorSetLayout(dev,rtLayout,nullptr);vkDestroyDescriptorSetLayout(dev,texLayout,nullptr);

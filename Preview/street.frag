@@ -106,11 +106,11 @@ vec3 pane(vec3 p,vec3 normal,vec3 c){
  return mix(trim*(1.+day*.39),window,glass);
 }
 #ifdef RAYS
-vec3 bounce(vec3 start,vec3 dir){
+bool bounce(vec3 start,vec3 dir,out vec3 result){
  rayQueryEXT rq;
  rayQueryInitializeEXT(rq,city,gl_RayFlagsOpaqueEXT,255u,start,.045,dir,280.);
  while(rayQueryProceedEXT(rq)){}
- if(rayQueryGetIntersectionTypeEXT(rq,true)==gl_RayQueryCommittedIntersectionNoneEXT)return sky(dir);
+ if(rayQueryGetIntersectionTypeEXT(rq,true)==gl_RayQueryCommittedIntersectionNoneEXT)return false;
  uint index=rayQueryGetIntersectionInstanceCustomIndexEXT(rq,true)+rayQueryGetIntersectionPrimitiveIndexEXT(rq,true)*3u;
  Vertex v=verts[index];float t=rayQueryGetIntersectionTEXT(rq,true);
  vec3 c=vec3(v.color>>16,(v.color>>8)&255u,v.color&255u)/255.;
@@ -120,7 +120,8 @@ vec3 bounce(vec3 start,vec3 dir){
   float coat=.5+.34*max(v.n.y,0.)+.35*max(dot(v.n,sunDir),0.)*light;
   c=c*coat+vec3(.082,.133,.197)*pow(1.-min(abs(dot(dir,v.n)),1.),3.);
  }else c*=.58;
- return mix(c,haze(.2),1.-exp(-.004*t));
+ result=mix(c,haze(.2),1.-exp(-.004*t));
+ return true;
 }
 float shadow(vec3 origin){
  rayQueryEXT rq;
@@ -196,6 +197,8 @@ void main(){
  overcast=pc.cycle.y;
  evening=smoothstep(10.,16.,pc.cycle.x);
  vec3 v=pos-pc.eye.xyz;float d=length(v);v=normalize(v);
+#ifndef RAYS
+ // Garage and the full-screen sky draw always use the non-ray pipeline.
  if(mat==99u){
   vec2 q=pos.xy;
   vec3 dir=normalize(vec3(q.x*pc.lens.y/pc.lens.x,-(q.y+.154+pc.lens.w)/pc.lens.x,1.));
@@ -218,6 +221,7 @@ void main(){
   }else frag=vec4(studio(v,n,col,pos,mat),1.);
   return;
  }
+#endif
  vec3 world=worldAt(pos);
  vec2 dir=vec2(sin(pc.climate.z),cos(pc.climate.z));
  vec2 rel=pos.xz-pc.action.xy;
@@ -253,10 +257,36 @@ void main(){
  float lamps=1.-.82*day*(1.-.53*overcast);
  // The offscreen attachment is opaque. Pack a projected height term in
  // alpha for the reflection pass. 1 is reserved for sky and exclusions.
+ // Resolve each reflection once. Share one inlined ray traversal and one sky
+ // integrator across road, bodywork and water. Keep every material's origin bias.
+ bool paint=mat==4u||mat==5u||mat==7u;
+ bool water=mat==12u;
+ float wet=0.,grain=0.,chop=0.;
+ if(road){
+  wet=fb(world.xz*vec2(1.5,.245));
+  grain=noise(floor(world.xz*86.));
+  ray.x+=.014*(wet-.47)+.011*(grain-.5);
+  ray.y+=.018*(fb(world.xz*vec2(1.6,5.))-.5);
+  ray=normalize(ray);
+ }else if(paint){
+  N=faceforward(N,v,N);
+ }else if(water){
+  vec2 uv=world.xz*vec2(.53,1.63);
+  chop=fb(uv+pc.lens.z*.59)+.58*fb(uv*2.87-pc.lens.z*.89)-.79;
+  ray=normalize(ray+vec3(chop*.1,chop*.21,chop*.077));
+ }
+ vec3 reflected=vec3(0.);
+ bool traced=false;
+ bool needSky=water||(paint&&d<18.);
+#ifdef RAYS
+ if((road||paint||water)&&pc.params.x>.5&&d<pc.params.y){
+  traced=true;
+  needSky=!bounce(pos+N*(road?.029:paint?.041:.08),ray,reflected);
+ }
+#endif
+ if(needSky)reflected=sky(ray);
  if(road){
   float x=n.x,z=n.y;
-  float wet=fb(world.xz*vec2(1.5,.245));
-  float grain=noise(floor(world.xz*86.));
   float mask=(mat==11u?0.:1.)*(1.-smoothstep(105.,235.,d));
   float blur=.024+.00055*d;
   float dash=(1.-smoothstep(.064,.074+blur,abs(abs(x)-4.5)))*(1.-step(4.,mod(z+1.,9.)));
@@ -264,19 +294,11 @@ void main(){
   float center=1.-smoothstep(.035,.05+blur,abs(abs(x)-.147));
   float track=1.-smoothstep(.04,.42,abs(abs(mod(x,4.5)-2.25)-.82));
   c=vec3(.067,.082,.123)+vec3(.044,.037,.045)*wet+(.047*grain)+.115*day-.029*track;
-  vec3 spec=haze(.05)*(.49+.16*wet);
-  ray.x+=.014*(wet-.47)+.011*(grain-.5);
-  ray.y+=.018*(fb(world.xz*vec2(1.6,5.))-.5);
-  ray=normalize(ray);
+  vec3 spec=traced?reflected:haze(.05)*(.49+.16*wet);
   float key=cloudSun;
-  bool traced=false;
   bool urban=mat==11u?col.r>.138:n.z<0.;
 #ifdef RAYS
-  if(pc.params.x>.5&&d<pc.params.y){
-   spec=bounce(pos+N*.029,ray);
-   traced=true;
-   key*=shadow(pos+N*.03);
-  }
+  if(traced)key*=shadow(pos+N*.03);
 #endif
   float gloss=clamp(.17+.46*rain+.36*(1.-day)*wet+.23*pow(1.-abs(v.y),3.),.07,.84);
   c=mix(c,spec,gloss*(.61+.39*wet));
@@ -317,13 +339,8 @@ void main(){
  }else if(mat==26u){
   c=col*(.35+1.4*lamps);
  }else if(mat==3u){c=col*(1.08+.64*lamps);fog*=.66;}
- else if(mat==4u||mat==5u||mat==7u){
-  vec3 reflected;
-  N=faceforward(N,v,N);
-#ifdef RAYS
-  if(pc.params.x>.5&&d<pc.params.y)reflected=bounce(pos+N*.041,ray);else
-#endif
-  reflected=d<18.?sky(ray):haze(.13);
+ else if(paint){
+  if(!traced&&d>=18.)reflected=haze(.13);
   float fres=pow(max(0.,1.-abs(dot(N,v))),2.1);
   c*=.47+.55*max(N.y,0.)+.53*max(dot(sunDir,N),0.)*light*keyPower*cloudSun;
   if(mat==7u){
@@ -341,15 +358,7 @@ void main(){
  }else if(mat==8u){
   vec2 grid=fract(vec2(car.x,pos.y)*vec2(37.,56.));
   c*=.58+.44*step(.67,max(grid.x,grid.y));
- }else if(mat==12u){
-  vec2 uv=world.xz*vec2(.53,1.63);
-  float chop=fb(uv+pc.lens.z*.59)+.58*fb(uv*2.87-pc.lens.z*.89)-.79;
-  ray=normalize(ray+vec3(chop*.1,chop*.21,chop*.077));
-  vec3 reflected;
-#ifdef RAYS
-  if(pc.params.x>.5&&d<pc.params.y)reflected=bounce(pos+N*.08,ray);else
-#endif
-  reflected=sky(ray);
+ }else if(water){
   c=mix(col*(.4+.54*light),reflected,.58+.23*chop);
   c+=vec3(1.,.76,.56)*exp(-length(ray-sunDir)*12.)*max(.01,chop+.19)*keyPower*light;
  }else if(mat>=13u&&mat<=18u){

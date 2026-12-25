@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root xmlns:android="http://schemas.android.com/apk/res/android">
+  <androidManifestUpdates>
+    <!-- Keep the existing MAIN filter on a lightweight, independent process.
+         The engine's splash runs only after an explicit selection. -->
+    <loopElements tag="activity">
+      <setStringFromAttribute result="ndName" tag="$" name="android:name"/>
+      <setBoolIsEqual result="ndSplash" arg1="$S(ndName)" arg2="com.epicgames.unreal.SplashActivity"/>
+      <if condition="ndSplash">
+        <true>
+          <removeAttribute tag="$" name="android:name"/>
+          <removeAttribute tag="$" name="android:theme"/>
+          <addAttribute tag="$" name="android:name" value="tw.neondrive.unreal.LaunchActivity"/>
+          <addAttribute tag="$" name="android:theme" value="@android:style/Theme.Material.NoActionBar"/>
+          <addAttribute tag="$" name="android:process" value=":launcher"/>
+        </true>
+      </if>
+    </loopElements>
+    <addElements tag="application">
+      <activity android:name="com.epicgames.unreal.SplashActivity" android:exported="false"
+        android:theme="@style/UnrealSplashTheme" android:launchMode="singleTask"
+        android:resizeableActivity="false" android:screenOrientation="sensorLandscape"/>
+    </addElements>
+  </androidManifestUpdates>
+  <resourceCopies>
+    <copyFile src="$S(PluginDir)/LaunchActivity.java" dst="$S(BuildDir)/src/tw/neondrive/unreal/LaunchActivity.java"/>
+  </resourceCopies>
+</root>

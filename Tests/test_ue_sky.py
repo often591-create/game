@@ -14,6 +14,16 @@ def read(path):
 
 
 class UnrealSkyTests(unittest.TestCase):
+    def test_launch_modes(self):
+        launcher = read("Source/NeonDrive/Android/LaunchActivity.java")
+        flags = dict(re.findall(r'private static final String (BASE|MOBILE) = "([^"]+)";', launcher))
+        self.assertEqual(flags["BASE"], "-ForceDPCVars=r.Vulkan.UseChunkedPSOCache=0,r.Vulkan.PipelineCacheLoad=0")
+        self.assertEqual(flags["MOBILE"], ",r.Android.DisableVulkanSM5Support=1")
+        self.assertIn('i.putExtra("cmdline", BASE + (mobile ? MOBILE : ""))', launcher)
+        self.assertNotIn("getIntent()", launcher)
+        self.assertIn('name="android:process" value=":launcher"', read("Source/NeonDrive/Android/Launch_UPL.xml"))
+        self.assertIn('Launch_UPL.xml', read("Source/NeonDrive/NeonDrive.Build.cs"))
+
     def test_android_renderer(self):
         engine = ConfigParser()
         engine.read_string(read("Config/DefaultEngine.ini"))
