@@ -11,6 +11,8 @@ struct LightCache {
  VkPipelineLayout layout{};
  VkPipeline pipeline{};
  bool ready=false;
+ // Sun direction and cover the tables were last computed for.
+ std::array<float,4> built{};
 } lightCache;
 struct LightPush {float sun[4];int32_t size[4];};
 
@@ -119,6 +121,11 @@ void lightBarrier(VkImageLayout from,VkImageLayout to,VkAccessFlags src,VkAccess
 void refreshLight(const float* sun,float cover){
  auto& c=lightCache;
  if(!c.ready)return;
+ // The tables depend only on the sun and the cloud cover. Keep the last ones
+ // until the sun has turned about a quarter degree or the cover has changed.
+ auto& last=c.built;
+ if(last[0]*sun[0]+last[1]*sun[1]+last[2]*sun[2]>.99999f&&std::abs(last[3]-cover)<.004f)return;
+ last={sun[0],sun[1],sun[2],cover};
  lightBarrier(VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,0,VK_ACCESS_SHADER_WRITE_BIT,
               VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
  vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_COMPUTE,c.pipeline);

@@ -36,7 +36,7 @@ int expected(int profile,int hour,int level){
 int main(){
  std::setbuf(stdout,nullptr);
  int seeded[24][4]{},moving[24][4]{},slots[24][4]{};
- constexpr int hz=60,perHour=30*hz;
+ constexpr int hz=60,perHour=int(TrafficClock::daySecondsPerHour)*hz;
  for(int k=0;k<4;k++){
   const auto& p=sites[k];
   Game g;
@@ -84,5 +84,5 @@ int main(){
  }
  std::puts("Actual nearby traffic can dip while vehicles recycle outside the view.");
  std::puts("Passed 384 fixed-hour checks across 4 modes and 4 automatic 24-hour runs.");
- std::puts("Each cycle took 720 simulated seconds, including midnight rollover.");
+ std::puts("Each cycle took 3600 simulated seconds, including midnight rollover.");
 }

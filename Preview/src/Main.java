@@ -15,7 +15,7 @@ import java.util.regex.*;
 
 public class Main extends Activity implements SurfaceHolder.Callback {
  static {System.loadLibrary("drive");}
- static native long create(Surface surface,AssetManager assets,String pipelineStore);
+ static native long create(Surface surface,AssetManager assets,String pipelineStore,int renderHeight);
  // A new visit starts at the title drive. Surface changes keep the current one.
  static native void forget();
  static native String model(long p);
@@ -36,6 +36,10 @@ public class Main extends Activity implements SurfaceHolder.Callback {
  static final int NEXT_LIGHT=43,STAGE_START=44,DESTINATION=47,VISIT=64,PLAN_SITES=425,PLAN_SIZE=PLAN_SITES+16;
  static final int[] CAPS={0,60,45,40,30,90,120};
  volatile int capIndex;
+ // Scene height before upscaling to the screen; 0 renders natively. The HUD is always native.
+ static final int[] RENDER_HEIGHTS={0,1260,1080};
+ static final String[] QUALITY={"畫質  ·  原生","畫質  ·  1.5K 超分","畫質  ·  1080P 超分"};
+ volatile int qualityIndex=1;
  static final String[] STOPS={"都會商店街","階梯樓群","紅瓦小鎮","水田穀倉","山麓果園","夕照農場"};
  static final String[] STOP_TIME={"19:30","14:00","08:00","11:00","15:30","17:33"};
  static final int RUN_SOLO=36,RUN_BACK=RUN_SOLO+5,RUN_ARM=RUN_BACK+1;
@@ -89,6 +93,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   soundOn=settings.getBoolean("sound",true);
   lampMode=settings.getInt("lamps",0);
   capIndex=Math.max(0,Math.min(CAPS.length-1,settings.getInt("cap",0)));
+  qualityIndex=Math.max(0,Math.min(RENDER_HEIGHTS.length-1,settings.getInt("quality",1)));
   motor=new Motor(this);
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
   FrameLayout root=new FrameLayout(this);
@@ -157,15 +162,20 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    long[] region=new long[2];
    int failures=0;
    while(running&&target.isValid()){
-    long p=create(target,getAssets(),pipelineStore);
+    // Benchmark A is the native control whatever the setting is.
+    final int built=referenceTest&&(status[14]>0||command.get()==5)?0:RENDER_HEIGHTS[qualityIndex];
+    long p=create(target,getAssets(),pipelineStore,built);
     if(p==0){error="無法啟動 Vulkan，請確認裝置支持 Vulkan 1.1";hud.postInvalidate();break;}
     gpu=model(p);
     int lastControls=-1;
     long lastChange=0;
     int good=0;
+    boolean resize=false;
     try{
      while(running&&target.isValid()){
       if(!visible){SystemClock.sleep(30);continue;}
+      // A new scene size rebuilds the renderer; the drive resumes from the session.
+      if(built!=(referenceTest&&(status[14]>0||command.get()==5)?0:RENDER_HEIGHTS[qualityIndex])){resize=true;break;}
       long now=System.nanoTime();
       int cap=CAPS[capIndex];
       if(cap!=requested){
@@ -226,6 +236,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
       }
      }
     }finally{measuring=false;destroy(p);}
+    if(resize)continue;
     if(++failures>=3&&running){error="畫面初始化失敗";hud.postInvalidate();break;}
    }
   },"Neon.Vulkan");renderThread.start();
@@ -578,7 +589,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    stat(c,"全機功耗估算",watts,132);stat(c,"電池",battery,148);
    stat(c,"電池電流",benchLog.current,164);stat(c,"每幀耗能估算",benchLog.frameEnergy,180);
    boolean waiting=paused||s[8]!=0;
-   text(c,waiting?"暫停時保留最後畫面":capIndex==0?"浮動幀率  ·  原生解析度":"上限 "+CAPS[capIndex]+" FPS  ·  原生解析度",14,197,10,waiting?gray:cyan,false,false);
+   text(c,waiting?"暫停時保留最後畫面":(capIndex==0?"浮動幀率":"上限 "+CAPS[capIndex]+" FPS")+"  ·  "+(int)s[11]+"×"+(int)s[12],14,197,10,waiting?gray:cyan,false,false);
    key(c,reports.enabled()?"自動回傳  ·  已開啟":"自動回傳  ·  設定",10,208,188,37,slate,cyan);c.restore();
   }
   // Both maps use world metres. X grows east, Z north, and headings turn clockwise.
@@ -1050,14 +1061,14 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    }
    text(c,"選擇整點會固定光線與車流時段，號誌仍會切換。",18,257,11,gray,false,false);
    key(c,s[35]>0?"自動循環中":"恢復自動循環",18,269,228,36,s[35]>0?cyan:slate,s[35]>0?dark:cyan);
-   text(c,"自動模式每 12 分鐘過一天",263,292,12,white,false,false);
+   text(c,"自動模式每 1 小時過一天",263,292,12,white,false,false);
    c.restore();
   }
   void pickHour(float x,float y){
    x-=W/2-260;y-=H/2-158;
    if(x<0||x>520||y<0||y>316||(x>=420&&y<48)){closeClock();return;}
    if(x>=18&&x<=246&&y>=266&&y<=308){
-    command.set(9);closeClock();message("自動時間  ·  12 分鐘循環一天");return;
+    command.set(9);closeClock();message("自動時間  ·  1 小時循環一天");return;
    }
    if(x<18||x>=502||y<54||y>=233)return;
    int index=(int)((y-54)/46)*6+(int)((x-18)/81);
@@ -1098,8 +1109,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   }
   void menu(Canvas c){
    boolean free=s[7]>0,end=s[8]!=0;
-   c.save();c.translate(26,H/2-154);
-   rect(c,0,0,298,308,0xe0091423,17);
+   c.save();c.translate(26,H/2-169);
+   rect(c,0,0,298,338,0xe0091423,17);
    rect(c,18,18,23,3,cyan,1.5f);
    type(c,"NEON  /  DRIVE",48,24,13,cyan,bold,Paint.Align.LEFT);
    type(c,touring()?"道路巡遊":free?"自由駕駛":"城市戰鬥",280,24,12,white,face,Paint.Align.RIGHT);
@@ -1117,7 +1128,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    key(c,"天氣  ·  "+WEATHER[(int)clamp(s[25],0,3)],17,212,128,36,slate,white);
    key(c,capIndex==0?"幀率  ·  浮動":"上限  "+CAPS[capIndex]+" FPS",153,212,128,36,slate,white);
    key(c,s[10]>0?(s[9]>1?"光追 · 反射陰影":s[9]>0?"光追 · 反射":"光追 · 關"):"光追不可用",17,254,128,36,slate,s[10]>0?white:gray);
-   key(c,"基準 A",153,254,50,36,slate,white);key(c,"實測 B",207,254,74,36,slate,white);c.restore();
+   key(c,"基準 A",153,254,50,36,slate,white);key(c,"實測 B",207,254,74,36,slate,white);
+   key(c,QUALITY[qualityIndex],17,296,264,32,slate,cyan);c.restore();
   }
   void menuInput(float x,float y){
    if(!showStats&&x>=W-251&&x<=W-71&&y>=56&&y<=93){
@@ -1140,7 +1152,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     else{hold();pickingStage=true;}
     return;
    }
-   x-=26;y-=H/2-154;
+   x-=26;y-=H/2-169;
    if(x<17||x>281)return;
    boolean left=x<149;
    if(y>=114&&y<=158){
@@ -1160,12 +1172,17 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     else{
      capIndex=(capIndex+1)%CAPS.length;
      getSharedPreferences("drive",0).edit().putInt("cap",capIndex).apply();
-     message("僅調整幀率上限，解析度與光追維持原設定");
+     message("僅調整幀率上限，畫質與光追維持原設定");
     }
    }
    else if(y>=254&&y<=290){
     if(left){if(s[10]>0)command.set(4);else message("裝置或驅動程式未提供所需的 Vulkan 光追擴充功能");}
     else{referenceTest=x<205;camera=0;buttons=0;steering=0;command.set(5);navigating=false;intro=false;paused=false;noticeEnd=0;}
+   }
+   else if(y>=296&&y<=328){
+    qualityIndex=(qualityIndex+1)%RENDER_HEIGHTS.length;
+    getSharedPreferences("drive",0).edit().putInt("quality",qualityIndex).apply();
+    message(qualityIndex==0?"原生解析度，最清晰、最吃效能":"場景以較低解析度算圖再放大，介面維持原生");
    }
   }
   void exitBenchmark(){
@@ -1183,7 +1200,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    text(c,f("P99   %.2f ms      最慢幀   %.2f ms",s[17],s[18]),22,144,13,white,false,false);
    text(c,s[18]>0?f("最低 %.1f FPS",1000f/s[18]):"最低 FPS —",22,167,13,gold,false,false);
    type(c,f("幀間隔 > 16.67 ms   %.1f%%",s[19]),346,167,12,gold,face,Paint.Align.RIGHT);
-   text(c,(s[9]>1?"光追反射與陰影":"光追關閉")+"    /    原生解析度    /    "+(capIndex==0?"浮動":CAPS[capIndex]+" FPS"),22,191,12,gray,false,false);
+   text(c,(s[9]>1?"光追反射與陰影":"光追關閉")+"    /    "+(int)s[11]+"×"+(int)s[12]+"    /    "+(capIndex==0?"浮動":CAPS[capIndex]+" FPS"),22,191,12,gray,false,false);
    text(c,benchLog.summary,22,207,11,cyan,false,false);
    key(c,benchLog.label,20,215,159,42,slate,white);
    key(c,"返回主選單",189,215,159,42,cyan,ink);c.restore();

@@ -6,6 +6,7 @@ mkdir -p "$out/gen/build/jni" "$out/assets"
 python3 "$here/gen_h.py" "$tree" "$out/gen/build/jni/tw_neondrive_Main.h"
 sed '/^static Renderer::Session session/,$d; /^extern "C" JNIEXPORT/,$d; s/using Time=std::chrono::steady_clock/using Time=FakeClock/' "$tree/Preview/renderer.cpp" > "$out/gen/renderer_cut.cpp"
 extra=; grep -q 'struct Session' "$tree/Preview/renderer.cpp" && extra=-DRESUME
+grep -q 'int renderHeight' "$tree/Preview/renderer.cpp" && extra="$extra -DSCALE"
 g++ -std=c++17 -O2 -w $extra -I"$out/gen" -I"$here/inc" -I"$tree/Preview" -I"$tree/Source/NeonDrive" "$here/main.cpp" -o "$out/host" -lvulkan -lpthread
 cp "$tree/Preview/assets/clouds.bin" "$out/assets/"
 cd "$tree/Preview"
@@ -13,4 +14,4 @@ for f in post.vert post.frag street.vert street.frag traffic.frag city.comp ligh
 v() { glslc -O "${@:2}" street.frag -o "$out/assets/$1.spv"; }
 r=--target-env=vulkan1.2
 v rt -DRAYS $r; v rt_road -DROAD_ONLY -DRAYS $r; v rt_solid -DSOLID_ONLY -DRAYS $r; v rt_control -DREFLECTION_CONTROL -DRAYS $r
-v sky -DSKY_ONLY; v sky_base -DSKY_ONLY -DSKY_REFERENCE; v effect -DEFFECT_PROBE -DCLOUD_PROBE; v effect_rt -DEFFECT_PROBE -DCLOUD_PROBE -DRAYS $r
+v sky -DSKY_ONLY; [ -f CloudPass.h ] && { glslc -O cloud.vert -o "$out/assets/cloud.vert.spv"; v cloud_march -DSKY_ONLY -DCLOUD_MARCH; }; v sky_base -DSKY_ONLY -DSKY_REFERENCE; v effect -DEFFECT_PROBE -DCLOUD_PROBE; v effect_rt -DEFFECT_PROBE -DCLOUD_PROBE -DRAYS $r

@@ -6,6 +6,49 @@ layout(location=0) out vec4 frag;
 layout(push_constant) uniform View {vec4 eye;vec4 lens;vec4 action;vec4 params;vec4 base;vec4 climate;vec4 sunlight;vec4 cycle;} pc;
 vec4 sceneAt(vec2 v){return textureLod(scene,clamp(v,vec2(0.),vec2(.998))*pc.params.w,0.);}
 vec3 sampleAt(vec2 v){return sceneAt(v).rgb;}
+// Edge-directed upscale of a lower resolution scene, used when pc.params.x is
+// set. Ported from Snapdragon Game Super Resolution 1 (sgsr1_shader_mobile).
+// Copyright (c) 2025, Qualcomm Innovation Center, Inc. All rights reserved.
+// SPDX-License-Identifier: BSD-3-Clause
+vec2 weightY(float dx,float dy,float c,float std){
+ float x=(dx*dx+dy*dy)*.55+clamp(abs(c)*std,0.,1.);
+ float wA=x-4.,wB=x*wA-wA;
+ float w=wB*wA*wA;
+ return vec2(w,w*c);
+}
+vec3 upscaled(vec2 at,vec3 color){
+ vec2 full=vec2(textureSize(scene,0)),texel=1./full;
+ vec2 img=at*full+vec2(-.5,.5),pixel=floor(img),coord=pixel*texel,pl=img-pixel;
+ vec4 left=textureGather(scene,coord,1);
+ if(abs(left.z-left.y)+abs(color.g-left.y)+abs(color.g-left.z)<=8./255.)return color;
+ coord.x+=texel.x;
+ vec4 right=textureGather(scene,coord+vec2(texel.x,0.),1);
+ vec4 upDown;
+ upDown.xy=textureGather(scene,coord+vec2(0.,-texel.y),1).wz;
+ upDown.zw=textureGather(scene,coord+vec2(0.,texel.y),1).yx;
+ float mean=(left.y+left.z+right.x+right.w)*.25;
+ left-=mean;right-=mean;upDown-=mean;
+ float centre=color.g-mean;
+ float sum=dot(abs(left),vec4(1.))+dot(abs(right),vec4(1.))+dot(abs(upDown),vec4(1.));
+ float std=2.181818/sum;
+ vec2 a=weightY(pl.x,pl.y+1.,upDown.x,std);
+ a+=weightY(pl.x-1.,pl.y+1.,upDown.y,std);
+ a+=weightY(pl.x-1.,pl.y-2.,upDown.z,std);
+ a+=weightY(pl.x,pl.y-2.,upDown.w,std);
+ a+=weightY(pl.x+1.,pl.y-1.,left.x,std);
+ a+=weightY(pl.x,pl.y-1.,left.y,std);
+ a+=weightY(pl.x,pl.y,left.z,std);
+ a+=weightY(pl.x+1.,pl.y,left.w,std);
+ a+=weightY(pl.x-1.,pl.y-1.,right.x,std);
+ a+=weightY(pl.x-2.,pl.y-1.,right.y,std);
+ a+=weightY(pl.x-2.,pl.y,right.z,std);
+ a+=weightY(pl.x-1.,pl.y,right.w,std);
+ float high=max(max(left.y,left.z),max(right.x,right.w));
+ float low=min(min(left.y,left.z),min(right.x,right.w));
+ float delta=clamp(2.*a.y/a.x,low,high)-centre;
+ delta=clamp(delta,-23./255.,23./255.);
+ return clamp(color+delta,0.,1.);
+}
 // Reflect the visible image on y=0. At constant screen x the mirror
 // sample moves down by eye height times focal length / view-space z.
 // Use a second depth estimate to reject silhouettes and foreground cars.
@@ -83,6 +126,7 @@ vec3 stableSky(vec4 current,vec3 lo,vec3 hi){
 void main(){
  vec2 d=1./(vec2(textureSize(scene,0))*pc.params.w),q=uv-.5;
  vec4 scenePixel=sceneAt(uv);
+ if(pc.params.x>.5)scenePixel.rgb=upscaled(uv,scenePixel.rgb);
  vec3 base=scenePixel.rgb;
  vec2 dx=vec2(d.x,0.),dy=vec2(0.,d.y);
  vec3 l=sampleAt(uv-dx),r=sampleAt(uv+dx),t=sampleAt(uv-dy),b=sampleAt(uv+dy);

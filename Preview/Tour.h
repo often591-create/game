@@ -301,7 +301,7 @@ private:
   ++g.frame;
   g.phase+=double(dt)/TrafficClock::secondsPerHour;
   if(g.phase>=24.)g.phase-=24.;
-  if(g.autoTime)g.hour=float(g.phase);
+  g.advanceDay(dt);
   g.clock=std::fmod(g.clock+dt,1000*RoadPi);
   if(finished)return;
   const auto& car=g.profile();

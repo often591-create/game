@@ -31,11 +31,15 @@ static void copyImg(VkImage im,VkImageLayout lay,uint32_t w,uint32_t h,std::vect
  vkCmdPipelineBarrier(c,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&m);VkBufferImageCopy r{};r.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};r.imageExtent={w,h,1};vkCmdCopyImageToBuffer(c,im,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,b.b,1,&r);
  std::swap(m.oldLayout,m.newLayout);m.srcAccessMask=0;m.dstAccessMask=0;vkCmdPipelineBarrier(c,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,0,0,nullptr,0,nullptr,1,&m);vkEndCommandBuffer(c);
  VkSubmitInfo s{VK_STRUCTURE_TYPE_SUBMIT_INFO};s.commandBufferCount=1;s.pCommandBuffers=&c;vkQueueSubmit(R->queue,1,&s,VK_NULL_HANDLE);vkQueueWaitIdle(R->queue);out.assign((unsigned char*)b.ptr,(unsigned char*)b.ptr+w*h*4);vkFreeCommandBuffers(R->dev,R->pool,1,&c);R->drop(b);}
-static VkResult hPresent(VkQueue q,const VkPresentInfoKHR*p){if(grab){vkQueueWaitIdle(q);uint32_t n=0;vkGetSwapchainImagesKHR(R->dev,R->swap,&n,nullptr);std::vector<VkImage> im(n);vkGetSwapchainImagesKHR(R->dev,R->swap,&n,im.data());copyImg(im[*p->pImageIndices],VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,R->size.width,R->size.height,shot);copyImg(R->target[(R->frameNo-1)%2].im,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,R->size.width,R->size.height,sceneShot);}return vkQueuePresentKHR(q,p);}
+static VkResult hPresent(VkQueue q,const VkPresentInfoKHR*p){if(grab){vkQueueWaitIdle(q);uint32_t n=0;vkGetSwapchainImagesKHR(R->dev,R->swap,&n,nullptr);std::vector<VkImage> im(n);vkGetSwapchainImagesKHR(R->dev,R->swap,&n,im.data());copyImg(im[*p->pImageIndices],VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,R->size.width,R->size.height,shot);copyImg(R->target[(R->frameNo-1)%2].im,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,R->internal.width,R->internal.height,sceneShot);}return vkQueuePresentKHR(q,p);}
 static void save(std::string n,std::vector<unsigned char>&d,int w,int h){FILE*f=fopen(n.c_str(),"wb");fwrite(d.data(),1,d.size(),f);fclose(f);(void)w;(void)h;}
 int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
  AAssetManager am{v[1]};ANativeWindow win{atoi(v[3]),atoi(v[4])};bool rt=atoi(v[5]);int extra=atoi(v[6]);
- R=new Renderer;try{R->init(&win,&am,rt);}catch(std::exception&e){printf("init fail %s\n",e.what());return 1;}
+ R=new Renderer;
+#ifdef SCALE
+ if(getenv("RH"))R->renderHeight=atoi(getenv("RH"));
+#endif
+ try{R->init(&win,&am,rt);}catch(std::exception&e){printf("init fail %s\n",e.what());return 1;}
  if(getenv("MODES")){float st[tw_neondrive_Main_METRICS];auto run=[&](const char*n,int cmd,int keys,int k){for(int i=0;i<k;i++){grab=i==k-1;R->render(.1f,keys,i?0:cmd,st,0,0,.6f,2.2f,1);FakeClock::t+=33333333;}save(std::string(v[2])+"_"+n+".final",shot,0,0);save(std::string(v[2])+"_"+n+".scene",sceneShot,0,0);};
   run("drive",tw_neondrive_Main_DESTINATION+4,1,3);run("rtoff",4,1,3);run("rton",4,1,3);run("garage",0,16|(13<<5),3);run("back",0,1,2);run("photo",0,8|(3<<9),3);run("photowide",0,8|(3<<9)|(1<<16),3);run("hood",0,1|(2<<9),3);run("panorama",0,1|(int)tw_neondrive_Main_PANORAMA,3);run("dawn",16,1,3);run("night",11,1,3);
   std::vector<float> xy;for(int i=0;i<40;i++){xy.push_back(i*60);xy.push_back(20*sinf(i*.3f));}R->loadRoute(xy,1);run("tour",0,1,4);run("race",tw_neondrive_Main_STAGE_START+1,1,4);puts("modes done");delete R;return 0;}

@@ -14,7 +14,7 @@ with zipfile.ZipFile(package) as apk:
     assert apk.testzip() is None
     for abi in ["arm64-v8a", "x86_64"]:
         assert apk.read(f"lib/{abi}/libdrive.so").startswith(b"\x7fELF")
-    for name in ["street.vert", "street.frag", "sky", "sky_base", "effect", "effect_rt", "traffic.frag", "rt", "rt_road", "rt_solid", "rt_control", "post.vert", "post.frag", "city.comp", "light.comp", "skycopy.frag"]:
+    for name in ["street.vert", "street.frag", "sky", "sky_base", "effect", "effect_rt", "traffic.frag", "rt", "rt_road", "rt_solid", "rt_control", "post.vert", "post.frag", "city.comp", "light.comp", "skycopy.frag", "cloud.vert", "cloud_march"]:
         path = f"assets/{name}.spv"
         assert apk.read(path) == (preview / path).read_bytes()
     volume = apk.read("assets/clouds.bin")

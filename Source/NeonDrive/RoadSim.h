@@ -95,7 +95,7 @@ struct Game {
  int slots=0;
  float hour=8.f,resizeIn=0;
  bool autoTime=true;
- double phase=8;
+ double phase=8,day=8;
  int buckets[256],links[Count];
  int trafficLevel=1,passCount=0;
  int64_t regionX=0,regionZ=0;
@@ -163,9 +163,16 @@ struct Game {
   hour=std::fmod(h,24.f);if(hour<0)hour+=24.f;
   phase=hour;autoTime=automatic;density(true,!frame);
  }
+ // Moves the sun. `day` follows any hour that was set from outside.
+ void advanceDay(float dt){
+  if(!autoTime)return;
+  if(float(day)!=hour)day=hour;
+  day+=double(dt)/TrafficClock::daySecondsPerHour;if(day>=24.)day-=24.;
+  hour=float(day);
+ }
  void advanceTime(float dt){
-  phase+=double(dt)/30.;if(phase>=24.)phase-=24.;
-  if(autoTime)hour=float(phase);
+  phase+=double(dt)/TrafficClock::secondsPerHour;if(phase>=24.)phase-=24.;
+  advanceDay(dt);
   resizeIn-=dt;
   if(resizeIn<=0){resizeIn=.12f;density(false);}
  }

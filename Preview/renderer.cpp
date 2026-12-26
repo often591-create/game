@@ -25,6 +25,7 @@ using namespace ND;
 #include "CloudChannels.h"
 #include "GpuTiming.h"
 #include "PipelineStore.h"
+#include "SessionStore.h"
 #include "Scenic.h"
 #include "build/jni/tw_neondrive_Main.h"
 struct P3 {float x,y,z;};
@@ -122,6 +123,8 @@ struct Renderer {
  VkInstance instance{};VkSurfaceKHR surface{};ANativeWindow* window{};AAssetManager* files{};
  VkPhysicalDevice gpu{};VkDevice dev{};VkQueue queue{};uint32_t family{};
  VkSurfaceFormatKHR sf{};VkExtent2D size{},internal{};
+ // Scene height to render at before upscaling; 0 keeps the native size.
+ int renderHeight=0;
  VkSwapchainKHR swap{};std::vector<VkImageView> views;std::vector<VkFramebuffer> fbs;
  VkCommandPool pool{};VkCommandBuffer cb{};std::vector<VkSemaphore> sent;
  struct Flight {VkCommandBuffer commands{};VkFence done{};VkSemaphore acquired{};};
@@ -137,7 +140,7 @@ struct Renderer {
  VkRenderPass skyFirstPass{},skyLastPass{},shadePass{},shadeStorePass{};
  Img skyImage{};VkFramebuffer skyFb{};VkPipeline skyCopy{};
  VkPipelineCache pipelineCache{};std::string cachePath;bool lightStorage=false,diagnosed=false;
- VkPipeline rayDirect{},skyDirect{},surfaceDirect{};
+ VkPipeline rayDirect{},skyDirect{},surfaceDirect{},baseDirect{};
  VkRenderPass pass{},present{};VkPipelineLayout layout{},screenLayout{};VkPipeline pipe{},screen{},decal{},rayPipe{},depthOnly{};
  VkDescriptorPool descPool{};VkDescriptorSetLayout rtLayout{},texLayout{};VkDescriptorSet rtSet{},texSet[2]{};
  Img beam{},erosion{},lightField{},testColor{},testDepth{};
@@ -224,6 +227,7 @@ struct Renderer {
  SkyHistory previousSky;
  #include "DrawBatch.h"
  #include "LightCache.h"
+ #include "CloudPass.h"
  Headlights lamps;
  int lampMode=-1;
  bool ghostSeen=false;
@@ -428,8 +432,9 @@ struct Renderer {
   VkPipelineShaderStageCreateInfo stages[2]{};
   for(int j=0;j<2;j++){auto& s=stages[j];s.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;s.module=j?fs:vs;s.pName="main";s.stage=j?VK_SHADER_STAGE_FRAGMENT_BIT:VK_SHADER_STAGE_VERTEX_BIT;}
   const VkBool32 cached=lightCache.ready&&!direct;
-  const VkSpecializationMapEntry entry{0,0,sizeof(cached)};
-  const VkSpecializationInfo special{1,&entry,sizeof(cached),&cached};
+  const VkBool32 constants[2]={cached,cloudPass.ready&&!direct};
+  const VkSpecializationMapEntry entry[2]={{0,0,sizeof(VkBool32)},{1,sizeof(VkBool32),sizeof(VkBool32)}};
+  const VkSpecializationInfo special{2,entry,sizeof(constants),constants};
   if(!post&&!glow&&!depthPass&&kind!=Pass::SkyCopy)stages[1].pSpecializationInfo=&special;
   VkVertexInputBindingDescription bind{0,sizeof(V),VK_VERTEX_INPUT_RATE_VERTEX};
   VkVertexInputAttributeDescription attr[]={{0,0,VK_FORMAT_R32G32B32_SFLOAT,0},{1,0,VK_FORMAT_R32_UINT,12},{2,0,VK_FORMAT_R32G32B32_SFLOAT,16},{3,0,VK_FORMAT_R32_UINT,28}};
@@ -514,6 +519,11 @@ struct Renderer {
    change.image=target[1].im;change.oldLayout=VK_IMAGE_LAYOUT_UNDEFINED;
    change.srcAccessMask=0;
    vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,0,0,nullptr,0,nullptr,1,&change);
+   // Benchmark A binds the reflection pipeline without drawing this image first.
+   if(skyImage.im){
+    change.image=skyImage.im;
+    vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,0,0,nullptr,0,nullptr,1,&change);
+   }
    initLightCache();
    lightBarrier(VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,0,VK_ACCESS_SHADER_READ_BIT,
                 VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
@@ -524,8 +534,8 @@ struct Renderer {
   drop(staging);
  }
  void descriptors(){
-  VkDescriptorPoolSize poolSizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,11},{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1},{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1}};
-  VkDescriptorPoolCreateInfo p{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};p.maxSets=3;p.poolSizeCount=rt?3:1;p.pPoolSizes=poolSizes;
+  VkDescriptorPoolSize poolSizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,12},{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1},{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1},{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1}};
+  VkDescriptorPoolCreateInfo p{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};p.maxSets=3;p.poolSizeCount=rt?4:2;p.pPoolSizes=poolSizes;
   CK(vkCreateDescriptorPool(dev,&p,nullptr,&descPool));
   for(int i=0;i<2;i++){
    auto& setLayout=i?texLayout:rtLayout;
@@ -538,10 +548,12 @@ struct Renderer {
     {5,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
     {7,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
     {8,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
+    {9,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
+    {10,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
     {0,VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
     {1,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
     {6,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr}};
-   VkDescriptorSetLayoutCreateInfo l{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};l.bindingCount=i?2:accel?9:6;
+   VkDescriptorSetLayoutCreateInfo l{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};l.bindingCount=i?2:accel?11:8;
    l.pBindings=bindings;
    CK(vkCreateDescriptorSetLayout(dev,&l,nullptr,&setLayout));
    VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
@@ -569,7 +581,9 @@ struct Renderer {
    VkDescriptorImageInfo depthInfo{lightCache.sampler,lightCache.depth.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
    VkDescriptorImageInfo shaftInfo{lightCache.sampler,lightCache.shaft.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
    VkDescriptorImageInfo skyInfo{sampler,skyImage.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-   VkWriteDescriptorSet writes[9]{};
+   VkDescriptorImageInfo historyInfo{cloudSampler,cloudPass.all,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+   VkDescriptorBufferInfo viewInfo{cloudPass.view.b,0,VK_WHOLE_SIZE};
+   VkWriteDescriptorSet writes[11]{};
    for(unsigned j=0;j<l.bindingCount;j++){
     auto& w=writes[j];w.sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;w.dstSet=rtSet;
     w.dstBinding=bindings[j].binding;w.descriptorType=bindings[j].descriptorType;w.descriptorCount=1;
@@ -577,7 +591,8 @@ struct Renderer {
    writes[0].pImageInfo=&imageInfo;writes[1].pImageInfo=&beamInfo;
    writes[2].pImageInfo=&erosionInfo;writes[3].pImageInfo=&lightInfo;
    writes[4].pImageInfo=&depthInfo;writes[5].pImageInfo=&shaftInfo;
-   writes[6].pNext=&as;writes[7].pBufferInfo=&sb;writes[8].pImageInfo=&skyInfo;
+   writes[6].pImageInfo=&historyInfo;writes[7].pBufferInfo=&viewInfo;
+   writes[8].pNext=&as;writes[9].pBufferInfo=&sb;writes[10].pImageInfo=&skyInfo;
    vkUpdateDescriptorSets(dev,l.bindingCount,writes,0,nullptr);
    }
    VkPushConstantRange range{VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(Frame)};
@@ -637,6 +652,8 @@ struct Renderer {
   size={(uint32_t)ANativeWindow_getWidth(w),(uint32_t)ANativeWindow_getHeight(w)};
   if(caps.currentExtent.width!=UINT32_MAX){size=caps.currentExtent;if(size.height>size.width&&ANativeWindow_getWidth(w)>ANativeWindow_getHeight(w))std::swap(size.width,size.height);}
   internal=size;
+  if(renderHeight>0&&size.height>uint32_t(renderHeight))
+   internal={uint32_t((uint64_t(size.width)*renderHeight/size.height+1)&~1ull),uint32_t(renderHeight)};
   VkSwapchainCreateInfoKHR sc{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};sc.surface=surface;sc.minImageCount=std::max(3u,caps.minImageCount);
   if(caps.maxImageCount)sc.minImageCount=std::min(sc.minImageCount,caps.maxImageCount);
   sc.imageFormat=sf.format;sc.imageColorSpace=sf.colorSpace;sc.imageExtent=size;sc.imageArrayLayers=1;sc.imageUsage=VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
@@ -677,7 +694,8 @@ struct Renderer {
   glows.reserve(32768);
   objects.reserve(128);
   if(rt)acceleration();
-  uploadClouds();descriptors();
+  uploadClouds();initCloudImages();descriptors();
+  initCloudPipelines();
   pipe=pipeline(Pass::Surface);screen=pipeline(Pass::Post);decal=pipeline(Pass::Glow);
   if(rt){
    rayPipe=pipeline(Pass::RaySurface);
@@ -704,6 +722,9 @@ struct Renderer {
   int theme=0,weather=0,rays=0;
   float skyTime=0;
  };
+ // The plain-data part of a session, as written to disk. A tour is left out:
+ // its route can only be reloaded by Java.
+ struct Saved {Game sim,parked;int theme,weather,rays;float skyTime;};
  void keep(Session& s)const{
   if(!dev||frameNo<3)return;
   const bool race=sim.launchTest;
@@ -759,9 +780,11 @@ struct Renderer {
  // Benchmark A evaluates every light sample directly and draws the sky last,
  // as 0.20 did. Build its pipelines before the timed run starts.
  void referencePipelines(){
-  if(!lightCache.ready||skyDirect)return;
+  if((!lightCache.ready&&!cloudPass.ready)||skyDirect)return;
   if(rt)rayDirect=pipeline(Pass::RaySurface,true);
   surfaceDirect=pipeline(Pass::Surface,true);skyDirect=pipeline(Pass::Sky,true);
+  // The cloud control must evaluate light the same way as the sky it is compared with.
+  if(baseSkyPipe)baseDirect=pipeline(Pass::SkyBase,true);
   savePipelines();
  }
  int bench=0;
@@ -1197,6 +1220,10 @@ struct Renderer {
   const bool early=rt&&rays&&!preview&&!reference;
   sample[slot].early=early;
   if(!preview&&!reference)refreshLight(constants.sunlight,constants.cycle[1]);
+  // Benchmark A marches every pixel; everything else reads the sky dome.
+  updateClouds(constants,skyTime,!preview&&!reference);
+  const VkPipeline visibleSky=reference&&skyDirect?skyDirect:skyPipe;
+  const VkPipeline controlSky=reference&&baseDirect?baseDirect:baseSkyPipe;
   gpuStamp(2);
   Frame probeFrame{};
   for(int post=0;post<=1;post++){
@@ -1234,6 +1261,7 @@ struct Renderer {
     constants.action[2]=view.boosting?1.f:0.f;
     constants.params[2]=(sf.format==VK_FORMAT_R8G8B8A8_SRGB||sf.format==VK_FORMAT_B8G8R8A8_SRGB)?1.f:0.f;
     constants.params[3]=1.f;
+    constants.params[0]=internal.height<size.height?1.f:0.f;
     constants.climate[3]=std::abs(view.speed);
     constants.action[3]=std::max(0.f,view.flash);
     if(photo){
@@ -1294,12 +1322,12 @@ struct Renderer {
       // Matched load, coverage and store. The full sky replaces the control.
       vkCmdEndRenderPass(cb);
       gpuStamp(3);
-      resume(measureSky);fullScreen(baseSkyPipe);
+      resume(measureSky);fullScreen(controlSky);
       vkCmdEndRenderPass(cb);
       gpuStamp(10);
       resume(skyLastPass);
      }else gpuStamp(3);
-     fullScreen(skyPipe);
+     fullScreen(visibleSky);
      vkCmdEndRenderPass(cb);
      gpuStamp(11);
      bi.framebuffer=fb[slot];
@@ -1331,12 +1359,12 @@ struct Renderer {
       // The reference is overwritten by the real sky before post or history.
       // Both draws use z=1 and LESS_OR_EQUAL, so the opaque depth mask is
       // unchanged. Glows are composited only after the second draw.
-      resume(measureSky);fullScreen(baseSkyPipe);
+      resume(measureSky);fullScreen(controlSky);
       vkCmdEndRenderPass(cb);
       gpuStamp(10);
       resume(measureSky);
      }
-     if(!preview)fullScreen(reference&&skyDirect?skyDirect:skyPipe);
+     if(!preview)fullScreen(visibleSky);
      else vkCmdDraw(cb,3,1,dynamicStart+skyFirst,0);
      if(splitSky)vkCmdEndRenderPass(cb);
      gpuStamp(6);
@@ -1399,8 +1427,9 @@ struct Renderer {
    if(clocks)vkDestroyQueryPool(dev,clocks,nullptr);
    vkDestroyFramebuffer(dev,testFb,nullptr);
    for(auto p:{skyPipe,probePipe,rayProbe,baseSkyPipe})vkDestroyPipeline(dev,p,nullptr);
-   for(auto p:{roadPipe,solidPipe,controlPipe,skyCopy,rayDirect,skyDirect,surfaceDirect})vkDestroyPipeline(dev,p,nullptr);
+   for(auto p:{roadPipe,solidPipe,controlPipe,skyCopy,rayDirect,skyDirect,surfaceDirect,baseDirect})vkDestroyPipeline(dev,p,nullptr);
    destroyLightCache();
+   destroyCloudPass();
    vkDestroyFramebuffer(dev,skyFb,nullptr);
    for(auto p:{skyFirstPass,skyLastPass,shadePass,shadeStorePass})vkDestroyRenderPass(dev,p,nullptr);
    vkDestroyPipelineCache(dev,pipelineCache,nullptr);
@@ -1426,6 +1455,10 @@ struct Renderer {
  }
 };
 static Renderer::Session session;
+// A new visit discards what an earlier process saved. A visit that Android
+// restores does not call forget(), so it may continue from the file.
+static bool forgotten=false;
+static std::string sessionFile;
 extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_plan(JNIEnv* e,jclass,jlong rx,jlong rz,jintArray layout){
  static_assert(tw_neondrive_Main_PLAN_SITES==25+20*20);
  static_assert(tw_neondrive_Main_PLAN_SIZE==tw_neondrive_Main_PLAN_SITES+2*Scenic::sites);
@@ -1451,14 +1484,24 @@ extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_bends(JNIEnv* e,jclass,
  }
  e->SetIntArrayRegion(out,0,12800,offsets.data());
 }
-extern "C" JNIEXPORT jlong JNICALL Java_tw_neondrive_Main_create(JNIEnv* e,jclass,jobject surface,jobject assets,jstring store){
+extern "C" JNIEXPORT jlong JNICALL Java_tw_neondrive_Main_create(JNIEnv* e,jclass,jobject surface,jobject assets,jstring store,jint renderHeight){
  std::string path;
  if(store)if(const char* text=e->GetStringUTFChars(store,nullptr)){path=text;e->ReleaseStringUTFChars(store,text);}
  for(int attempt=0;attempt<2;attempt++){
   auto r=new Renderer();
-  r->cachePath=path;
+  r->cachePath=path;r->renderHeight=renderHeight;
   try{
    r->init(ANativeWindow_fromSurface(e,surface),AAssetManager_fromJava(e,assets),attempt==0);
+   if(!path.empty()){
+    sessionFile=path+".session";
+    Renderer::Saved saved;
+    if(ND::SessionStore<Renderer::Saved>::take(sessionFile,saved)&&!forgotten&&!session.valid){
+     session.sim=saved.sim;session.parked=saved.parked;session.theme=saved.theme;
+     session.weather=saved.weather;session.rays=saved.rays;session.skyTime=saved.skyTime;
+     session.touring=false;session.valid=true;
+    }
+    forgotten=false;
+   }
    r->resume(session);
    return (jlong)r;
   }catch(const std::exception& ex){
@@ -1492,7 +1535,14 @@ extern "C" JNIEXPORT jboolean JNICALL Java_tw_neondrive_Main_loadRoute(JNIEnv* e
 }
 extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_destroy(JNIEnv*,jclass,jlong p){
  auto* r=(Renderer*)p;
- if(r)r->keep(session);
+ if(r){
+  r->keep(session);
+  // A tour owns a route that only Java can reload, so it stays in memory only.
+  if(session.valid&&!session.touring){
+   const Renderer::Saved saved{session.sim,session.parked,session.theme,session.weather,session.rays,session.skyTime};
+   ND::SessionStore<Renderer::Saved>::save(sessionFile,saved);
+  }else if(!sessionFile.empty())remove(sessionFile.c_str());
+ }
  delete r;
 }
-extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_forget(JNIEnv*,jclass){session.valid=false;}
+extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_forget(JNIEnv*,jclass){session.valid=false;forgotten=true;}

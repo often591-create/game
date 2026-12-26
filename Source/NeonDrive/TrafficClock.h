@@ -1,10 +1,12 @@
 #pragma once
 #include "World.h"
 
-// Game hours in local solar time. One in-game minute is half a real second.
+// Game hours in local solar time.
 // Values below are a game balance curve, not measurements of public roads.
 namespace ND { namespace TrafficClock {
-constexpr float secondsPerHour=30.f;
+// The signal clock runs one in-game hour in 30 real seconds. The automatic day
+// is slower, so a whole day and night takes one real hour.
+constexpr float secondsPerHour=30.f,daySecondsPerHour=150.f;
 constexpr int caps[]={12,22,32,96};
 inline float wrap(float h){return h-24.f*std::floor(h/24.f);}
 inline int period(float h){

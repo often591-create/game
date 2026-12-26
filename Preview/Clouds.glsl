@@ -88,6 +88,38 @@ vec3 airScatter(float h,float mu,vec3 source){
  vec3 sun=exp(-loss/max(.045,sunDir.y));
  return (1.-visibility)*column*(sun*source+.12);
 }
+// Matches CloudPass::View. origin: km and wind seconds of the older and newer
+// dome. info: older layer, newer layer, blend, filled.
+layout(constant_id=1) const bool CLOUD_DOME=false;
+layout(set=0,binding=9) uniform sampler2DArray cloudDome;
+layout(set=0,binding=10,std140) uniform CloudView{vec4 origin[2];vec4 info;} cloudView;
+// Longitude across, elevation down with more texels near the horizon.
+const float domeFloor=.038;
+#ifdef CLOUD_MARCH
+vec2 skyPixel;
+vec4 marched=vec4(0.,0.,0.,1.);
+#else
+#define skyPixel gl_FragCoord.xy
+#endif
+vec4 domeTap(vec3 v,vec4 origin,float layer){
+ // Re-project a point just above the cloud base to where and when the dome
+ // was marched. The wind repeats every 720 seconds.
+ float t=(floorKm+.35-eyeKm().y)/max(v.y,domeFloor);
+ vec3 p=eyeKm()+v*t;
+ float drift=(pc.action.z-origin.w)/720.;
+ drift-=floor(drift+.5);
+ p.xz-=vec2(10.,-10.)*drift;
+ vec3 d=normalize(p-origin.xyz);
+ float e=sqrt(clamp((d.y-domeFloor)/(1.-domeFloor),0.,1.));
+ return textureLod(cloudDome,vec3(atan(d.x,d.z)/6.2831853+.5,clamp(e,.0007,.9993),layer),0.);
+}
+// Scattered light and transmittance along v.
+vec4 cloudSeen(vec3 v){
+ if(cloudView.info.w<.5)return vec4(0.,0.,0.,1.);
+ vec4 newer=domeTap(v,cloudView.origin[1],cloudView.info.y);
+ if(cloudView.info.z>=1.)return newer;
+ return mix(domeTap(v,cloudView.origin[0],cloudView.info.x),newer,cloudView.info.z);
+}
 vec3 sky(vec3 v){
  vec3 eye=eyeKm();
  float h=max(v.y,0.),r=length(v-sunDir);
@@ -99,7 +131,9 @@ vec3 sky(vec3 v){
  if(h<.115){
   vec2 bearing=v.xz*6.+vec2(.86,1.14)*sin((pc.eye.xz+pc.base.zw)*.000062831853);
   ridge=.013+.07*fb(bearing)+.029*fb(bearing*4.);
+#ifndef CLOUD_MARCH
   if(h<ridge-.002)return farAir*.82;
+#endif
  }
  vec3 top=mix(vec3(.006,.011,.056),mix(vec3(.088,.206,.393),vec3(.138,.069,.247),evening),dusk);
  top=mix(top,vec3(.035,.246,.548),day);
@@ -132,13 +166,18 @@ vec3 sky(vec3 v){
  c=mix(c,rim,.29*veil);
  c=mix(c,farAir,overcast*.54);
  float nearKm=(floorKm-eye.y)/max(h,.01),farKm=min(30.,nearKm+thickness/max(h,.01));
- float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+pc.base.x);
+ float jitter=fract(52.982*fract(dot(skyPixel,vec2(.06711056,.00583715)))+pc.base.x);
  float forward=exp(-r*3.52);
  vec3 ambient=mix(vec3(.039,.066,.143),mix(vec3(.316,.266,.349),vec3(.301,.213,.309),evening),dusk);
  ambient=mix(ambient,vec3(.392,.514,.656),day);
  ambient*=1.-.44*overcast;
 #ifndef SKY_REFERENCE
- if(h>.038&&nearKm<farKm){
+ if(CLOUD_DOME){
+  if(h>domeFloor){
+   vec4 seen=cloudSeen(v);
+   c=mix(c,seen.rgb+c*seen.a,smoothstep(.038,.105,h));
+  }
+ }else if(h>.038&&nearKm<farKm){
   const int samples=56;
   float ds=(farKm-nearKm)/float(samples);
   float t=nearKm+ds*jitter;
@@ -162,10 +201,13 @@ vec3 sky(vec3 v){
    transmit*=1.-absorb;
    if(transmit<.001)break;
   }
+#ifdef CLOUD_MARCH
+  marched=vec4(scatter,transmit);
+#endif
   c=mix(c,scatter+c*transmit,smoothstep(.038,.105,h));
  }
 #endif
-#ifndef CLOUD_PROBE
+#if !defined(CLOUD_PROBE) && !defined(CLOUD_MARCH)
  if(halo>.01&&r<1.65){
   float air=shafts(eye,v,min(nearKm,10.),jitter);
   float strength=(.17+1.52*forward)*halo*(1.-.74*overcast)*(1.-smoothstep(1.1,1.65,r));

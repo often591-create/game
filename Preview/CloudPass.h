@@ -1,0 +1,171 @@
+// Included inside Renderer. The 56-step cloud march is stored in a 360 degree
+// sky dome instead of running for every screen pixel every frame. Three layers:
+// two finished domes are cross-faded while the third is marched a strip at a
+// time. Each dome remembers where and when it was marched, and every lookup is
+// re-projected from there, so driving and wind stay continuous. Reflections
+// that leave the traced scene read the same dome.
+struct CloudPass {
+ static constexpr uint32_t width=3072,height=768,layers=3,strips=48;
+ VkImage image{};VkDeviceMemory memory{};VkImageView all{},layer[layers]{};
+ VkFramebuffer target[layers]{};VkRenderPass pass{};VkPipeline march{};
+ Buf view{};
+ // Matches CloudView in Clouds.glsl. origin: km and wind seconds.
+ struct View {float origin[2][4],info[4];} state{};
+ Frame snapshot[layers]{};
+ uint32_t older=0,newer=1,building=2,strip=0;
+ float hour=0,cover=0;
+ bool ready=false,filled=false,laidOut=false;
+} cloudPass;
+
+// The descriptors need the image and buffer, so this runs before descriptors().
+void initCloudImages(){
+ auto& c=cloudPass;
+ c.view=buffer(sizeof(CloudPass::View),VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT,false);
+ VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+ ci.imageType=VK_IMAGE_TYPE_2D;ci.format=VK_FORMAT_R16G16B16A16_SFLOAT;ci.extent={CloudPass::width,CloudPass::height,1};
+ ci.mipLevels=1;ci.arrayLayers=CloudPass::layers;ci.samples=VK_SAMPLE_COUNT_1_BIT;ci.tiling=VK_IMAGE_TILING_OPTIMAL;
+ ci.usage=VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT;
+ CK(vkCreateImage(dev,&ci,nullptr,&c.image));
+ VkMemoryRequirements req;vkGetImageMemoryRequirements(dev,c.image,&req);
+ VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+ ai.allocationSize=req.size;ai.memoryTypeIndex=memType(req.memoryTypeBits,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+ CK(vkAllocateMemory(dev,&ai,nullptr,&c.memory));CK(vkBindImageMemory(dev,c.image,c.memory,0));
+ c.all=view(c.image,ci.format,false,false,CloudPass::layers);
+}
+
+// Needs the scene pipeline layout and must run before the scene pipelines,
+// which are specialised on `ready`. On failure they march the sky directly.
+void initCloudPipelines(){
+ auto& c=cloudPass;
+ try{
+  VkAttachmentDescription at{};at.format=VK_FORMAT_R16G16B16A16_SFLOAT;at.samples=VK_SAMPLE_COUNT_1_BIT;
+  // Only the strip inside the render area changes; the rest of a layer stays.
+  at.loadOp=VK_ATTACHMENT_LOAD_OP_DONT_CARE;at.storeOp=VK_ATTACHMENT_STORE_OP_STORE;
+  at.stencilLoadOp=VK_ATTACHMENT_LOAD_OP_DONT_CARE;at.stencilStoreOp=VK_ATTACHMENT_STORE_OP_DONT_CARE;
+  at.initialLayout=at.finalLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  VkAttachmentReference color{0,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+  VkSubpassDescription sub{};sub.pipelineBindPoint=VK_PIPELINE_BIND_POINT_GRAPHICS;sub.colorAttachmentCount=1;sub.pColorAttachments=&color;
+  VkSubpassDependency dep[2]{};
+  dep[0].srcSubpass=VK_SUBPASS_EXTERNAL;dep[0].srcStageMask=VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+  dep[0].dstStageMask=VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;dep[0].dstAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+  dep[1].dstSubpass=VK_SUBPASS_EXTERNAL;dep[1].srcStageMask=VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+  dep[1].srcAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+  dep[1].dstStageMask=VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;dep[1].dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
+  VkRenderPassCreateInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+  rp.attachmentCount=1;rp.pAttachments=&at;rp.subpassCount=1;rp.pSubpasses=&sub;rp.dependencyCount=2;rp.pDependencies=dep;
+  CK(vkCreateRenderPass(dev,&rp,nullptr,&c.pass));
+  for(uint32_t i=0;i<CloudPass::layers;i++){
+   VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
+   vi.image=c.image;vi.viewType=VK_IMAGE_VIEW_TYPE_2D;vi.format=at.format;vi.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,i,1};
+   CK(vkCreateImageView(dev,&vi,nullptr,&c.layer[i]));
+   c.target[i]=framebuf(c.pass,&c.layer[i],1,{CloudPass::width,CloudPass::height});
+  }
+  c.march=cloudPipeline();
+  c.ready=true;
+ }catch(const std::exception& e){
+  __android_log_print(ANDROID_LOG_WARN,"NeonDrive","Cloud dome unavailable, direct sky: %s",e.what());
+ }
+}
+
+VkPipeline cloudPipeline(){
+ VkShaderModule vs=shader("cloud.vert.spv"),fs=shader("cloud_march.spv");
+ const VkBool32 cached=lightCache.ready;
+ const VkSpecializationMapEntry entry{0,0,sizeof(cached)};
+ const VkSpecializationInfo special{1,&entry,sizeof(cached),&cached};
+ VkPipelineShaderStageCreateInfo stages[2]{};
+ for(int j=0;j<2;j++){auto& s=stages[j];s.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;s.module=j?fs:vs;s.pName="main";s.stage=j?VK_SHADER_STAGE_FRAGMENT_BIT:VK_SHADER_STAGE_VERTEX_BIT;}
+ stages[1].pSpecializationInfo=&special;
+ VkPipelineVertexInputStateCreateInfo vi{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+ VkPipelineInputAssemblyStateCreateInfo ia{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};ia.topology=VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+ VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};vp.viewportCount=vp.scissorCount=1;
+ VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};rs.lineWidth=1;rs.polygonMode=VK_POLYGON_MODE_FILL;
+ VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};ms.rasterizationSamples=VK_SAMPLE_COUNT_1_BIT;
+ VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
+ VkPipelineColorBlendAttachmentState blend{};blend.colorWriteMask=15;
+ VkPipelineColorBlendStateCreateInfo bs{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};bs.attachmentCount=1;bs.pAttachments=&blend;
+ VkDynamicState dyn[]={VK_DYNAMIC_STATE_VIEWPORT,VK_DYNAMIC_STATE_SCISSOR};
+ VkPipelineDynamicStateCreateInfo dyns{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};dyns.dynamicStateCount=2;dyns.pDynamicStates=dyn;
+ VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};info.stageCount=2;info.pStages=stages;info.pVertexInputState=&vi;info.pInputAssemblyState=&ia;
+ info.pViewportState=&vp;info.pRasterizationState=&rs;info.pMultisampleState=&ms;info.pDepthStencilState=&ds;info.pColorBlendState=&bs;info.pDynamicState=&dyns;
+ info.layout=layout;info.renderPass=cloudPass.pass;
+ VkPipeline result{};const auto status=vkCreateGraphicsPipelines(dev,pipelineCache,1,&info,nullptr,&result);
+ vkDestroyShaderModule(dev,vs,nullptr);vkDestroyShaderModule(dev,fs,nullptr);CK(status);return result;
+}
+
+void marchDome(uint32_t which,uint32_t first,uint32_t count){
+ auto& c=cloudPass;
+ const uint32_t w=CloudPass::width/CloudPass::strips;
+ VkRenderPassBeginInfo bi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};bi.renderPass=c.pass;bi.framebuffer=c.target[which];
+ bi.renderArea={{int32_t(first*w),0},{count*w,CloudPass::height}};
+ vkCmdBeginRenderPass(cb,&bi,VK_SUBPASS_CONTENTS_INLINE);
+ VkViewport vp{0,0,float(CloudPass::width),float(CloudPass::height),0,1};vkCmdSetViewport(cb,0,1,&vp);vkCmdSetScissor(cb,0,1,&bi.renderArea);
+ vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,c.march);
+ vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,layout,0,1,&rtSet,0,nullptr);
+ vkCmdPushConstants(cb,layout,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(Frame),&c.snapshot[which]);
+ vkCmdDraw(cb,3,1,0,0);
+ vkCmdEndRenderPass(cb);
+}
+
+// Outside every render pass, after the light cache and before any pass that
+// samples the dome. `frame` is this frame's camera; `refresh` is false for the
+// garage and Benchmark A, which never read it.
+void updateClouds(Frame frame,float wind,bool refresh){
+ auto& c=cloudPass;
+ if(!c.ready)return;
+ if(!c.laidOut){
+  VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+  b.srcQueueFamilyIndex=b.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;b.image=c.image;
+  b.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,CloudPass::layers};
+  b.oldLayout=VK_IMAGE_LAYOUT_UNDEFINED;b.newLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;b.dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
+  vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,0,0,nullptr,0,nullptr,1,&b);
+  c.laidOut=true;
+ }
+ uint32_t first=0,count=0,into=0;
+ if(refresh){
+  frame.action[2]=wind;frame.base[0]=0;
+  const float hour=frame.cycle[0],cover=frame.cycle[1];
+  const Frame& last=c.snapshot[c.newer];
+  const float dx=frame.eye[0]+frame.base[2]-last.eye[0]-last.base[2],
+              dz=frame.eye[2]+frame.base[3]-last.eye[2]-last.base[3];
+  // Hours wrap at 24.
+  float passed=std::abs(hour-c.hour);passed=std::min(passed,24.f-passed);
+  if(!c.filled||passed>.25f||std::abs(cover-c.cover)>.06f||dx*dx+dz*dz>600.f*600.f){
+   // A jump: march one whole dome now so nothing stale is ever shown.
+   c.snapshot[c.newer]=frame;c.older=c.newer;c.strip=0;
+   c.hour=hour;c.cover=cover;c.filled=true;
+   into=c.newer;first=0;count=CloudPass::strips;
+  }else{
+   if(c.strip==CloudPass::strips){
+    const uint32_t free=c.older==c.newer?3-c.newer-c.building:c.older;
+    c.older=c.newer;c.newer=c.building;c.building=free;c.strip=0;
+   }
+   if(c.strip==0){c.snapshot[c.building]=frame;c.hour=hour;c.cover=cover;}
+   into=c.building;first=c.strip++;count=1;
+  }
+ }
+ auto& s=c.state;
+ const uint32_t shown[2]={c.older,c.newer};
+ for(int i=0;i<2;i++){
+  const Frame& f=c.snapshot[shown[i]];
+  s.origin[i][0]=(f.eye[0]+f.base[2])*.001f;s.origin[i][1]=f.eye[1]*.001f;
+  s.origin[i][2]=(f.eye[2]+f.base[3])*.001f;s.origin[i][3]=f.action[2];
+ }
+ s.info[0]=float(c.older);s.info[1]=float(c.newer);
+ s.info[2]=float(c.strip)/CloudPass::strips;s.info[3]=c.filled?1.f:0.f;
+ if(c.older==c.newer)s.info[2]=1.f;
+ vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,0,nullptr);
+ vkCmdUpdateBuffer(cb,c.view.b,0,sizeof(s),&s);
+ VkMemoryBarrier written{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+ written.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;written.dstAccessMask=VK_ACCESS_UNIFORM_READ_BIT;
+ vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,0,1,&written,0,nullptr,0,nullptr);
+ if(count)marchDome(into,first,count);
+}
+
+void destroyCloudPass(){
+ auto& c=cloudPass;
+ vkDestroyPipeline(dev,c.march,nullptr);
+ for(uint32_t i=0;i<CloudPass::layers;i++){vkDestroyFramebuffer(dev,c.target[i],nullptr);vkDestroyImageView(dev,c.layer[i],nullptr);}
+ vkDestroyRenderPass(dev,c.pass,nullptr);
+ vkDestroyImageView(dev,c.all,nullptr);vkDestroyImage(dev,c.image,nullptr);vkFreeMemory(dev,c.memory,nullptr);
+ drop(c.view);c={};
+}

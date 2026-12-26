@@ -238,6 +238,16 @@ void main(){
  return;
  }
 #endif
+#ifdef CLOUD_MARCH
+ {
+  skyPixel=gl_FragCoord.xy;
+  vec2 at=skyPixel/vec2(3072.,768.); // CloudPass::width, height
+  float azimuth=(at.x-.5)*6.2831853,y=domeFloor+at.y*at.y*(1.-domeFloor);
+  float flat_=sqrt(max(0.,1.-y*y));
+  sky(vec3(sin(azimuth)*flat_,y,cos(azimuth)*flat_));
+  frag=marched;return;
+ }
+#endif
  vec3 v=pos-pc.eye.xyz;float d=length(v);v=normalize(v);
 #ifndef RAYS
  // Garage and the full-screen sky draw always use the non-ray pipeline.

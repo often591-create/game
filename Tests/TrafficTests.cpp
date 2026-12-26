@@ -77,11 +77,11 @@ int main(){
  for(int level=0;level<4;level++){
   g.reset();g.setTraffic(level);g.setTime(6.f,true);
   int start=g.activeCount();
-  for(int t=0;t<120*60;t++)g.step(dt,0,false,true,false);
+  for(int t=0;t<120*300;t++)g.step(dt,0,false,true,false);
   assert(std::abs(g.hour-8.f)<.001f&&g.activeCount()>start);
  }
  g.setTime(23.9f,true);
- for(int i=0;i<120*6;i++)g.step(dt,0,false,false,false);
+ for(int i=0;i<120*30;i++)g.step(dt,0,false,false,false);
  assert(std::abs(g.hour-.1f)<.001f);
  g.setTime(8.f,true);
  // The origin moves across each 100 km seam. Reconstruct a double-precision

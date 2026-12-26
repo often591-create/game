@@ -4,7 +4,7 @@ $ndk=Join-Path $sdk 'ndk/28.2.13676358'
 $shader=Join-Path $ndk 'shader-tools/windows-x86_64'
 $cc=Join-Path $ndk 'toolchains/llvm/prebuilt/windows-x86_64/bin/clang++.exe'
 $null=New-Item -ItemType Directory -Force assets,build/lib/arm64-v8a,build/lib/x86_64
-foreach ($f in 'post.vert','post.frag','street.vert','street.frag','traffic.frag','city.comp','light.comp','skycopy.frag') {
+foreach ($f in 'post.vert','post.frag','street.vert','street.frag','traffic.frag','city.comp','light.comp','skycopy.frag','cloud.vert') {
  & "$shader/glslc.exe" -O $f -o "assets/$f.spv"
  if($LASTEXITCODE){throw "Shader $f"}
 }
@@ -14,13 +14,14 @@ if($LASTEXITCODE){throw "City compute SPIR-V"}
 if($LASTEXITCODE){throw "Ray query shader"}
 & "$shader/spirv-val.exe" --target-env vulkan1.2 assets/rt.spv
 if($LASTEXITCODE){throw "SPIR-V"}
-foreach ($variant in 'sky','sky_base','effect','effect_rt','rt_road','rt_solid','rt_control') {
+foreach ($variant in 'sky','sky_base','cloud_march','effect','effect_rt','rt_road','rt_solid','rt_control') {
  [string[]]$flags = switch($variant) {
   rt_road { @('-DROAD_ONLY','-DRAYS','--target-env=vulkan1.2') }
   rt_solid { @('-DSOLID_ONLY','-DRAYS','--target-env=vulkan1.2') }
   rt_control { @('-DREFLECTION_CONTROL','-DRAYS','--target-env=vulkan1.2') }
   sky { @('-DSKY_ONLY') }
   sky_base { @('-DSKY_ONLY','-DSKY_REFERENCE') }
+  cloud_march { @('-DSKY_ONLY','-DCLOUD_MARCH') }
   effect { @('-DEFFECT_PROBE','-DCLOUD_PROBE') }
   effect_rt { @('-DEFFECT_PROBE','-DCLOUD_PROBE','-DRAYS','--target-env=vulkan1.2') }
  }
