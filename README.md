@@ -1,10 +1,18 @@
-# 夜弦飛馳 · 無界 0.15
+# 夜弦飛馳 · 無界 0.16
 
-[下載 UE 5.8.4 手機版](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-Vulkan-0.15.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.15/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
+[UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.16/NeonDrive-Vulkan-0.16.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.16/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
+
+## 原生 Vulkan 0.16 測試版
+
+本次只更新「夜弦飛馳」和接收器。請先關閉舊接收器，改用 0.16 接收器，再直接覆蓋安裝 APK，保留配對。舊接收器會拒收含新欄位的報告。
+
+- 主天空使用獨立著色器。載入時預先計算穿雲光束與雲影共用的四個高度切片，風向、日照與取樣位置仍隨場景更新。低角度日照或不支援所需紋理格式時使用原演算法。保留原生解析度、56 步雲層、32 步光束及硬體光追設定。
+- 新增低於 45 和 60 FPS 的幀數、GPU 分段計時和獨立的 64 × 64 特效抽測。請見[欄位說明](Receiver/README.md)。
+- 已在 Android 模擬器驗證從 0.15 覆蓋安裝、延續配對與六筆自動回報。1440 × 720、無光追的 60 秒「實測 B」平均 25.90 FPS，1% low 11.37 FPS。實機硬體光追下能否維持 45 至 60 FPS 尚待確認。
 
 ## 自動回傳
 
-[下載電腦接收器](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-Receiver-0.15.zip) · [配對與報告說明](Receiver/README.md)
+[下載電腦接收器](https://github.com/often591-create/game/releases/download/v0.16/NeonDrive-Receiver-0.16.zip) · [配對與報告說明](Receiver/README.md)
 
 手機和電腦在同一私人區網時開啟接收器。原生版點右上角 FPS → 自動回傳，UE 版在啟動頁點自動回傳。預設關閉，配對後每約 10 秒傳送效能摘要至自己的電腦，離線暫存最近 48 筆。原生版新增 Vulkan 分段計時，縮小跨幀同步的範圍並合併陰影查詢程式。畫質、解析度和光追設定保持原樣。尚未在實體手機驗證效能差異。
 
@@ -46,7 +54,7 @@ UE 版有 4 款車。下面的原生 Vulkan 版有 16 款車、線上巡遊及 6
 
 ## 原生 Vulkan 手機版
 
-安裝 NeonDrive-Vulkan-0.15.apk 即可試玩。這是 Android 11 以上的原生 Vulkan 版，支援 64 位 ARM 與 x86、Vulkan 1.1。套件 tw.neondrive，版本碼 15，沿用開發簽章，可覆蓋本專案的 0.5 至 0.14 版。無需刷機或 Root。遊戲不要求定位、麥克風或儲存權限。UE 5.8.4 工程另附，兩者使用不同套件名稱和存檔。
+安裝 NeonDrive-Vulkan-0.16.apk 即可試玩。這是 Android 11 以上的原生 Vulkan 版，支援 64 位 ARM 與 x86、Vulkan 1.1。套件 tw.neondrive，版本碼 16，沿用開發簽章，可覆蓋本專案的 0.5 至 0.15 版。無需刷機或 Root。遊戲不要求定位、麥克風或儲存權限。UE 5.8.4 工程另附，兩者使用不同套件名稱和存檔。
 
 ## 先去看風景
 

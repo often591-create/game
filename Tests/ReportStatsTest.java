@@ -9,6 +9,9 @@ public final class ReportStatsTest {
   assert s.low()==10 && s.frames[199]==150 && Math.abs(s.fps()-19.8019802)<.0001;
   s.sensor(9,Double.NaN);assert s.valid[9]==0;
   s.sensor(9,4.);s.sensor(9,5.);assert s.sums[9]/s.valid[9]==4.5;
+  DriveReportStats rates=new DriveReportStats();
+  for(float dt:new float[]{1000f/60,18,1000f/45,23,101})rates.add(dt);
+  assert rates.below45==2&&rates.below60==4&&rates.stalls==1;
   System.out.println("PASS frame window, slow frames, unavailable sensors");
  }
 }

@@ -11,7 +11,7 @@ try{
     python -I Tests/verify.py
     if($LASTEXITCODE){throw 'APK contents mismatch'}
     $info=& "$bin/aapt2.exe" dump badging $apk
-    if($LASTEXITCODE -or !($info -match "name='tw.neondrive' versionCode='15' versionName='0.15'")){throw 'Version mismatch'}
+    if($LASTEXITCODE -or !($info -match "name='tw.neondrive' versionCode='16' versionName='0.16'")){throw 'Version mismatch'}
     $info | Select-String '^(package|sdkVersion|targetSdkVersion|native-code|uses-permission):' | ForEach-Object Line
     & "$bin/zipalign.exe" -c -P 16 4 $apk
     if($LASTEXITCODE){throw 'APK alignment'}
@@ -19,7 +19,7 @@ try{
     & "$jdk/bin/java.exe" '--enable-native-access=ALL-UNNAMED' -jar "$bin/lib/apksigner.jar" verify --verbose --print-certs $apk
     if($LASTEXITCODE){throw 'Signature check'}
     foreach($shader in Get-ChildItem Preview/assets/*.spv){
-        $rays=$shader.Name -eq 'rt.spv'
+        $rays=$shader.Name -in 'rt.spv','effect_rt.spv'
         $target=if($rays){'vulkan1.2'}else{'vulkan1.1'}
         & "$tools/spirv-val.exe" --target-env $target $shader.FullName
         if($LASTEXITCODE){throw "$shader validation"}
@@ -32,7 +32,7 @@ try{
         $traces=@($ir -match 'OpRayQueryInitializeKHR').Count
         if(($rays -and $traces -lt 2) -or (!$rays -and $traces -ne 0)){throw "$shader ray query path"}
         $volume=@($ir -match 'OpTypeImage %float 3D').Count
-        if(($rays -or $shader.Name -eq 'street.frag.spv') -and !$volume){throw "$shader 3D sampler"}
+        if(($shader.Name -in 'rt.spv','street.frag.spv','sky.spv','effect.spv') -and !$volume){throw "$shader 3D sampler"}
         Write-Output "PASS  $($shader.Name)  $target  3D textures $volume  ray query instructions $traces"
     }
     Write-Output 'Shader validation does not establish physical GPU execution.'

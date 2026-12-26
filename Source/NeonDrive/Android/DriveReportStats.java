@@ -5,10 +5,12 @@ import java.util.Arrays;
 /** Active frame intervals only. One writer per renderer, no allocation per frame. */
 final class DriveReportStats {
     final float[] frames = new float[4096];
+    int below45,below60;
     int count, stalls, mode, width, height, rt, traffic, cap;
     double ms;
-    final double[] sums=new double[11];
-    final int[] valid=new int[11];
+    static final int METRICS=26;
+    final double[] sums=new double[METRICS];
+    final int[] valid=new int[METRICS];
     void sensor(int index,double value) {
         if (Double.isFinite(value)) { sums[index]+=value; valid[index]++; }
     }
@@ -17,6 +19,8 @@ final class DriveReportStats {
         frames[count++]=interval;
         ms+=interval;
         if (interval>=100) stalls++;
+        if (interval>1000f/45) below45++;
+        if (interval>1000f/60) below60++;
         return ms>=10000 || count==frames.length;
     }
     double fps() { return 1000.0*count/ms; }

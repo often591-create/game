@@ -20,7 +20,10 @@ import javax.net.ssl.*;
 public final class DriveReports {
     private static final int PORT=41972, LIMIT=48;
     private static final String[] METRICS={"fenceMs","acquireMs","recordMs","presentMs",
-        "gpuPrepMs","gpuSceneMs","gpuPostMs","cpuPct","gpuPct","powerW","batteryC"};
+        "gpuPrepMs","gpuSceneMs","gpuPostMs","cpuPct","gpuPct","powerW","batteryC",
+        "gpuAsMs","gpuCullMs","gpuDepthMs","gpuDynamicMs","gpuWorldMs","gpuSkyMs",
+        "probeCloudMs","probeShaftMs","probeReflectionMs","probeShadowMs","gpuGlowEndMs",
+        "cloudCover","rain","gameHour","visibleCars"};
     private static DriveReports instance;
     private final Context app;
     private final File dir,config;
@@ -100,6 +103,10 @@ public final class DriveReports {
         if(stats.mode!=mode||stats.rt!=rt||stats.cap!=cap||stats.width!=w||stats.height!=h)flush();
         if(last!=0){
             for(int i=0;i<7;i++) if(s[offset+i]>=0)stats.sensor(i,s[offset+i]);
+            for(int i=11;i<METRICS.length;i++) {
+                float value=s[offset+i-4];
+                if(value>=0)stats.sensor(i,value);
+            }
             if(stats.add((now-last)*1e-6f))finish();
         }
         last=now;
@@ -169,8 +176,9 @@ public final class DriveReports {
                 JSONObject e=event("frames").put("mode",a.mode).put("width",a.width).put("height",a.height)
                   .put(ue?"rtSupport":"rt",a.rt).put("frames",a.count).put("ms",Math.round(a.ms))
                   .put("fps",round(a.fps())).put("low1",round(a.low())).put("worstMs",round(a.frames[a.count-1])).put("over100",a.stalls);
-                if(!ue)e.put("cap",a.cap).put("traffic",a.traffic);
-                for(int i=0;i<METRICS.length;i++)if(a.valid[i]>0)e.put(METRICS[i],round(a.sums[i]/a.valid[i]));
+                if(!ue)e.put("cap",a.cap).put("traffic",a.traffic)
+                    .put("below45",a.below45).put("below60",a.below60).put("gpuSamples",a.valid[5]);
+                for(int i=0;i<METRICS.length;i++)if(a.valid[i]>0)e.put(METRICS[i],Math.round(10000.*a.sums[i]/a.valid[i])/10000.);
                 enqueue(e);sendPending();
             }catch(Exception ignored){status="無法暫存報告";}
         });

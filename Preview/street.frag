@@ -196,13 +196,41 @@ void main(){
  keyPower=abs(pc.sunlight.w);
  overcast=pc.cycle.y;
  evening=smoothstep(10.,16.,pc.cycle.x);
+#ifdef EFFECT_PROBE
+ {
+ // Separate 64x64 diagnostic target. Never sample or modify the displayed image.
+ vec2 uv=gl_FragCoord.xy/64.;
+ vec3 heading=vec3(sin(pc.eye.w),0.,cos(pc.eye.w));
+ vec3 side=vec3(heading.z,0.,-heading.x);
+ vec3 dir=normalize(heading+side*(uv.x-.5)*1.4+vec3(0.,.08+.52*uv.y,0.));
+ int effect=int(pc.params.w);
+ if(effect==0)frag=vec4(sky(dir),1.);
+ else if(effect==1)frag=vec4(vec3(shafts(eyeKm(),dir,min(10.,(floorKm-eyeKm().y)/dir.y),.5)),1.);
+#ifdef RAYS
+ else{
+  vec3 origin=vec3(pc.eye.x,.03,pc.eye.z)+heading*(5.+uv.y*64.)+side*((uv.x-.5)*20.);
+  vec3 hit;
+  if(effect==2){
+   bool found=bounce(origin,dir,hit);
+   frag=vec4(found?hit:vec3(0.),1.);
+  }else frag=vec4(vec3(shadow(origin)),1.);
+ }
+#endif
+ return;
+ }
+#endif
  vec3 v=pos-pc.eye.xyz;float d=length(v);v=normalize(v);
 #ifndef RAYS
  // Garage and the full-screen sky draw always use the non-ray pipeline.
+#ifdef SKY_ONLY
+ {
+#else
  if(mat==99u){
+#endif
   vec2 q=pos.xy;
   vec3 dir=normalize(vec3(q.x*pc.lens.y/pc.lens.x,-(q.y+.154+pc.lens.w)/pc.lens.x,1.));
   float a=pc.eye.w;dir.xz=mat2(cos(a),-sin(a),sin(a),cos(a))*dir.xz;
+#ifndef SKY_ONLY
   if(pc.cycle.y<0.){
    float t=-pc.eye.y/min(-.00001,dir.y);
    vec3 floorP=pc.eye.xyz+dir*t;
@@ -211,6 +239,7 @@ void main(){
    wall+=vec3(.07,.24,.26)*exp(-abs(dir.y+.012)*240.);
    frag=vec4(mix(galleryFloor(floorP),wall,smoothstep(10.,27.,t)),1.);return;
   }
+#endif
   frag=vec4(sky(dir),246./255.);return;
  }
  if(pc.cycle.y<0.){

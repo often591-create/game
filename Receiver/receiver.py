@@ -22,6 +22,9 @@ import uuid
 PORT = 41972
 HOME = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "NeonDrive" / "Receiver"
 CLOCKS = "fenceMs acquireMs recordMs presentMs gpuPrepMs gpuSceneMs gpuPostMs cpuPct gpuPct powerW batteryC".split()
+EFFECTS = set(("gpuAsMs gpuCullMs gpuDepthMs gpuDynamicMs gpuWorldMs gpuSkyMs "
+               "probeCloudMs probeShaftMs probeReflectionMs probeShadowMs gpuGlowEndMs "
+               "cloudCover rain gameHour visibleCars below45 below60 gpuSamples").split())
 BASE = {"id", "app", "version", "sdk", "model", "at", "kind"}
 FRAMES = set("mode width height frames ms fps low1 worstMs over100".split())
 EXIT = {"reason", "status", "pssKB"}
@@ -67,6 +70,13 @@ def validate(obj):
     elif kind == "frames":
         required = BASE | FRAMES | ({"rtSupport"} if obj["app"] == "ue" else {"rt","traffic","cap"})
         allowed = required | set(CLOCKS)
+        if obj["app"]=="vulkan":
+            allowed |= EFFECTS
+            if "below45" in obj or "below60" in obj:
+                if not all(type(obj.get(k)) is int for k in ("below45","below60","frames")):
+                    return False
+                if not 0 <= obj["below45"] <= obj["below60"] <= obj["frames"]:
+                    return False
     else:
         return False
     if not required <= obj.keys() <= allowed:
@@ -135,6 +145,11 @@ class Inbox:
                 for old in files[:-500]:
                     old.unlink()
                 msg = f'平均 {obj["fps"]} FPS，1% low {obj["low1"]}，最慢 {obj["worstMs"]} ms' if obj["kind"]=="frames" else f'異常退出 {obj["reason"]}'
+                if obj["kind"]=="frames" and "below45" in obj:
+                    msg += f'　低於 45 FPS {100*obj["below45"]/obj["frames"]:.1f}%'
+                    for key,label in (("gpuWorldMs","道路建築"),("gpuSkyMs","天空"),("gpuDynamicMs","動態物件")):
+                        if key in obj:
+                            msg += f"　{label} {obj[key]:.2f} ms"
                 print(time.strftime("%H:%M:%S"),obj["app"],msg,flush=True)
             return obj["id"]
 

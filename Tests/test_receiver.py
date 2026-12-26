@@ -38,6 +38,11 @@ class ReceiverTest(unittest.TestCase):
         self.assertFalse(validate(item))
         del item["rtSupport"]
         self.assertTrue(validate(item))
+        item.update(gpuWorldMs=12.1,probeShaftMs=.019,below45=170,below60=220,gpuSamples=10)
+        self.assertTrue(validate(item))
+        self.assertFalse(validate({**item,"below45":231}))
+        self.assertFalse(validate({**item,"below60":251}))
+        self.assertFalse(validate({**item,"below45":"n/a"}))
 
 
 if __name__=="__main__":

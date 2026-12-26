@@ -1,6 +1,7 @@
 // Volumes use kilometres. Wrap the 10 km noise domain exactly at region edges.
 // R: cumulus structure, G: cellular erosion, B: coverage, A: fine turbulence.
 layout(set=0,binding=2) uniform sampler3D atmosphere;
+layout(set=0,binding=3) uniform sampler2DArray beamLayers;
 const float floorKm=1.04, thickness=1.79;
 vec3 eyeKm(){
  return (pc.eye.xyz+vec3(pc.base.z,0,pc.base.w))*.001;
@@ -46,6 +47,17 @@ vec3 projectShadow(vec3 p,vec3 upward){
  return cloudUV(p+upward*(floorKm-p.y));
 }
 float beamVisibility(vec3 uv,vec3 span){
+ // Four full-resolution slices. The fallback also covers low-angle sunlight
+ // where the clamped projection no longer has a constant Y.
+ if(sunDir.y>=.085 && textureSize(beamLayers,0).x==128){
+  vec4 s=vec4(textureLod(beamLayers,vec3(uv.xz+.16*span.xz,0.),0.).r,
+              textureLod(beamLayers,vec3(uv.xz+.31*span.xz,1.),0.).r,
+              textureLod(beamLayers,vec3(uv.xz+.49*span.xz,2.),0.).r,
+              textureLod(beamLayers,vec3(uv.xz+.69*span.xz,3.),0.).r);
+  vec4 layer=vec4(profile(.16),profile(.31),profile(.49),profile(.69));
+  vec4 depths=clamp(4.*(s+.29*overcast-.595-.37*(1.-layer)-.052),0.,1.);
+  return exp(-dot(depths,vec4(3.26)));
+ }
  float optical=field(uv+.16*span,.16)+field(uv+.31*span,.31)+
                field(uv+.49*span,.49)+field(uv+.69*span,.69);
  return exp(-optical*3.26);
@@ -174,12 +186,14 @@ vec3 sky(vec3 v){
   }
   c=mix(c,scatter+c*transmit,smoothstep(.038,.105,h));
  }
+#ifndef CLOUD_PROBE
  if(halo>.01&&r<1.65){
   float air=shafts(eye,v,min(nearKm,10.),jitter);
   float strength=(.17+1.52*forward)*halo*(1.-.74*overcast)*(1.-smoothstep(1.1,1.65,r));
   c*=1.-.27*strength*(1.-air);
   c+=sunlight*air*strength*(1.-.65*c);
  }
+#endif
  c=mix(c,farAir,(1.-smoothstep(-.015,.073,h))*.86);
  return mix(c,farAir*.82,1.-smoothstep(ridge-.002,ridge+.002,h));
 }

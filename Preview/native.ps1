@@ -14,6 +14,15 @@ if($LASTEXITCODE){throw "City compute SPIR-V"}
 if($LASTEXITCODE){throw "Ray query shader"}
 & "$shader/spirv-val.exe" --target-env vulkan1.2 assets/rt.spv
 if($LASTEXITCODE){throw "SPIR-V"}
+foreach ($variant in 'sky','effect','effect_rt') {
+ [string[]]$flags = switch($variant) {
+  sky { @('-DSKY_ONLY') }
+  effect { @('-DEFFECT_PROBE','-DCLOUD_PROBE') }
+  effect_rt { @('-DEFFECT_PROBE','-DCLOUD_PROBE','-DRAYS','--target-env=vulkan1.2') }
+ }
+ & "$shader/glslc.exe" -O @flags street.frag -o "assets/$variant.spv"
+ if($LASTEXITCODE){throw "Shader $variant"}
+}
 foreach($abi in 'arm64-v8a','x86_64'){
  $target=if($abi -eq 'arm64-v8a'){'aarch64'}else{'x86_64'}
  & $cc "--target=$target-linux-android30" -I../Source/NeonDrive -std=c++17 -O3 -Wall -fPIC -shared -static-libstdc++ '-Wl,-z,max-page-size=16384' '-Wl,--no-undefined' -s renderer.cpp -landroid -llog -lvulkan -o "build/lib/$abi/libdrive.so"
