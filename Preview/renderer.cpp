@@ -18,7 +18,7 @@ using namespace ND;
 #include "Duel.h"
 #include "Pace.h"
 #include "RenderPolicy.h"
-#include "DrawPlan.h"
+#include "Visibility.h"
 #include "Headlights.h"
 #include "Weather.h"
 #include "BeamLayers.h"
@@ -811,6 +811,7 @@ struct Renderer {
    if(refresh){
     tourMesh(tour,part,ribbon,roadX,roadZ,theme);
     if(ribbon.empty()||ribbon.size()%3||ribbon.size()>maxRoad)throw std::runtime_error("Route geometry");
+    routeBounds.build(ribbon);
     roadVertices=uint32_t(ribbon.size());roadPart=part;
     syncPrevious();
     memcpy((V*)town.ptr+Stream::maxVertices,ribbon.data(),roadVertices*sizeof(V));
@@ -820,6 +821,7 @@ struct Renderer {
   }
   bool changed=!touring&&cache.advance(sim.x,sim.z,sim.speed,sim.angle,travel||timed||visiting||exploring,[this,&syncPrevious](const Stream::TileRef& t,const std::vector<V>& data){
    syncPrevious();
+   tileBounds[t.slot].build(data);
    memcpy((V*)town.ptr+t.offset(),data.data(),data.size()*sizeof(V));
    if(rt&&!t.lod){
     if(rays)configure(blas[t.slot],triangles(t.offset(),t.count),t.count/3,false);
@@ -901,11 +903,14 @@ struct Renderer {
     visible[shown++]={depth,rr,i};
   }
   std::sort(visible.begin(),visible.begin()+shown,[](const Visible& a,const Visible& b){return a.range2<b.range2;});
+  std::array<uint32_t,Game::Count+1> carStarts;
+  carStarts[0]=uint32_t(vertices.size());
   for(int k=0;k<shown;k++){
    auto item=visible[k];
    const auto& e=view.cars[item.id];
    int lod=k<12?0:k<38?1:2;
    trafficCar(e,item.id,vertices,view.clock,lod);
+   carStarts[k+1]=uint32_t(vertices.size());
    if(item.depth<63.f)trafficGlow(e,sat((63.f-item.depth)/21.f),glows);
   }
   int queued=sim.queuedCount(),targetCount=touring?tour.target(sim):sim.targetCars();
@@ -987,7 +992,14 @@ struct Renderer {
   const SkyHistory sky{ox+X,oz+Z,constants.eye[3],focal,shift,cloud,hour,!orbit&&!paused};
   const bool reuse=sky.accepts(previousSky,command!=0,elapsed);
   const VkExtent2D scaled=internal;
-  if(!preview&&!touring)prepareCity(slot,X,Z,sa,ca,constants.lens[1]/constants.lens[0],reference);
+  const float aspect=constants.lens[1],tanFov=aspect/focal;
+  unsigned movingDraws=0;
+  const bool refined=!preview&&!reference&&prepareFine(slot,
+    {X,eyeY,Z,constants.eye[3],focal,aspect,shift},{X,Z,sa,ca,tanFov},touring,
+    vertices,carStarts.data(),shown,ox,oz,dynamicStart,movingDraws);
+  if(!refined&&!preview&&!touring)prepareCity(slot,X,Z,sa,ca,tanFov,reference);
+  if(refined&&recorded[slot])__android_log_print(ANDROID_LOG_INFO,"NeonDrive",
+    "Visibility draws=%u outside=%u hidden=%u vertices/pass",fine.count,fine.outside,fine.hidden);
   gpuStamp(2);
   Frame probeFrame{};
   for(int post=0;post<=1;post++){
@@ -1041,9 +1053,11 @@ struct Renderer {
    else{
     VkDeviceSize off=0;vkCmdBindVertexBuffers(cb,0,1,&town.b,&off);
     auto drawOpaque=[&](bool profile){
-     vkCmdDraw(cb,opaqueCount,1,dynamicStart,0);
+     if(refined)drawFine(slot,0,movingDraws);
+     else vkCmdDraw(cb,opaqueCount,1,dynamicStart,0);
      if(profile)gpuStamp(4);
-     if(!preview&&touring)vkCmdDraw(cb,roadVertices,1,Stream::maxVertices,0);
+     if(refined)drawFine(slot,movingDraws,fine.count);
+     else if(!preview&&touring)vkCmdDraw(cb,roadVertices,1,Stream::maxVertices,0);
      else if(!preview)drawCity(slot,reference);
     };
     if(prefill){

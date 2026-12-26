@@ -75,10 +75,11 @@ public:
   }
   if(!changed)return;
   used=0;
-  for(uint32_t i=0;i<size;i++)if(tiles[i].visible)commands[used++]=source[i];
+  for(uint32_t i=0;i<size;i++)if(tiles[i].visible){indices[used]=i;commands[used++]=source[i];}
   ++version;
  }
 
+ uint32_t tileIndex(uint32_t i)const{return indices[i];}
  const Command* data()const{return commands.data();}
  uint32_t count()const{return used;}
  uint64_t generation()const{return version;}
@@ -86,6 +87,7 @@ private:
  struct Tile {float x,z;bool visible;};
  struct Flight {uint64_t revision;Camera camera;};
  std::array<Tile,capacity> tiles{};
+ std::array<uint32_t,capacity> indices{};
  std::array<Command,capacity> source{},commands{};
  std::array<Flight,2> flights{};
  uint32_t size=0,used=0;

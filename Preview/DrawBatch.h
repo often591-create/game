@@ -1,6 +1,11 @@
 // Included inside Renderer. The indirect buffer has one host-coherent
 // region per flight. The selected flight's fence has signalled before use.
 ND::DrawPlan cityPlan;
+Visibility fine;
+std::array<Visibility::Mesh,Stream::base[3]> tileBounds;
+Visibility::Mesh routeBounds;
+unsigned indirectLimit=0;
+static constexpr size_t fineStride=sizeof(VkDrawIndirectCommand)*Visibility::limit;
 Buf cityDraws{};
 bool multiCity=false,computeCity=false;
 struct CullResources {
@@ -18,6 +23,7 @@ std::array<uint64_t,2> uploadedCity{};
 void enableDrawBatch(const VkPhysicalDeviceProperties& properties,VkPhysicalDeviceFeatures& enabled,VkQueueFlags flags){
  VkPhysicalDeviceFeatures supported{};
  vkGetPhysicalDeviceFeatures(gpu,&supported);
+ indirectLimit=properties.limits.maxDrawIndirectCount;
  multiCity=supported.multiDrawIndirect&&supported.drawIndirectFirstInstance&&
            properties.limits.maxDrawIndirectCount>=ND::DrawPlan::capacity;
  if(multiCity)enabled.multiDrawIndirect=enabled.drawIndirectFirstInstance=VK_TRUE;
@@ -61,7 +67,7 @@ void initCityCompute(){
  CK(status);
 }
 void initDrawBatch(){
- const VkDeviceSize bytes=uploadedCity.size()*cityStride;
+ const VkDeviceSize bytes=uploadedCity.size()*(cityStride+fineStride);
  if(computeCity)try{
   cityDraws=buffer(bytes,VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT|VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,true);
   initCityCompute();
@@ -114,4 +120,64 @@ void drawCity(unsigned slot,bool reference){
   uploadedCity[slot]=cityPlan.generation();
  }
  vkCmdDrawIndirect(cb,cityDraws.b,offset,n,sizeof(VkDrawIndirectCommand));
+}
+
+// Compact only raster commands. Reserve a disjoint area after both coarse
+// flights, so switching between paths never invalidates a cached GPU list.
+bool prepareFine(unsigned slot,const Visibility::View& view,DrawPlan::Camera camera,bool route,
+                 const std::vector<V>& actors,const uint32_t* starts,int cars,float ox,float oz,
+                 uint32_t dynamicStart,unsigned& movingDraws){
+ fine.begin();
+ if(!route)cityPlan.prepare(camera);
+ unsigned n=route?1:cityPlan.count();
+ // An occluder must also belong to a submitted tile of this generation.
+ auto visit=[&](bool collect){
+  for(unsigned i=0;i<n;++i){
+   float x=0,z=0;
+   auto* mesh=&routeBounds;
+   DrawPlan::Command d{roadVertices,1,Stream::maxVertices,0};
+   if(!route){
+    auto& t=cache.live.chunks[cityPlan.tileIndex(i)];
+    x=cache.live.dx(t);z=cache.live.dz(t);
+    mesh=&tileBounds[t.slot];d=cityPlan.data()[i];
+   }
+   if(collect){
+    for(auto& w:mesh->walls)fine.cover(view,w,x,z);
+   }else if(!fine.add(view,*mesh,x,z,d))return false;
+  }
+  return true;
+ };
+ visit(true);
+ if(starts[0])fine.append(Visibility::Keep,dynamicStart,starts[0]);
+ for(int i=0;i<cars;i++){
+  unsigned first=starts[i],size=starts[i+1]-first;
+  if(!size)continue;
+  auto b=Visibility::Bounds::of(actors.data()+first,size);
+  if(!fine.append(fine.classify(view,b,-ox,-oz),dynamicStart+first,size))return false;
+ }
+ movingDraws=fine.count;
+ if(!visit(false)||(!fine.outside&&!fine.hidden))return false;
+ // Cap CPU submissions on devices without multi-draw. Overflow selects
+ // the original conservative renderer, never a truncated draw list.
+ if(!multiCity&&fine.count>96)return false;
+ if(multiCity&&fine.count){
+  size_t offset=2*cityStride+slot*fineStride;
+  memcpy(static_cast<char*>(cityDraws.ptr)+offset,fine.commands.data(),fine.count*sizeof(VkDrawIndirectCommand));
+ }
+ return true;
+}
+void drawFine(unsigned slot,unsigned first,unsigned end){
+ if(!multiCity){
+  for(unsigned i=first;i<end;i++){
+   const auto& d=fine.commands[i];
+   vkCmdDraw(cb,d.vertexCount,1,d.firstVertex,d.firstInstance);
+  }
+  return;
+ }
+ while(first<end){
+  unsigned count=std::min(indirectLimit,end-first);
+  VkDeviceSize offset=2*cityStride+slot*fineStride+first*sizeof(VkDrawIndirectCommand);
+  vkCmdDrawIndirect(cb,cityDraws.b,offset,count,sizeof(VkDrawIndirectCommand));
+  first+=count;
+ }
 }
