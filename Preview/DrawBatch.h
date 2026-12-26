@@ -62,7 +62,7 @@ void initCityCompute(){
  VkComputePipelineCreateInfo info{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
  info.layout=cull.layout;info.stage.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
  info.stage.stage=VK_SHADER_STAGE_COMPUTE_BIT;info.stage.pName="main";info.stage.module=shader("city.comp.spv");
- auto status=vkCreateComputePipelines(dev,VK_NULL_HANDLE,1,&info,nullptr,&cull.pipeline);
+ auto status=vkCreateComputePipelines(dev,pipelineCache,1,&info,nullptr,&cull.pipeline);
  vkDestroyShaderModule(dev,info.stage.module,nullptr);
  CK(status);
 }

@@ -15,7 +15,9 @@ import java.util.regex.*;
 
 public class Main extends Activity implements SurfaceHolder.Callback {
  static {System.loadLibrary("drive");}
- static native long create(Surface surface,AssetManager assets);
+ static native long create(Surface surface,AssetManager assets,String pipelineStore);
+ // A new visit starts at the title drive. Surface changes keep the current one.
+ static native void forget();
  static native String model(long p);
  static native void plan(long rx,long rz,int[] layout);
  static native void bends(long rx,long rz,int[] amplitudes);
@@ -80,6 +82,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
 
  @Override public void onCreate(Bundle state){
   super.onCreate(state);
+  if(state==null)forget();
   reports=DriveReports.open(this);
   SharedPreferences settings=getSharedPreferences("drive",0);
   drivingCar=shownCar=Math.min(15,Math.max(0,settings.getInt("car",12)));
@@ -147,17 +150,19 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    preferred=refresh;
   }catch(Exception ignored){}
   final float peakRefresh=preferred;
+  final String pipelineStore=new java.io.File(getCacheDir(),"pipelines.bin").getPath();
   renderThread=new Thread(()->{
    int requested=-1;
    float[] status=new float[METRICS];
    long[] region=new long[2];
    int failures=0;
    while(running&&target.isValid()){
-    long p=create(target,getAssets());
+    long p=create(target,getAssets(),pipelineStore);
     if(p==0){error="無法啟動 Vulkan，請確認裝置支持 Vulkan 1.1";hud.postInvalidate();break;}
     gpu=model(p);
     int lastControls=-1;
     long lastChange=0;
+    int good=0;
     try{
      while(running&&target.isValid()){
       if(!visible){SystemClock.sleep(30);continue;}
@@ -197,6 +202,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
       }
       if(!step(p,steering,packed,cmd,status,rx,rz,region,
           still?photo.yaw:orbitYaw,still?photo.height:orbitHeight,still?photo.zoom:1))break;
+      // Only consecutive failures mean the device cannot continue.
+      if(++good==300)failures=0;
       measuring=status[14]==1;
       benchLog.sample(this,status);
       if(reports.enabled()){

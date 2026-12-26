@@ -4,7 +4,7 @@ $ndk=Join-Path $sdk 'ndk/28.2.13676358'
 $shader=Join-Path $ndk 'shader-tools/windows-x86_64'
 $cc=Join-Path $ndk 'toolchains/llvm/prebuilt/windows-x86_64/bin/clang++.exe'
 $null=New-Item -ItemType Directory -Force assets,build/lib/arm64-v8a,build/lib/x86_64
-foreach ($f in 'post.vert','post.frag','street.vert','street.frag','traffic.frag','city.comp') {
+foreach ($f in 'post.vert','post.frag','street.vert','street.frag','traffic.frag','city.comp','light.comp','skycopy.frag') {
  & "$shader/glslc.exe" -O $f -o "assets/$f.spv"
  if($LASTEXITCODE){throw "Shader $f"}
 }

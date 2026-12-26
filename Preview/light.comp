@@ -1,0 +1,24 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Two light fields that every sky sample of a frame shares. Wind only moves the
+// lookup, so neither depends on the camera. Same fields, weights and light as
+// the direct path, evaluated on grids finer than the 128 texel source.
+layout(local_size_x=8,local_size_y=8) in;
+layout(push_constant) uniform Light {vec4 sun;ivec4 size;} pc;
+vec3 sunDir;
+float overcast;
+#include "CloudField.glsl"
+layout(set=0,binding=6,r16f) writeonly uniform image3D depthOut;
+layout(set=0,binding=7,r16f) writeonly uniform image2D shaftOut;
+void main(){
+ sunDir=pc.sun.xyz;overcast=pc.sun.w;
+ ivec3 id=ivec3(gl_GlobalInvocationID);
+ vec2 xz=(vec2(id.xy)+.5)/float(pc.size.x);
+ if(pc.size.z>0){
+  float h=(float(id.z)+.5)/float(pc.size.z);
+  imageStore(depthOut,id,vec4(lightDepth(vec3(xz.x,(floorKm+h*thickness)*.1,xz.y),h)));
+ }else{
+  vec3 span=sunDir/max(.085,sunDir.y)*(thickness*.1);
+  imageStore(shaftOut,id.xy,vec4(beamVisibility(vec3(xz.x,floorKm*.1,xz.y),span)));
+ }
+}

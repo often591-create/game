@@ -1,6 +1,20 @@
-# 夜弦飛馳 · 無界 0.20
+# 夜弦飛馳 · 無界 0.21
 
-[UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.20/NeonDrive-Vulkan-0.20.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.20/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
+[UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
+
+## 原生 Vulkan 0.21 測試版
+
+[下載 APK](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [校驗碼](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt)
+
+可直接覆蓋安裝。沿用 [0.20 接收器](https://github.com/often591-create/game/releases/download/v0.20/NeonDrive-Receiver-0.20.zip)與配對，回報欄位不變。**發布時尚無手機幀率實測，45 至 60 FPS 目標未驗證。**
+
+- 開光追時改為先畫天空。反射射線離開場景後，若同方向的天空已在本幀以原生解析度算好且未過曝，直接取用，否則照舊完整計算。射線數、方向、距離與命中著色不變。離線六個出發點平均有 53% 的反射天空像素可取用。
+- 雲內日照的四點光學深度與光束的四層遮蔽改由 GPU 每幀預先算成 256 × 256 × 48 與 1024 × 1024 的查表。保留 56 步雲、32 步光束及原取樣位置。裝置不支援所需格式時使用原演算法。
+- 「基準 A」完整保留 0.20 的計算方式與繪製順序，離線輸出與 0.20 逐位元相同，可在同一 APK 內與「實測 B」比較。
+- 切到背景再回來會保留位置、里程、時刻、天氣和巡遊進度。比賽中切走則回到賽前位置。系統結束程式後不保留。
+- 連續正常顯示 300 幀後，繪製錯誤次數歸零。加入管線快取，診斷用管線在開啟回傳時才建立。
+- 補上顯示影像與深度影像的繪製階段依賴。0.20 在同步驗證中每幀有警告，修正後為零。
+- 新增[離線逐像素比對](Tests/Host/README.md)。新版查表及取用與 0.20 並非逐位元相同，後製前影像 PSNR 約 57 dB 以上，差異最大的是路面倒映的單像素星點。
 
 ## 原生 Vulkan 0.20 測試版
 
@@ -58,7 +72,7 @@
 
 **夜弦飛馳（原生 Vulkan）** 保持原生解析度、反射與陰影、220 公尺光追範圍，以及原本的雲層和光束取樣設定。使用光追時先繪製不透明物件的深度，減少被遮擋表面的著色工作。合併道路、車身與水面反射共用的光線查詢和天空計算，天空與車庫使用不含光線查詢的獨立程式。原生版沒有新增降畫質設定。
 
-同一裝置以相同車流、時段及光追狀態，從暫停選單分別選「基準 A」及「實測 B」，每次 60 秒。A 不使用深度預先繪製，並沿用原有 CPU 繪製方式。B 在光追可用且開啟時使用深度預先繪製，先做視野和遮擋剔除，依裝置支援啟用批次繪製。兩者使用相同新版著色器，並非單獨測量一項變更。
+同一裝置以相同車流、時段及光追狀態，從暫停選單分別選「基準 A」及「實測 B」，每次 60 秒。A 不使用深度預先繪製，並沿用原有 CPU 繪製方式。B 在光追可用且開啟時使用深度預先繪製，先做視野和遮擋剔除，依裝置支援啟用批次繪製。0.21 起 A 另外使用直接計算的天空與日照，B 使用查表與天空重用，並非單獨測量一項變更。
 
 [UE 相容模式實測](docs/UE/Recovery.png) · [原生版戰鬥實測](docs/Shots/Combat14.png)
 

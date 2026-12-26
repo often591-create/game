@@ -1,0 +1,66 @@
+#define VK_USE_PLATFORM_ANDROID_KHR
+#include <vulkan/vulkan.h>
+#include <algorithm>
+#include <chrono>
+#include <map>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+struct FakeClock{using duration=std::chrono::nanoseconds;using rep=duration::rep;using period=duration::period;using time_point=std::chrono::time_point<FakeClock>;static constexpr bool is_steady=true;static inline long long t=1000000000;static time_point now(){return time_point(duration(t));}};
+static VkResult hInst(const VkInstanceCreateInfo*c,const VkAllocationCallbacks*a,VkInstance*i){auto d=*c;const char*e[]={"VK_KHR_surface","VK_EXT_headless_surface"};d.enabledExtensionCount=2;d.ppEnabledExtensionNames=e;const char*l[]={"VK_LAYER_KHRONOS_validation"};if(getenv("VAL")){d.enabledLayerCount=1;d.ppEnabledLayerNames=l;}return vkCreateInstance(&d,a,i);}
+static VkResult hSurf(VkInstance i,const VkAndroidSurfaceCreateInfoKHR*,const VkAllocationCallbacks*a,VkSurfaceKHR*s){auto f=(PFN_vkCreateHeadlessSurfaceEXT)vkGetInstanceProcAddr(i,"vkCreateHeadlessSurfaceEXT");VkHeadlessSurfaceCreateInfoEXT c{VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT};return f(i,&c,a,s);}
+static VkResult hImg(VkDevice d,const VkImageCreateInfo*c,const VkAllocationCallbacks*a,VkImage*i){auto n=*c;if(n.usage&VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)n.usage|=VK_IMAGE_USAGE_TRANSFER_SRC_BIT;return vkCreateImage(d,&n,a,i);}
+static VkResult hSwap(VkDevice d,const VkSwapchainCreateInfoKHR*c,const VkAllocationCallbacks*a,VkSwapchainKHR*s){auto n=*c;n.imageUsage|=VK_IMAGE_USAGE_TRANSFER_SRC_BIT;return vkCreateSwapchainKHR(d,&n,a,s);}
+static VkResult hPresent(VkQueue q,const VkPresentInfoKHR*p);
+static struct{VkPipelineLayout l;VkShaderStageFlags f;uint32_t n;char d[256];}lastPush;
+static void hPush(VkCommandBuffer c,VkPipelineLayout l,VkShaderStageFlags f,uint32_t o,uint32_t n,const void*p){if(!(f&VK_SHADER_STAGE_COMPUTE_BIT)){lastPush.l=l;lastPush.f=f;lastPush.n=n;memcpy(lastPush.d,p,n);}vkCmdPushConstants(c,l,f,o,n,p);}
+static void hBind(VkCommandBuffer c,VkPipelineBindPoint b,VkPipeline p){vkCmdBindPipeline(c,b,p);if(b==VK_PIPELINE_BIND_POINT_GRAPHICS&&lastPush.n)vkCmdPushConstants(c,lastPush.l,lastPush.f,0,lastPush.n,lastPush.d);}
+#define vkCmdPushConstants hPush
+#define vkCmdBindPipeline hBind
+#define vkCreateInstance hInst
+#define vkCreateAndroidSurfaceKHR hSurf
+#define vkCreateImage hImg
+#define vkCreateSwapchainKHR hSwap
+#define vkQueuePresentKHR hPresent
+#include "renderer_cut.cpp"
+#undef vkQueuePresentKHR
+static Renderer*R;static std::vector<unsigned char> shot,sceneShot;static bool grab=false;
+static void copyImg(VkImage im,VkImageLayout lay,uint32_t w,uint32_t h,std::vector<unsigned char>&out){
+ Buf b=R->buffer(w*h*4,VK_BUFFER_USAGE_TRANSFER_DST_BIT,true);VkCommandBufferAllocateInfo ca{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};ca.commandPool=R->pool;ca.commandBufferCount=1;VkCommandBuffer c;vkAllocateCommandBuffers(R->dev,&ca,&c);VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};vkBeginCommandBuffer(c,&bi);
+ VkImageMemoryBarrier m{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};m.srcQueueFamilyIndex=m.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;m.image=im;m.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};m.oldLayout=lay;m.newLayout=VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;m.srcAccessMask=VK_ACCESS_MEMORY_WRITE_BIT;m.dstAccessMask=VK_ACCESS_TRANSFER_READ_BIT;
+ vkCmdPipelineBarrier(c,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&m);VkBufferImageCopy r{};r.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};r.imageExtent={w,h,1};vkCmdCopyImageToBuffer(c,im,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,b.b,1,&r);
+ std::swap(m.oldLayout,m.newLayout);m.srcAccessMask=0;m.dstAccessMask=0;vkCmdPipelineBarrier(c,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,0,0,nullptr,0,nullptr,1,&m);vkEndCommandBuffer(c);
+ VkSubmitInfo s{VK_STRUCTURE_TYPE_SUBMIT_INFO};s.commandBufferCount=1;s.pCommandBuffers=&c;vkQueueSubmit(R->queue,1,&s,VK_NULL_HANDLE);vkQueueWaitIdle(R->queue);out.assign((unsigned char*)b.ptr,(unsigned char*)b.ptr+w*h*4);vkFreeCommandBuffers(R->dev,R->pool,1,&c);R->drop(b);}
+static VkResult hPresent(VkQueue q,const VkPresentInfoKHR*p){if(grab){vkQueueWaitIdle(q);uint32_t n=0;vkGetSwapchainImagesKHR(R->dev,R->swap,&n,nullptr);std::vector<VkImage> im(n);vkGetSwapchainImagesKHR(R->dev,R->swap,&n,im.data());copyImg(im[*p->pImageIndices],VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,R->size.width,R->size.height,shot);copyImg(R->target[(R->frameNo-1)%2].im,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,R->size.width,R->size.height,sceneShot);}return vkQueuePresentKHR(q,p);}
+static void save(std::string n,std::vector<unsigned char>&d,int w,int h){FILE*f=fopen(n.c_str(),"wb");fwrite(d.data(),1,d.size(),f);fclose(f);(void)w;(void)h;}
+int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
+ AAssetManager am{v[1]};ANativeWindow win{atoi(v[3]),atoi(v[4])};bool rt=atoi(v[5]);int extra=atoi(v[6]);
+ R=new Renderer;try{R->init(&win,&am,rt);}catch(std::exception&e){printf("init fail %s\n",e.what());return 1;}
+ if(getenv("MODES")){float st[tw_neondrive_Main_METRICS];auto run=[&](const char*n,int cmd,int keys,int k){for(int i=0;i<k;i++){grab=i==k-1;R->render(.1f,keys,i?0:cmd,st,0,0,.6f,2.2f,1);FakeClock::t+=33333333;}save(std::string(v[2])+"_"+n+".final",shot,0,0);save(std::string(v[2])+"_"+n+".scene",sceneShot,0,0);};
+  run("drive",tw_neondrive_Main_DESTINATION+4,1,3);run("rtoff",4,1,3);run("rton",4,1,3);run("garage",0,16|(13<<5),3);run("back",0,1,2);run("photo",0,8|(3<<9),3);run("photowide",0,8|(3<<9)|(1<<16),3);run("hood",0,1|(2<<9),3);run("panorama",0,1|(int)tw_neondrive_Main_PANORAMA,3);run("dawn",16,1,3);run("night",11,1,3);
+  std::vector<float> xy;for(int i=0;i<40;i++){xy.push_back(i*60);xy.push_back(20*sinf(i*.3f));}R->loadRoute(xy,1);run("tour",0,1,4);run("race",tw_neondrive_Main_STAGE_START+1,1,4);puts("modes done");delete R;return 0;}
+ if(getenv("BENCH")){float st[tw_neondrive_Main_METRICS];int n=atoi(getenv("BENCH"));for(int k=0;k<=n;k++){grab=k==n;R->render(0,extra,k?0:5,st,0,0,0,2.2f,1);FakeClock::t+=33333333;}save(std::string(v[2])+"_bench.final",shot,0,0);save(std::string(v[2])+"_bench.scene",sceneShot,0,0);printf("bench=%d z=%.1f\n",R->bench,R->sim.z);delete R;return 0;}
+ int warm=getenv("WARM")?atoi(getenv("WARM")):3;
+ printf("%s rt=%d %ux%u\n",R->model.c_str(),R->rt,R->size.width,R->size.height);
+ float st[tw_neondrive_Main_METRICS];
+ for(int i=7;i<c;i++){ // scene: dest[:hour[:weather]]
+  int d=0,h=-1,w=0;sscanf(v[i],"%d:%d:%d",&d,&h,&w);double ms=0;
+  R->render(0,extra,tw_neondrive_Main_DESTINATION+d,st,0,0,0,2.2f,1);FakeClock::t+=33333333;
+  if(h>=0){R->render(0,extra,10+h,st,0,0,0,2.2f,1);FakeClock::t+=33333333;}
+  R->weather=w;
+  for(int k=0;k<warm;k++){grab=k==warm-1;auto a=std::chrono::steady_clock::now();
+   R->render(0,extra|1,0,st,0,0,0,2.2f,1);vkDeviceWaitIdle(R->dev);if(getenv("GPU")){float*g=st+tw_neondrive_Main_WAIT_MS+4;if(g[0]>=0||g[1]>=0){printf("f%d prep %.1f scene %.1f post %.1f | depth %.1f dyn %.1f world %.1f sky %.1f glow %.1f | base %.1f opaque %.1f | noRefl %.1f refl %.1f\n",k,g[0],g[1],g[2],g[5],g[6],g[7],g[8],g[13],g[18],g[19],g[20],g[21]);}}if(!grab)ms+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-a).count();FakeClock::t+=33333333;}
+  std::string n=std::string(v[2])+"_"+v[i];for(auto&x:n)if(x==':')x='-';save(n+".final",shot,0,0);save(n+".scene",sceneShot,0,0);
+  printf("%s rays=%d hour=%.2f x=%.1f z=%.1f cloud=%.2f draw %.0f ms/frame\n",v[i],R->rays,R->sim.hour,R->sim.x,R->sim.z,st[tw_neondrive_Main_WAIT_MS+18],ms/std::max(1,warm-1));fflush(stdout);
+  if(getenv("GPU")&&0){for(int k=0;k<26;k++)printf(" %.2f",st[tw_neondrive_Main_WAIT_MS+k]);puts("");}
+ }
+ #ifdef RESUME
+ if(getenv("RES")){Renderer::Session k;auto run=[&](int n,int cmd,int keys){for(int i=0;i<n;i++){R->render(0,keys,i?0:cmd,st,0,0,0,2.2f,1);FakeClock::t+=16666667;}};
+  auto again=[&]{R->keep(k);bool v=k.valid;double x=R->sim.x,z=R->sim.z,m=R->sim.meters,h=R->sim.hour;int w=R->weather;delete R;lastPush.n=0;R=new Renderer;R->cachePath="/tmp/pipes.bin";auto t0=std::chrono::steady_clock::now();R->init(&win,&am,rt);double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count();R->resume(k);run(5,0,8);
+   printf("kept=%d (%.1f %.1f %.1fm h%.2f w%d) -> (%.1f %.1f %.1fm h%.2f w%d) init %.0f ms\n",v,x,z,m,h,w,R->sim.x,R->sim.z,R->sim.meters,R->sim.hour,R->weather,ms);};
+  run(60,tw_neondrive_Main_DESTINATION+3,1);R->weather=2;again();again();
+  run(40,0,1);run(40,tw_neondrive_Main_STAGE_START,1);again();
+  run(40,0,1);std::vector<float> xy;for(int i=0;i<40;i++){xy.push_back(i*60);xy.push_back(20*sinf(i*.3f));}printf("route %d\n",R->loadRoute(xy,0));run(60,0,1);again();printf("touring %d at %.1f\n",R->touring,R->tour.at);
+  }
+ #endif
+ delete R;return 0;}

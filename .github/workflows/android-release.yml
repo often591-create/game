@@ -1,0 +1,86 @@
+# Builds, tests and signs the native APK, then leaves it on a draft release.
+# Nothing becomes public until the draft is checked and published.
+# Runs only for release branches of this repository. Pull requests never see the key.
+name: Android release
+on:
+  push:
+    branches: ['release/**']
+permissions:
+  contents: write
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install the pinned SDK
+        run: |
+          $manager="$env:ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat"
+          (1..20|ForEach-Object{'y'}) | & $manager --licenses | Out-Null
+          & $manager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358' | Out-Null
+          foreach($need in 'platforms/android-36/android.jar','build-tools/36.0.0/aapt2.exe','ndk/28.2.13676358/shader-tools/windows-x86_64/glslc.exe'){
+            if(!(Test-Path "$env:ANDROID_HOME/$need")){throw "Missing $need"}
+          }
+      - name: C++ tests
+        run: ./Tests/run.ps1
+      - name: Receiver and report tests
+        run: |
+          python -I -B Tests/test_receiver.py
+          if($LASTEXITCODE){throw 'Receiver tests'}
+          javac -encoding UTF-8 -d Preview/build/report-tests Source/NeonDrive/Android/DriveReportStats.java Tests/ReportStatsTest.java
+          if($LASTEXITCODE){throw 'Java test compile'}
+          java -ea -cp Preview/build/report-tests tw.neondrive.ReportStatsTest
+          if($LASTEXITCODE){throw 'Java tests'}
+      - name: Restore the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if(!$env:KEYSTORE_BASE64){throw 'The keystore secret is empty or missing'}
+          $path=Join-Path $env:RUNNER_TEMP 'neon-release.jks'
+          $text=($env:KEYSTORE_BASE64 -replace '-----[^-]+-----','') -replace '\s',''
+          [IO.File]::WriteAllBytes($path,[Convert]::FromBase64String($text))
+          "NEON_DEBUG_KEYSTORE=$path" >> $env:GITHUB_ENV
+      - name: Build and sign
+        env:
+          NEON_REUSE: '0'
+        run: ./Preview/build.ps1
+      - name: Remove the signing key
+        if: always()
+        run: Remove-Item -LiteralPath (Join-Path $env:RUNNER_TEMP 'neon-release.jks') -Force -ErrorAction SilentlyContinue
+      - name: Verify the APK
+        run: |
+          ./Tests/VerifySunbreak.ps1
+          $certs="$(java -jar "$env:ANDROID_HOME/build-tools/36.0.0/lib/apksigner.jar" verify --print-certs Preview/NeonDrive.apk)"
+          if($LASTEXITCODE -or $certs -notmatch 'f60f0eeea307619f4298281b599611de5129978feeaf7c273c578d04c72dbd0e'){throw 'This is not the certificate used by earlier releases. The APK could not update them.'}
+      - name: Leave the APK on a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version=([xml](Get-Content -Raw Preview/AndroidManifest.xml)).manifest.versionName
+          $name="NeonDrive-Vulkan-$version.apk"
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item Preview/NeonDrive.apk "out/$name"
+          $hash=(Get-FileHash "out/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText("$PWD/out/SHA256SUMS.txt","$hash  $name`n")
+          $tag="v$version"
+          $state=gh release view $tag --repo $env:GITHUB_REPOSITORY --json isDraft --jq .isDraft 2>$null
+          if($state -eq 'false'){throw "$tag is already published"}
+          if($state -eq 'true'){
+            gh release upload $tag "out/$name" out/SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --clobber
+          }else{
+            gh release create $tag "out/$name" out/SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --draft --prerelease --target $env:GITHUB_SHA --title "Neon Drive $version · 夜弦飛馳" --notes "Draft built from $env:GITHUB_SHA"
+          }
+          if($LASTEXITCODE){throw 'Draft release'}
+          "$hash  $name" >> $env:GITHUB_STEP_SUMMARY

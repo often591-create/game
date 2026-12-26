@@ -1,29 +1,15 @@
-// Volumes use kilometres. Wrap the 10 km noise domain exactly at region edges.
-// R: cumulus structure, G: cellular erosion, B: coverage, A: fine turbulence.
-layout(set=0,binding=2) uniform sampler3D atmosphere;
-layout(set=0,binding=3) uniform sampler2DArray beamLayers;
-// The three volumes store XZY. Apply wind, offsets and noise in world
-// coordinates before swizzling. The 2D beam slices already have XZ rows.
-layout(set=0,binding=4) uniform sampler3D erosion;
-layout(set=0,binding=5) uniform sampler3D lightField;
-const float floorKm=1.04, thickness=1.79;
+#include "CloudField.glsl"
+// Refreshed on the GPU every frame from the same wind-free fields, light and
+// cloud cover. False selects the original direct evaluation.
+layout(constant_id=0) const bool CACHED_LIGHT=false;
+layout(set=0,binding=7) uniform sampler3D lightCache;
+layout(set=0,binding=8) uniform sampler2D shaftCache;
 vec3 eyeKm(){
  return (pc.eye.xyz+vec3(pc.base.z,0,pc.base.w))*.001;
 }
 vec3 cloudUV(vec3 p){
  float wind=pc.action.z/720.;
  return p*.1+vec3(.75-wind,0.,.5625+wind);
-}
-float profile(float y){
- return smoothstep(0.,.136,y)*(1.-smoothstep(.43,1.,y));
-}
-float envelope(vec4 s,float layer){
- return .76*s.r+.24*s.b+.29*overcast-.595-.37*(1.-layer);
-}
-float field(vec3 uv,float h){
- if(h<=0.||h>=1.)return 0.;
- vec2 rb=textureLod(lightField,uv.xzy,0.).rg;
- return clamp(4.*(envelope(vec4(rb.x,0.,rb.y,0.),profile(h))-.052),0.,1.);
 }
 float density(vec3 uv,float h){
  if(h<=0.||h>=1.)return 0.;
@@ -51,33 +37,19 @@ float density(vec3 uv,float h){
 vec3 projectShadow(vec3 p,vec3 upward){
  return cloudUV(p+upward*(floorKm-p.y));
 }
-float beamVisibility(vec3 uv,vec3 span){
- // Four full-resolution slices. The fallback also covers low-angle sunlight
- // where the clamped projection no longer has a constant Y.
- if(sunDir.y>=.085 && textureSize(beamLayers,0).x==128){
-  vec4 s=vec4(textureLod(beamLayers,vec3(uv.xz+.16*span.xz,0.),0.).r,
-              textureLod(beamLayers,vec3(uv.xz+.31*span.xz,1.),0.).r,
-              textureLod(beamLayers,vec3(uv.xz+.49*span.xz,2.),0.).r,
-              textureLod(beamLayers,vec3(uv.xz+.69*span.xz,3.),0.).r);
-  vec4 layer=vec4(profile(.16),profile(.31),profile(.49),profile(.69));
-  vec4 depths=clamp(4.*(s+.29*overcast-.595-.37*(1.-layer)-.052),0.,1.);
-  return exp(-dot(depths,vec4(3.26)));
- }
- float optical=field(uv+.16*span,.16)+field(uv+.31*span,.31)+
-               field(uv+.49*span,.49)+field(uv+.69*span,.69);
- return exp(-optical*3.26);
-}
 float throughClouds(vec3 p){
  vec3 upward=sunDir/max(.085,sunDir.y);
  return beamVisibility(projectShadow(p,upward),upward*(thickness*.1));
 }
 float cloudLight(vec3 uv,float h){
- vec3 d=sunDir*.1;
- float y=sunDir.y/thickness;
- float depth=.14*field(uv+d*.086,h+y*.086)+.31*field(uv+d*.286,h+y*.286)
-           +.46*field(uv+d*.66,h+y*.66)+.73*field(uv+d*1.26,h+y*1.26);
+ float depth=CACHED_LIGHT?textureLod(lightCache,vec3(uv.xz,h),0.).r:lightDepth(uv,h);
  // A softer second lobe approximates light scattered back into the cloud.
  return .78*exp(-depth*5.8)+.22*exp(-depth*1.36);
+}
+// With the sun above the grazing clamp every shaft sample lies on one plane.
+float shaftVisibility(vec3 uv,vec3 span){
+ if(CACHED_LIGHT&&sunDir.y>=.085)return textureLod(shaftCache,uv.xz,0.).r;
+ return beamVisibility(uv,span);
 }
 float shafts(vec3 eye,vec3 v,float endKm,float jitter){
  // Integrate lit air below the cloud base. A clear gap produces a column
@@ -92,7 +64,7 @@ float shafts(vec3 eye,vec3 v,float endKm,float jitter){
  // Preserve all 32 samples, the incremental UVs and accumulation order.
  for(int i=0;i<16;i++){
   vec3 next=uv+deltaUV;
-  float a=beamVisibility(uv,span),b=beamVisibility(next,span);
+  float a=shaftVisibility(uv,span),b=shaftVisibility(next,span);
   sum+=reach*a;reach*=delta;
   sum+=reach*b;reach*=delta;
   uv=next+deltaUV;

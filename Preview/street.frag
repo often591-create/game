@@ -6,6 +6,7 @@ layout(early_fragment_tests) in;
 layout(set=0,binding=0) uniform accelerationStructureEXT city;
 struct Vertex {vec3 p; uint color; vec3 n; uint kind;};
 layout(std430,set=0,binding=1) readonly buffer StaticWorld {Vertex verts[];};
+layout(set=0,binding=6) uniform sampler2D visibleSky;
 #endif
 layout(push_constant) uniform View {vec4 eye; vec4 lens; vec4 action;vec4 params;vec4 base;vec4 climate;vec4 sunlight;vec4 cycle;} pc;
 layout(location=0) in vec3 pos;
@@ -128,6 +129,24 @@ float shadow(vec3 origin){
  rayQueryInitializeEXT(rq,city,gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,255u,origin,.05,sunDir,186.);
  while(rayQueryProceedEXT(rq)){}
  return rayQueryGetIntersectionTypeEXT(rq,true)==gl_RayQueryCommittedIntersectionNoneEXT?1.:0.;
+}
+// The sky is a function of direction alone. A ray that leaves the traced scene
+// often points at sky already integrated for this frame at native resolution.
+// Accept it only when all four texels are sky and none is clipped. Otherwise
+// the caller evaluates the full integral.
+bool skyOnScreen(vec3 ray,out vec3 color){
+ color=vec3(0.);
+ if(pc.base.y<.5)return false;
+ float s=sin(pc.eye.w),c=cos(pc.eye.w);
+ float forward=dot(ray.xz,vec2(s,c));
+ if(forward<.05)return false;
+ vec2 q=vec2(dot(ray.xz,vec2(c,-s))/pc.lens.y,-ray.y)*(pc.lens.x/forward);
+ q.y-=.154+pc.lens.w;
+ vec2 at=.5+.5*q,edge=1./vec2(textureSize(visibleSky,0));
+ if(any(lessThan(at,edge))||any(greaterThan(at,1.-edge)))return false;
+ vec4 tap=textureLod(visibleSky,at,0.);
+ color=tap.rgb;
+ return tap.a>.9642&&max(tap.r,max(tap.g,tap.b))<.998;
 }
 #endif
 // A glazed turntable under banks of diffused strip lights. The mirrored
@@ -328,6 +347,9 @@ void main(){
   traced=true;
   needSky=!bounce(pos+N*(road?.029:paint?.041:.08),ray,reflected);
  }
+#endif
+#ifdef RAYS
+ if(needSky&&skyOnScreen(ray,reflected))needSky=false;
 #endif
  if(needSky)reflected=sky(ray);
 #endif
