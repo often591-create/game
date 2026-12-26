@@ -14,9 +14,6 @@ jobs:
   build:
     runs-on: windows-2022
     timeout-minutes: 60
-    env:
-      # The receiver prints Chinese. English Windows runners default to cp1252.
-      PYTHONUTF8: '1'
     defaults:
       run:
         shell: pwsh
@@ -40,7 +37,8 @@ jobs:
         run: ./Tests/run.ps1
       - name: Receiver and report tests
         run: |
-          python -I -B Tests/test_receiver.py
+          # Isolated mode ignores PYTHONUTF8. The receiver prints Chinese.
+          python -I -X utf8 -B Tests/test_receiver.py
           if($LASTEXITCODE){throw 'Receiver tests'}
           javac -encoding UTF-8 -d Preview/build/report-tests Source/NeonDrive/Android/DriveReportStats.java Tests/ReportStatsTest.java
           if($LASTEXITCODE){throw 'Java test compile'}
