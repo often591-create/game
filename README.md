@@ -1,8 +1,16 @@
-# 夜弦飛馳 · 無界 0.17
+# 夜弦飛馳 · 無界 0.18
 
-[UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.17/NeonDrive-Vulkan-0.17.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.17/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
+[UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.18/NeonDrive-Vulkan-0.18.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.18/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.17 測試版
+## 原生 Vulkan 0.18 測試版
+
+「夜弦飛馳」可直接覆蓋安裝，沿用 0.16 接收器與既有配對。UE 版仍為 0.15。
+
+- 可見天空和反射共用的體積雲計算會按需讀取原始通道。啟動時從同一份 128³ 雲層資料建立 R8、RG8 兩份紋理，共增加 6 MiB 紋理資料。原生解析度、取樣位置、三線性過濾、56 步雲層、32 步光束、光追反射與陰影均維持原設定。
+- 部分 GPU 在同一繪製階段內的時間戳只差不到一微秒，會把幾乎整段場景時間歸到第一個項目。新版略過失真的分項，保留場景總時間。偵測到這類裝置時，每四個有效抽測機會分段一次，詳見[回報說明](Receiver/README.md)。
+- 已核對 2,097,152 個體素的各通道，並在 Android 模擬器驗證從 0.17 覆蓋安裝。開場及四個固定拍照畫面與 0.17 的截圖一致。實機硬體光追下能否達到 45 至 60 FPS 仍待驗證。
+
+## 原生 Vulkan 0.17 更新
 
 直接覆蓋安裝「夜弦飛馳」，已使用 0.16 接收器的電腦可沿用現有配對。UE 版維持 0.15。
 
@@ -63,7 +71,7 @@ UE 版有 4 款車。下面的原生 Vulkan 版有 16 款車、線上巡遊及 6
 
 ## 原生 Vulkan 手機版
 
-安裝 NeonDrive-Vulkan-0.17.apk 即可試玩。這是 Android 11 以上的原生 Vulkan 版，支援 64 位 ARM 與 x86、Vulkan 1.1。套件 tw.neondrive，版本碼 17，沿用開發簽章，可覆蓋本專案的 0.5 至 0.16 版。無需刷機或 Root。遊戲不要求定位、麥克風或儲存權限。UE 5.8.4 工程另附，兩者使用不同套件名稱和存檔。
+安裝 NeonDrive-Vulkan-0.18.apk 即可試玩。這是 Android 11 以上的原生 Vulkan 版，支援 64 位 ARM 與 x86、Vulkan 1.1。套件 tw.neondrive，版本碼 18，沿用開發簽章，可覆蓋本專案的 0.5 至 0.17 版。無需刷機或 Root。遊戲不要求定位、麥克風或儲存權限。UE 5.8.4 工程另附，兩者使用不同套件名稱和存檔。
 
 ## 先去看風景
 

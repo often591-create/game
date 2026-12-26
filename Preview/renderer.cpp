@@ -22,6 +22,8 @@ using namespace ND;
 #include "Headlights.h"
 #include "Weather.h"
 #include "BeamLayers.h"
+#include "CloudChannels.h"
+#include "GpuTiming.h"
 #include "Scenic.h"
 #include "build/jni/tw_neondrive_Main.h"
 struct P3 {float x,y,z;};
@@ -125,11 +127,13 @@ struct Renderer {
  Flight flight[2];unsigned frameNo=0;
  VkQueryPool clocks{};uint64_t tickMask=0;double tickMs=0;bool recorded[2]{};
  static constexpr unsigned marks=10;
- struct Sample { int effect=-1,ray=0; bool depth=false; };
+ struct Sample { int effect=-1,ray=0; bool depth=false,split=false; };
  Sample sample[2]; unsigned nextEffect=0;
+ SceneTimer sceneTimer;
+ VkRenderPass storeScene{},loadSky{};
  VkRenderPass pass{},present{};VkPipelineLayout layout{},screenLayout{};VkPipeline pipe{},screen{},decal{},rayPipe{},depthOnly{};
  VkDescriptorPool descPool{};VkDescriptorSetLayout rtLayout{},texLayout{};VkDescriptorSet rtSet{},texSet[2]{};
- Img beam{},testColor{},testDepth{};
+ Img beam{},erosion{},lightField{},testColor{},testDepth{};
  VkFramebuffer testFb{};
  VkPipeline skyPipe{},probePipe{},rayProbe{};
  Img target[2],depth,clouds;VkSampler sampler{},cloudSampler{};VkFramebuffer fb[2]{};Buf town,instances,scratch;VkDeviceAddress scratchAddress{};
@@ -350,11 +354,22 @@ struct Renderer {
   VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};ai.memoryTypeIndex=memType(req.memoryTypeBits,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);ai.allocationSize=req.size;
   CK(vkAllocateMemory(dev,&ai,nullptr,&i.mem));CK(vkBindImageMemory(dev,i.im,i.mem,0));i.view=view(i.im,format,isZ,volume!=0,layers);return i;
  }
- VkRenderPass renderpass(bool final){
+ enum class Boundary { Normal, Store, Resume };
+ VkRenderPass renderpass(bool final,Boundary boundary=Boundary::Normal){
   VkAttachmentDescription at[2]{};at[0].format=final?sf.format:VK_FORMAT_R8G8B8A8_UNORM;at[0].samples=VK_SAMPLE_COUNT_1_BIT;
   at[0].loadOp=VK_ATTACHMENT_LOAD_OP_CLEAR;at[0].storeOp=VK_ATTACHMENT_STORE_OP_STORE;at[0].stencilLoadOp=VK_ATTACHMENT_LOAD_OP_DONT_CARE;at[0].stencilStoreOp=VK_ATTACHMENT_STORE_OP_DONT_CARE;
   at[0].finalLayout=final?VK_IMAGE_LAYOUT_PRESENT_SRC_KHR:VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
   at[1]=at[0];at[1].format=VK_FORMAT_D32_SFLOAT;at[1].storeOp=VK_ATTACHMENT_STORE_OP_DONT_CARE;at[1].finalLayout=VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+  // Compatible passes use the same formats, subpass and dependencies.
+  // Only the diagnostic frame stores the full-resolution depth attachment.
+  if(boundary==Boundary::Store){
+   at[0].finalLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+   at[1].storeOp=VK_ATTACHMENT_STORE_OP_STORE;
+  }else if(boundary==Boundary::Resume){
+   at[0].loadOp=at[1].loadOp=VK_ATTACHMENT_LOAD_OP_LOAD;
+   at[0].initialLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+   at[1].initialLayout=VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+  }
   VkAttachmentReference col{0,VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL},z{1,VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
   VkSubpassDescription sub{};sub.pipelineBindPoint=VK_PIPELINE_BIND_POINT_GRAPHICS;sub.colorAttachmentCount=1;sub.pColorAttachments=&col;if(!final)sub.pDepthStencilAttachment=&z;
   VkSubpassDependency dep{};dep.srcSubpass=0;dep.dstSubpass=VK_SUBPASS_EXTERNAL;dep.srcStageMask=VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;dep.srcAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
@@ -406,7 +421,10 @@ struct Renderer {
   vkDestroyShaderModule(dev,vs,nullptr);vkDestroyShaderModule(dev,fs,nullptr);return result;
  }
  void uploadClouds(){
-  constexpr uint32_t dim=128,bytes=dim*dim*dim*4;
+  constexpr uint32_t dim=128,voxels=dim*dim*dim,bytes=voxels*4;
+  constexpr uint32_t greenOffset=bytes,lightOffset=greenOffset+voxels,beamOffset=lightOffset+2*voxels;
+  erosion=image(VK_FORMAT_R8_UNORM,false,dim);
+  lightField=image(VK_FORMAT_R8G8_UNORM,false,dim);
   clouds=image(VK_FORMAT_R8G8B8A8_UNORM,false,dim);
   static_assert(dim==BeamLayers::side);
   VkFormatProperties support{};
@@ -415,7 +433,7 @@ struct Renderer {
   const bool available=(support.optimalTilingFeatures&needed)==needed;
   const uint32_t edge=available?dim:1;
   beam=image(available?VK_FORMAT_R16_UNORM:VK_FORMAT_R8G8B8A8_UNORM,false,0,edge,BeamLayers::count);
-  Buf staging=buffer(bytes+BeamLayers::texels*sizeof(uint16_t),VK_BUFFER_USAGE_TRANSFER_SRC_BIT,true);
+  Buf staging=buffer(beamOffset+BeamLayers::texels*sizeof(uint16_t),VK_BUFFER_USAGE_TRANSFER_SRC_BIT,true);
   try{
    AAsset* data=AAssetManager_open(files,"clouds.bin",AASSET_MODE_BUFFER);
    if(!data)throw std::runtime_error("Missing clouds.bin");
@@ -423,31 +441,29 @@ struct Renderer {
    AAsset_close(data);
    if(!ok)throw std::runtime_error("Invalid cloud volume");
    auto* pixels=static_cast<uint8_t*>(staging.ptr);
-   if(available)BeamLayers::build(pixels,reinterpret_cast<uint16_t*>(pixels+bytes));
-   else memset(pixels+bytes,0,16);
+   splitCloudChannels(pixels,voxels,pixels+greenOffset,pixels+lightOffset);
+   if(available)BeamLayers::build(pixels,reinterpret_cast<uint16_t*>(pixels+beamOffset));
+   else memset(pixels+beamOffset,0,16);
    cb=flight[0].commands;
    begin();
    VkImageMemoryBarrier change{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
    change.srcQueueFamilyIndex=change.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;
-   change.image=clouds.im;change.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
-   change.newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-   change.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
-   vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&change);
-   VkBufferImageCopy part{};part.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};part.imageExtent={dim,dim,dim};
-   vkCmdCopyBufferToImage(cb,staging.b,clouds.im,change.newLayout,1,&part);
-   change.oldLayout=change.newLayout;change.newLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-   change.srcAccessMask=change.dstAccessMask;change.dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
-   vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,0,0,nullptr,0,nullptr,1,&change);
-   change.image=beam.im;change.subresourceRange.layerCount=BeamLayers::count;
-   change.oldLayout=VK_IMAGE_LAYOUT_UNDEFINED;change.newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-   change.srcAccessMask=0;change.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
-   vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&change);
-   part.bufferOffset=bytes;part.imageExtent={edge,edge,1};part.imageSubresource.layerCount=BeamLayers::count;
-   vkCmdCopyBufferToImage(cb,staging.b,beam.im,change.newLayout,1,&part);
-   change.oldLayout=change.newLayout;change.newLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-   change.srcAccessMask=change.dstAccessMask;change.dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
-   vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,0,0,nullptr,0,nullptr,1,&change);
-   change.subresourceRange.layerCount=1;
+   auto upload=[&](VkImage dst,uint32_t offset,VkExtent3D extent,unsigned layers=1){
+    change.image=dst;change.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,layers};
+    change.oldLayout=VK_IMAGE_LAYOUT_UNDEFINED;change.newLayout=VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+    change.srcAccessMask=0;change.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+    vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,1,&change);
+    VkBufferImageCopy part{};part.bufferOffset=offset;
+    part.imageSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,layers};part.imageExtent=extent;
+    vkCmdCopyBufferToImage(cb,staging.b,dst,change.newLayout,1,&part);
+    change.oldLayout=change.newLayout;change.newLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    change.srcAccessMask=change.dstAccessMask;change.dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
+    vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,0,0,nullptr,0,nullptr,1,&change);
+   };
+   upload(beam.im,beamOffset,{edge,edge,1},BeamLayers::count);
+   upload(clouds.im,0,{dim,dim,dim});
+   upload(erosion.im,greenOffset,{dim,dim,dim});
+   upload(lightField.im,lightOffset,{dim,dim,dim});
    // The first frame rejects history but its descriptor must have a legal layout.
    change.image=target[1].im;change.oldLayout=VK_IMAGE_LAYOUT_UNDEFINED;
    change.srcAccessMask=0;
@@ -459,7 +475,7 @@ struct Renderer {
   drop(staging);
  }
  void descriptors(){
-  VkDescriptorPoolSize poolSizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,6},{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1},{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1}};
+  VkDescriptorPoolSize poolSizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,8},{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1},{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1}};
   VkDescriptorPoolCreateInfo p{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};p.maxSets=3;p.poolSizeCount=rt?3:1;p.pPoolSizes=poolSizes;
   CK(vkCreateDescriptorPool(dev,&p,nullptr,&descPool));
   VkSamplerCreateInfo sam{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};sam.minFilter=sam.magFilter=VK_FILTER_LINEAR;sam.addressModeU=sam.addressModeV=sam.addressModeW=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
@@ -473,9 +489,11 @@ struct Renderer {
    VkDescriptorSetLayoutBinding bindings[]={
     {i?0u:2u,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
     {i?1u:3u,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
+    {4,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
+    {5,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
     {0,VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
     {1,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr}};
-   VkDescriptorSetLayoutCreateInfo l{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};l.bindingCount=accel?4:2;
+   VkDescriptorSetLayoutCreateInfo l{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};l.bindingCount=i?2:accel?6:4;
    l.pBindings=bindings;
    CK(vkCreateDescriptorSetLayout(dev,&l,nullptr,&setLayout));
    VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
@@ -498,12 +516,16 @@ struct Renderer {
    VkWriteDescriptorSetAccelerationStructureKHR as{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR};as.accelerationStructureCount=1;as.pAccelerationStructures=&tlas.h;
    VkDescriptorBufferInfo sb{town.b,0,VK_WHOLE_SIZE};
    VkDescriptorImageInfo beamInfo{cloudSampler,beam.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-   VkWriteDescriptorSet writes[4]{};
+   VkDescriptorImageInfo erosionInfo{cloudSampler,erosion.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+   VkDescriptorImageInfo lightInfo{cloudSampler,lightField.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+   VkWriteDescriptorSet writes[6]{};
    for(unsigned j=0;j<l.bindingCount;j++){
     auto& w=writes[j];w.sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;w.dstSet=rtSet;
     w.dstBinding=bindings[j].binding;w.descriptorType=bindings[j].descriptorType;w.descriptorCount=1;
    }
-   writes[0].pImageInfo=&imageInfo;writes[1].pImageInfo=&beamInfo;writes[2].pNext=&as;writes[3].pBufferInfo=&sb;
+   writes[0].pImageInfo=&imageInfo;writes[1].pImageInfo=&beamInfo;
+   writes[2].pImageInfo=&erosionInfo;writes[3].pImageInfo=&lightInfo;
+   writes[4].pNext=&as;writes[5].pBufferInfo=&sb;
    vkUpdateDescriptorSets(dev,l.bindingCount,writes,0,nullptr);
    }
    VkPushConstantRange range{VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(Frame)};
@@ -568,6 +590,12 @@ struct Renderer {
   VkSemaphoreCreateInfo sem{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};for(auto& f:flight)CK(vkCreateSemaphore(dev,&sem,nullptr,&f.acquired));
   VkFenceCreateInfo f{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};f.flags=VK_FENCE_CREATE_SIGNALED_BIT;for(auto& unit:flight)CK(vkCreateFence(dev,&f,nullptr,&unit.done));
   pass=renderpass(false);present=renderpass(true);
+  if(clocks)try{
+   storeScene=renderpass(false,Boundary::Store);
+   loadSky=renderpass(false,Boundary::Resume);
+  }catch(const std::exception&){
+   __android_log_print(ANDROID_LOG_WARN,"NeonDrive","Optional sky timing unavailable");
+  }
   sent.resize(n);for(uint32_t i=0;i<n;i++){views.push_back(view(imgs[i],sf.format));fbs.push_back(framebuf(present,&views.back(),1,size));CK(vkCreateSemaphore(dev,&sem,nullptr,&sent[i]));}
   depth=image(VK_FORMAT_D32_SFLOAT,true);
   for(int i=0;i<2;i++){
@@ -729,18 +757,23 @@ struct Renderer {
     gpuMs[4]=timeBetween(1,2);
     // Some tile GPUs coalesce all timestamps within a render pass.
     // Don't report that as free geometry or attribute the whole pass to glows.
-    if(timeBetween(3,4)>0 && timeBetween(4,5)>0 && timeBetween(5,6)>0){
+    if(sample[slot].split){
+     // Includes the attachment reload, visible sky, glow draw and final store.
+     // Reflection misses that shade sky stay in the opaque phase.
+     gpuMs[8]=timeBetween(5,7);
+    }else if(reliableDrawTimes(gpuMs[1],timeBetween(3,4),timeBetween(4,5),timeBetween(5,6))){
      if(sample[slot].depth)gpuMs[5]=timeBetween(2,3);
      gpuMs[6]=timeBetween(3,4);gpuMs[7]=timeBetween(4,5);
      gpuMs[8]=timeBetween(5,6);gpuMs[13]=timeBetween(6,7);
-    }
+    }else sceneTimer.merged=true;
     if(sample[slot].effect>=0)gpuMs[9+sample[slot].effect]=timeBetween(8,9);
    }
   }
   // Sample GPU stages once a second. Frame intervals are still measured for
   // every active frame. Driver timestamp commands can disrupt tile overlap.
   recorded[slot]=measure&&clocks&&!preview&&!(keys&8)&&bench!=2&&waitStart>=nextGpuSample;
-  sample[slot]={-1,rays,false};
+  const bool splitSky=loadSky&&sceneTimer.split(recorded[slot]);
+  sample[slot]={-1,rays,false,splitSky};
   if(recorded[slot])nextGpuSample=waitStart+std::chrono::seconds(1);
   bool previousDone=false;
   float uploadWait=0;
@@ -1004,7 +1037,7 @@ struct Renderer {
   Frame probeFrame{};
   for(int post=0;post<=1;post++){
    VkExtent2D ext=post?size:scaled;VkClearValue clears[2]{};clears[1].depthStencil={1,0};
-   VkRenderPassBeginInfo bi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};bi.renderPass=post?present:pass;bi.framebuffer=post?fbs[idx]:fb[slot];
+   VkRenderPassBeginInfo bi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};bi.renderPass=post?present:splitSky?storeScene:pass;bi.framebuffer=post?fbs[idx]:fb[slot];
    bi.renderArea.extent=ext;bi.clearValueCount=post?1:2;bi.pClearValues=clears;vkCmdBeginRenderPass(cb,&bi,VK_SUBPASS_CONTENTS_INLINE);
    VkViewport vp{0,0,float(ext.width),float(ext.height),0,1};vkCmdSetViewport(cb,0,1,&vp);vkCmdSetScissor(cb,0,1,&bi.renderArea);
    // The full-screen pass has no chunk offset. Reuse those two scalar
@@ -1069,7 +1102,18 @@ struct Renderer {
     sample[slot].depth=prefill;
     gpuStamp(3);
     drawOpaque(true);
+    if(splitSky)vkCmdEndRenderPass(cb);
     gpuStamp(5);
+    if(splitSky){
+     VkMemoryBarrier sync{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+     sync.srcAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT|VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+     sync.dstAccessMask=sync.srcAccessMask|VK_ACCESS_COLOR_ATTACHMENT_READ_BIT|VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+     const VkPipelineStageFlags stages=VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT|
+       VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT|VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+     vkCmdPipelineBarrier(cb,stages,stages,0,1,&sync,0,nullptr,0,nullptr);
+     bi.renderPass=loadSky;
+     vkCmdBeginRenderPass(cb,&bi,VK_SUBPASS_CONTENTS_INLINE);
+    }
     if(!preview)vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,skyPipe);
     vkCmdDraw(cb,3,1,dynamicStart+skyFirst,0);
     gpuStamp(6);
@@ -1136,8 +1180,9 @@ struct Renderer {
    vkDestroyDescriptorPool(dev,descPool,nullptr);vkDestroyDescriptorSetLayout(dev,rtLayout,nullptr);vkDestroyDescriptorSetLayout(dev,texLayout,nullptr);
    vkDestroySampler(dev,cloudSampler,nullptr);vkDestroySampler(dev,sampler,nullptr);for(auto f:fb)vkDestroyFramebuffer(dev,f,nullptr);
    for(auto x:fbs)vkDestroyFramebuffer(dev,x,nullptr);for(auto x:views)vkDestroyImageView(dev,x,nullptr);
+   vkDestroyRenderPass(dev,storeScene,nullptr);vkDestroyRenderPass(dev,loadSky,nullptr);
    vkDestroyRenderPass(dev,pass,nullptr);vkDestroyRenderPass(dev,present,nullptr);
-   for(auto i:{target[0],target[1],depth,clouds,beam,testColor,testDepth}){vkDestroyImageView(dev,i.view,nullptr);vkDestroyImage(dev,i.im,nullptr);vkFreeMemory(dev,i.mem,nullptr);}
+   for(auto i:{target[0],target[1],depth,clouds,beam,erosion,lightField,testColor,testDepth}){vkDestroyImageView(dev,i.view,nullptr);vkDestroyImage(dev,i.im,nullptr);vkFreeMemory(dev,i.mem,nullptr);}
    if(tlas.h)destroyAS(dev,tlas.h,nullptr);drop(tlas.storage);
    if(vehicles.h)destroyAS(dev,vehicles.h,nullptr);drop(vehicles.storage);
    for(auto& a:blas){if(a.h)destroyAS(dev,a.h,nullptr);drop(a.storage);}

@@ -2,6 +2,9 @@
 // R: cumulus structure, G: cellular erosion, B: coverage, A: fine turbulence.
 layout(set=0,binding=2) uniform sampler3D atmosphere;
 layout(set=0,binding=3) uniform sampler2DArray beamLayers;
+// Same 128³ texels, split at load time for the high-frequency lookups.
+layout(set=0,binding=4) uniform sampler3D erosion;
+layout(set=0,binding=5) uniform sampler3D lightField;
 const float floorKm=1.04, thickness=1.79;
 vec3 eyeKm(){
  return (pc.eye.xyz+vec3(pc.base.z,0,pc.base.w))*.001;
@@ -18,7 +21,8 @@ float envelope(vec4 s,float layer){
 }
 float field(vec3 uv,float h){
  if(h<=0.||h>=1.)return 0.;
- return clamp(4.*(envelope(textureLod(atmosphere,uv,0.),profile(h))-.052),0.,1.);
+ vec2 rb=textureLod(lightField,uv,0.).rg;
+ return clamp(4.*(envelope(vec4(rb.x,0.,rb.y,0.),profile(h))-.052),0.,1.);
 }
 float density(vec3 uv,float h){
  if(h<=0.||h>=1.)return 0.;
@@ -36,8 +40,8 @@ float density(vec3 uv,float h){
  float partial=coarse+.066*(1.-ripple.g)+.037*(1.-ripple.a);
  if(shape-partial<-.084)return 0.;
  if(shape-partial>.244)return layer;
- vec4 fine=textureLod(atmosphere,uv*12.+.08*ripple.r,0.);
- float erode=partial+.072*(.55-fine.g);
+ float fine=textureLod(erosion,uv*12.+.08*ripple.r,0.).r;
+ float erode=partial+.072*(.55-fine);
  return smoothstep(0.,.255,shape-erode+.051)*layer;
 }
 // Project an oblique shadow through the same volume as the visible cloud base.
@@ -174,7 +178,7 @@ vec3 sky(vec3 v){
    float rho=density(uv,y);
    if(rho<=0.)continue;
    float direct=cloudLight(uv,y);
-   direct*=.82+.34*textureLod(atmosphere,uv*4.+sunDir*.04,0.).g;
+   direct*=.82+.34*textureLod(erosion,uv*4.+sunDir*.04,0.).r;
    float edge=(1.-rho)*forward;
    vec3 lit=ambient*(.69+.7*y+.2*direct);
    lit+=sunlight*halo*(.56+.26*forward+1.28*edge)*direct*(1.-.54*overcast);
