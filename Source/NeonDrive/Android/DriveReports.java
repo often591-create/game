@@ -23,7 +23,7 @@ public final class DriveReports {
         "gpuPrepMs","gpuSceneMs","gpuPostMs","cpuPct","gpuPct","powerW","batteryC",
         "gpuAsMs","gpuCullMs","gpuDepthMs","gpuDynamicMs","gpuWorldMs","gpuSkyMs",
         "probeCloudMs","probeShaftMs","probeReflectionMs","probeShadowMs","gpuGlowEndMs",
-        "cloudCover","rain","gameHour","visibleCars"};
+        "cloudCover","rain","gameHour","visibleCars","gpuSkyBaseMs","gpuOpaqueMs"};
     private static DriveReports instance;
     private final Context app;
     private final File dir,config;
@@ -179,6 +179,7 @@ public final class DriveReports {
                 if(!ue)e.put("cap",a.cap).put("traffic",a.traffic)
                     .put("below45",a.below45).put("below60",a.below60).put("gpuSamples",a.valid[5]);
                 for(int i=0;i<METRICS.length;i++)if(a.valid[i]>0)e.put(METRICS[i],Math.round(10000.*a.sums[i]/a.valid[i])/10000.);
+                if(!ue&&a.valid[26]>0)e.put("skyPairs",a.valid[26]);
                 enqueue(e);sendPending();
             }catch(Exception ignored){status="無法暫存報告";}
         });
@@ -251,7 +252,15 @@ public final class DriveReports {
                     if(p!=peer||!config.isFile())break;
                     String data=read(f);
                     String ack=exchange(p.getString("ip"),p.getString("pin"),p.getString("token"),data);
-                    if(!ack.equals(new JSONObject(data).getString("id")))throw new IOException();
+                    JSONObject report=new JSONObject(data);
+                    // 0.16 receivers reject unknown fields with an empty ACK.
+                    // Retry only on that explicit response, under the same
+                    // pinned session credentials and immutable report ID.
+                    if(ack.isEmpty()&&report.has("skyPairs")){
+                        report.remove("gpuSkyBaseMs");report.remove("gpuOpaqueMs");report.remove("skyPairs");
+                        ack=exchange(p.getString("ip"),p.getString("pin"),p.getString("token"),report.toString());
+                    }
+                    if(!ack.equals(report.getString("id")))throw new IOException();
                     f.delete();status="最近送達 "+android.text.format.DateFormat.format("HH:mm:ss",System.currentTimeMillis());
                 }
             }catch(Exception ignored){

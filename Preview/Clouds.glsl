@@ -2,7 +2,8 @@
 // R: cumulus structure, G: cellular erosion, B: coverage, A: fine turbulence.
 layout(set=0,binding=2) uniform sampler3D atmosphere;
 layout(set=0,binding=3) uniform sampler2DArray beamLayers;
-// Same 128³ texels, split at load time for the high-frequency lookups.
+// The three volumes store XZY. Apply wind, offsets and noise in world
+// coordinates before swizzling. The 2D beam slices already have XZ rows.
 layout(set=0,binding=4) uniform sampler3D erosion;
 layout(set=0,binding=5) uniform sampler3D lightField;
 const float floorKm=1.04, thickness=1.79;
@@ -21,13 +22,13 @@ float envelope(vec4 s,float layer){
 }
 float field(vec3 uv,float h){
  if(h<=0.||h>=1.)return 0.;
- vec2 rb=textureLod(lightField,uv,0.).rg;
+ vec2 rb=textureLod(lightField,uv.xzy,0.).rg;
  return clamp(4.*(envelope(vec4(rb.x,0.,rb.y,0.),profile(h))-.052),0.,1.);
 }
 float density(vec3 uv,float h){
  if(h<=0.||h>=1.)return 0.;
  float layer=profile(h);
- vec4 s=textureLod(atmosphere,uv,0.);
+ vec4 s=textureLod(atmosphere,uv.xzy,0.);
  float shape=envelope(s,layer);
  if(shape<=0.)return 0.;
  // The filtered UNORM channels stay in [0,1]. Remaining erosion is in
@@ -36,11 +37,11 @@ float density(vec3 uv,float h){
  float coarse=.099*(1.-s.g);
  if(shape-coarse<-.084)return 0.;
  if(shape-coarse>.347)return layer;
- vec4 ripple=textureLod(atmosphere,uv*4.+.14*s.a,0.);
+ vec4 ripple=textureLod(atmosphere,(uv*4.+.14*s.a).xzy,0.);
  float partial=coarse+.066*(1.-ripple.g)+.037*(1.-ripple.a);
  if(shape-partial<-.084)return 0.;
  if(shape-partial>.244)return layer;
- float fine=textureLod(erosion,uv*12.+.08*ripple.r,0.).r;
+ float fine=textureLod(erosion,(uv*12.+.08*ripple.r).xzy,0.).r;
  float erode=partial+.072*(.55-fine);
  return smoothstep(0.,.255,shape-erode+.051)*layer;
 }
@@ -154,7 +155,7 @@ vec3 sky(vec3 v){
  // Stretch the spatial domain before wind advection. Over 100 km each
  // horizontal axis spans an integer count of the repeating texture.
  vec3 high=cloudUV((eye+v*(6.4/max(.05,h)))*vec3(.4,.3,1.8));
- vec4 cirrus=textureLod(atmosphere,high,0.);
+ vec4 cirrus=textureLod(atmosphere,high.xzy,0.);
  float veil=smoothstep(.57,.89,.56*cirrus.a+.44*cirrus.b);
  c=mix(c,rim,.29*veil);
  c=mix(c,farAir,overcast*.54);
@@ -164,6 +165,7 @@ vec3 sky(vec3 v){
  vec3 ambient=mix(vec3(.039,.066,.143),mix(vec3(.316,.266,.349),vec3(.301,.213,.309),evening),dusk);
  ambient=mix(ambient,vec3(.392,.514,.656),day);
  ambient*=1.-.44*overcast;
+#ifndef SKY_REFERENCE
  if(h>.038&&nearKm<farKm){
   const int samples=56;
   float ds=(farKm-nearKm)/float(samples);
@@ -178,7 +180,7 @@ vec3 sky(vec3 v){
    float rho=density(uv,y);
    if(rho<=0.)continue;
    float direct=cloudLight(uv,y);
-   direct*=.82+.34*textureLod(erosion,uv*4.+sunDir*.04,0.).r;
+   direct*=.82+.34*textureLod(erosion,(uv*4.+sunDir*.04).xzy,0.).r;
    float edge=(1.-rho)*forward;
    vec3 lit=ambient*(.69+.7*y+.2*direct);
    lit+=sunlight*halo*(.56+.26*forward+1.28*edge)*direct*(1.-.54*overcast);
@@ -190,6 +192,7 @@ vec3 sky(vec3 v){
   }
   c=mix(c,scatter+c*transmit,smoothstep(.038,.105,h));
  }
+#endif
 #ifndef CLOUD_PROBE
  if(halo>.01&&r<1.65){
   float air=shafts(eye,v,min(nearKm,10.),jitter);

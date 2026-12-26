@@ -43,6 +43,12 @@ class ReceiverTest(unittest.TestCase):
         self.assertFalse(validate({**item,"below45":231}))
         self.assertFalse(validate({**item,"below60":251}))
         self.assertFalse(validate({**item,"below45":"n/a"}))
+        pair=dict(item,gpuSkyMs=35.6,gpuSkyBaseMs=2.3,gpuOpaqueMs=43,skyPairs=2)
+        self.assertTrue(validate(pair))
+        self.assertFalse(validate({**pair,"skyPairs":11}))
+        self.assertFalse(validate({**pair,"gpuOpaqueMs":-1}))
+        self.assertFalse(validate({**item,"gpuSkyBaseMs":1}))
+        self.assertTrue(validate({**pair,"gpuSkyMs":2.1}))  # preserve noisy negative deltas
 
 
 if __name__=="__main__":

@@ -24,7 +24,7 @@ HOME = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "NeonDrive" / "Receiv
 CLOCKS = "fenceMs acquireMs recordMs presentMs gpuPrepMs gpuSceneMs gpuPostMs cpuPct gpuPct powerW batteryC".split()
 EFFECTS = set(("gpuAsMs gpuCullMs gpuDepthMs gpuDynamicMs gpuWorldMs gpuSkyMs "
                "probeCloudMs probeShaftMs probeReflectionMs probeShadowMs gpuGlowEndMs "
-               "cloudCover rain gameHour visibleCars below45 below60 gpuSamples").split())
+               "cloudCover rain gameHour visibleCars below45 below60 gpuSamples gpuSkyBaseMs gpuOpaqueMs skyPairs").split())
 BASE = {"id", "app", "version", "sdk", "model", "at", "kind"}
 FRAMES = set("mode width height frames ms fps low1 worstMs over100".split())
 EXIT = {"reason", "status", "pssKB"}
@@ -72,6 +72,15 @@ def validate(obj):
         allowed = required | set(CLOCKS)
         if obj["app"]=="vulkan":
             allowed |= EFFECTS
+            if {"skyPairs","gpuSkyBaseMs","gpuOpaqueMs"} & obj.keys():
+                if not {"gpuSkyMs","gpuSkyBaseMs","gpuOpaqueMs"} <= obj.keys():
+                    return False
+                if type(obj.get("skyPairs")) is not int or type(obj.get("gpuSamples")) is not int:
+                    return False
+                if not 0 < obj["skyPairs"] <= obj["gpuSamples"]:
+                    return False
+                if any(type(obj[k]) not in (int,float) or obj[k]<0 for k in ("gpuSkyBaseMs","gpuSkyMs","gpuOpaqueMs")):
+                    return False
             if "below45" in obj or "below60" in obj:
                 if not all(type(obj.get(k)) is int for k in ("below45","below60","frames")):
                     return False
@@ -150,6 +159,9 @@ class Inbox:
                     for key,label in (("gpuWorldMs","道路建築"),("gpuSkyMs","天空"),("gpuDynamicMs","動態物件")):
                         if key in obj:
                             msg += f"　{label} {obj[key]:.2f} ms"
+                    if "skyPairs" in obj:
+                        delta=obj["gpuSkyMs"]-obj["gpuSkyBaseMs"]
+                        msg += f'　體積雲差值 {delta:+.2f} ms（{obj["skyPairs"]} 組）　不透明場景 {obj["gpuOpaqueMs"]:.2f} ms'
                 print(time.strftime("%H:%M:%S"),obj["app"],msg,flush=True)
             return obj["id"]
 

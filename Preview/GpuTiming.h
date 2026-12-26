@@ -1,12 +1,11 @@
 #pragma once
 namespace ND {
 struct SceneTimer {
- bool merged=false;
  unsigned phase=0;
  bool split(bool measured){
-  // Try once to detect coalescing, then at most once per four samples.
-  // Restore automatic detection whenever the renderer is recreated.
-  return measured && (phase++%4==0) && merged;
+  // One matched pair every six measured samples. No diagnostic work
+  // during ordinary unpaired play or in menus.
+  return measured && phase++%6==0;
  }
 };
 // Values in milliseconds. Tile renderers may account for the entire pass

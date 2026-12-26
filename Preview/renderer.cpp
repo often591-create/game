@@ -126,16 +126,16 @@ struct Renderer {
  struct Flight {VkCommandBuffer commands{};VkFence done{};VkSemaphore acquired{};};
  Flight flight[2];unsigned frameNo=0;
  VkQueryPool clocks{};uint64_t tickMask=0;double tickMs=0;bool recorded[2]{};
- static constexpr unsigned marks=10;
+ static constexpr unsigned marks=11;
  struct Sample { int effect=-1,ray=0; bool depth=false,split=false; };
  Sample sample[2]; unsigned nextEffect=0;
  SceneTimer sceneTimer;
- VkRenderPass storeScene{},loadSky{};
+ VkRenderPass storeScene{},loadSky{},measureSky{};
  VkRenderPass pass{},present{};VkPipelineLayout layout{},screenLayout{};VkPipeline pipe{},screen{},decal{},rayPipe{},depthOnly{};
  VkDescriptorPool descPool{};VkDescriptorSetLayout rtLayout{},texLayout{};VkDescriptorSet rtSet{},texSet[2]{};
  Img beam{},erosion{},lightField{},testColor{},testDepth{};
  VkFramebuffer testFb{};
- VkPipeline skyPipe{},probePipe{},rayProbe{};
+ VkPipeline skyPipe{},probePipe{},rayProbe{},baseSkyPipe{};
  Img target[2],depth,clouds;VkSampler sampler{},cloudSampler{};VkFramebuffer fb[2]{};Buf town,instances,scratch;VkDeviceAddress scratchAddress{};
  // Each frame has its own host-visible instance region and vertex range.
  // GPU scratch and acceleration structures are ordered by begin() and configure().
@@ -354,7 +354,7 @@ struct Renderer {
   VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};ai.memoryTypeIndex=memType(req.memoryTypeBits,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);ai.allocationSize=req.size;
   CK(vkAllocateMemory(dev,&ai,nullptr,&i.mem));CK(vkBindImageMemory(dev,i.im,i.mem,0));i.view=view(i.im,format,isZ,volume!=0,layers);return i;
  }
- enum class Boundary { Normal, Store, Resume };
+ enum class Boundary { Normal, Store, Resume, Measure };
  VkRenderPass renderpass(bool final,Boundary boundary=Boundary::Normal){
   VkAttachmentDescription at[2]{};at[0].format=final?sf.format:VK_FORMAT_R8G8B8A8_UNORM;at[0].samples=VK_SAMPLE_COUNT_1_BIT;
   at[0].loadOp=VK_ATTACHMENT_LOAD_OP_CLEAR;at[0].storeOp=VK_ATTACHMENT_STORE_OP_STORE;at[0].stencilLoadOp=VK_ATTACHMENT_LOAD_OP_DONT_CARE;at[0].stencilStoreOp=VK_ATTACHMENT_STORE_OP_DONT_CARE;
@@ -362,10 +362,11 @@ struct Renderer {
   at[1]=at[0];at[1].format=VK_FORMAT_D32_SFLOAT;at[1].storeOp=VK_ATTACHMENT_STORE_OP_DONT_CARE;at[1].finalLayout=VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
   // Compatible passes use the same formats, subpass and dependencies.
   // Only the diagnostic frame stores the full-resolution depth attachment.
-  if(boundary==Boundary::Store){
+  if(boundary==Boundary::Store||boundary==Boundary::Measure){
    at[0].finalLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
    at[1].storeOp=VK_ATTACHMENT_STORE_OP_STORE;
-  }else if(boundary==Boundary::Resume){
+  }
+  if(boundary==Boundary::Resume||boundary==Boundary::Measure){
    at[0].loadOp=at[1].loadOp=VK_ATTACHMENT_LOAD_OP_LOAD;
    at[0].initialLayout=VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
    at[1].initialLayout=VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
@@ -388,11 +389,11 @@ struct Renderer {
   AAsset_read(asset,src.data(),info.codeSize);AAsset_close(asset);info.pCode=src.data();
   VkShaderModule result;CK(vkCreateShaderModule(dev,&info,nullptr,&result));return result;
  }
- enum class Pass { Surface, RaySurface, Depth, Glow, Post, Sky, Probe, RayProbe };
+ enum class Pass { Surface, RaySurface, Depth, Glow, Post, Sky, SkyBase, Probe, RayProbe };
  VkPipeline pipeline(Pass kind){
   const bool post=kind==Pass::Post, glow=kind==Pass::Glow, depthPass=kind==Pass::Depth;
   VkShaderModule vs=shader(post?"post.vert.spv":"street.vert.spv"),fs=depthPass?VK_NULL_HANDLE:shader(post?"post.frag.spv":glow?"traffic.frag.spv":
-     kind==Pass::Sky?"sky.spv":kind==Pass::Probe?"effect.spv":kind==Pass::RayProbe?"effect_rt.spv":kind==Pass::RaySurface?"rt.spv":"street.frag.spv");
+     kind==Pass::SkyBase?"sky_base.spv":kind==Pass::Sky?"sky.spv":kind==Pass::Probe?"effect.spv":kind==Pass::RayProbe?"effect_rt.spv":kind==Pass::RaySurface?"rt.spv":"street.frag.spv");
   VkPipelineShaderStageCreateInfo stages[2]{};
   for(int j=0;j<2;j++){auto& s=stages[j];s.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;s.module=j?fs:vs;s.pName="main";s.stage=j?VK_SHADER_STAGE_FRAGMENT_BIT:VK_SHADER_STAGE_VERTEX_BIT;}
   VkVertexInputBindingDescription bind{0,sizeof(V),VK_VERTEX_INPUT_RATE_VERTEX};
@@ -441,9 +442,11 @@ struct Renderer {
    AAsset_close(data);
    if(!ok)throw std::runtime_error("Invalid cloud volume");
    auto* pixels=static_cast<uint8_t*>(staging.ptr);
-   splitCloudChannels(pixels,voxels,pixels+greenOffset,pixels+lightOffset);
    if(available)BeamLayers::build(pixels,reinterpret_cast<uint16_t*>(pixels+beamOffset));
    else memset(pixels+beamOffset,0,16);
+   // BeamLayers consumes the XYZ asset. Only the three 3D textures use XZY.
+   horizontalCloudSlices(pixels,dim);
+   splitCloudChannels(pixels,voxels,pixels+greenOffset,pixels+lightOffset);
    cb=flight[0].commands;
    begin();
    VkImageMemoryBarrier change{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
@@ -593,6 +596,7 @@ struct Renderer {
   if(clocks)try{
    storeScene=renderpass(false,Boundary::Store);
    loadSky=renderpass(false,Boundary::Resume);
+   measureSky=renderpass(false,Boundary::Measure);
   }catch(const std::exception&){
    __android_log_print(ANDROID_LOG_WARN,"NeonDrive","Optional sky timing unavailable");
   }
@@ -616,6 +620,11 @@ struct Renderer {
   pipe=pipeline(Pass::Surface);screen=pipeline(Pass::Post);decal=pipeline(Pass::Glow);
   if(rt)rayPipe=pipeline(Pass::RaySurface);
   skyPipe=pipeline(Pass::Sky);
+  if(measureSky)try{
+   baseSkyPipe=pipeline(Pass::SkyBase);
+  }catch(const std::exception&){
+   __android_log_print(ANDROID_LOG_WARN,"NeonDrive","Sky control pipeline unavailable");
+  }
   if(clocks)try{
    testColor=image(VK_FORMAT_R8G8B8A8_UNORM,false,0,64);
    testDepth=image(VK_FORMAT_D32_SFLOAT,true,0,64);
@@ -744,13 +753,13 @@ struct Renderer {
   auto ms=[](auto dt){return std::chrono::duration<float,std::milli>(dt).count();};
   CK(vkWaitForFences(dev,1,&fence,VK_TRUE,UINT64_MAX));
   float waitMs=ms(Time::now()-waitStart);
-  float gpuMs[14];
-  std::fill_n(gpuMs,14,-1.f);
+  float gpuMs[16];
+  std::fill_n(gpuMs,16,-1.f);
   const uint32_t first=slot*marks;
   // Read the completed slot only. No query WAIT flag or new CPU fence.
   if(measure&&recorded[slot]&&sample[slot].ray==rays){
    uint64_t ticks[marks]{};
-   if(vkGetQueryPoolResults(dev,clocks,first,marks,sizeof(ticks),ticks,sizeof(uint64_t),VK_QUERY_RESULT_64_BIT)==VK_SUCCESS){
+   if(vkGetQueryPoolResults(dev,clocks,first,sample[slot].split?marks:marks-1,sizeof(ticks),ticks,sizeof(uint64_t),VK_QUERY_RESULT_64_BIT)==VK_SUCCESS){
     auto timeBetween=[&](unsigned a,unsigned b){return float(((ticks[b]-ticks[a])&tickMask)*tickMs);};
     gpuMs[0]=timeBetween(0,2);gpuMs[1]=timeBetween(2,7);gpuMs[2]=timeBetween(7,8);
     if(rays)gpuMs[3]=timeBetween(0,1);
@@ -758,21 +767,27 @@ struct Renderer {
     // Some tile GPUs coalesce all timestamps within a render pass.
     // Don't report that as free geometry or attribute the whole pass to glows.
     if(sample[slot].split){
-     // Includes the attachment reload, visible sky, glow draw and final store.
-     // Reflection misses that shade sky stay in the opaque phase.
-     gpuMs[8]=timeBetween(5,7);
+     // Equal coverage, camera, depth, attachment traffic and shafts. Only
+     // the main volume march differs. Report both raw values without clamping
+     // the difference. Opaque shading still includes reflection misses.
+     float base=timeBetween(5,10),full=timeBetween(10,6);
+     if(base>0&&full>0){
+      gpuMs[14]=base;gpuMs[8]=full;gpuMs[15]=timeBetween(2,5);
+      gpuMs[13]=timeBetween(6,7);
+     }
     }else if(reliableDrawTimes(gpuMs[1],timeBetween(3,4),timeBetween(4,5),timeBetween(5,6))){
      if(sample[slot].depth)gpuMs[5]=timeBetween(2,3);
      gpuMs[6]=timeBetween(3,4);gpuMs[7]=timeBetween(4,5);
-     gpuMs[8]=timeBetween(5,6);gpuMs[13]=timeBetween(6,7);
-    }else sceneTimer.merged=true;
+     if(!baseSkyPipe)gpuMs[8]=timeBetween(5,6);
+     gpuMs[13]=timeBetween(6,7);
+    }
     if(sample[slot].effect>=0)gpuMs[9+sample[slot].effect]=timeBetween(8,9);
    }
   }
   // Sample GPU stages once a second. Frame intervals are still measured for
   // every active frame. Driver timestamp commands can disrupt tile overlap.
   recorded[slot]=measure&&clocks&&!preview&&!(keys&8)&&bench!=2&&waitStart>=nextGpuSample;
-  const bool splitSky=loadSky&&sceneTimer.split(recorded[slot]);
+  const bool splitSky=baseSkyPipe&&sceneTimer.split(recorded[slot]);
   sample[slot]={-1,rays,false,splitSky};
   if(recorded[slot])nextGpuSample=waitStart+std::chrono::seconds(1);
   bool previousDone=false;
@@ -1104,19 +1119,32 @@ struct Renderer {
     drawOpaque(true);
     if(splitSky)vkCmdEndRenderPass(cb);
     gpuStamp(5);
-    if(splitSky){
+    auto resume=[&](VkRenderPass next){
      VkMemoryBarrier sync{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
      sync.srcAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT|VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
      sync.dstAccessMask=sync.srcAccessMask|VK_ACCESS_COLOR_ATTACHMENT_READ_BIT|VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
      const VkPipelineStageFlags stages=VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT|
        VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT|VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
      vkCmdPipelineBarrier(cb,stages,stages,0,1,&sync,0,nullptr,0,nullptr);
-     bi.renderPass=loadSky;
+     bi.renderPass=next;
      vkCmdBeginRenderPass(cb,&bi,VK_SUBPASS_CONTENTS_INLINE);
+    };
+    if(splitSky){
+     // The reference is overwritten by the real sky before post or history.
+     // Both draws use z=1 and LESS_OR_EQUAL, so the opaque depth mask is
+     // unchanged. Glows are composited only after the second draw.
+     resume(measureSky);
+     vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,baseSkyPipe);
+     vkCmdDraw(cb,3,1,dynamicStart+skyFirst,0);
+     vkCmdEndRenderPass(cb);
+     gpuStamp(10);
+     resume(measureSky);
     }
     if(!preview)vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,skyPipe);
     vkCmdDraw(cb,3,1,dynamicStart+skyFirst,0);
+    if(splitSky)vkCmdEndRenderPass(cb);
     gpuStamp(6);
+    if(splitSky)resume(loadSky);
     if(!glows.empty()){
      vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,decal);
      vkCmdDraw(cb,uint32_t(glows.size()),1,dynamicStart+opaqueCount,0);
@@ -1164,7 +1192,7 @@ struct Renderer {
    stage.nextDistance(),stage.nextLane(),sim.offset,previous,frameMs,float(lamps.raised),
    waitMs+uploadWait,ms(now-acquireStart),ms(presentStart-now)-uploadWait,presentMs,gpuMs[0],gpuMs[1],gpuMs[2],
    gpuMs[3],gpuMs[4],gpuMs[5],gpuMs[6],gpuMs[7],gpuMs[8],gpuMs[9],gpuMs[10],gpuMs[11],gpuMs[12],gpuMs[13],
-   cloud,rain,hour,static_cast<float>(shown)};
+   cloud,rain,hour,static_cast<float>(shown),gpuMs[14],gpuMs[15]};
   static_assert(sizeof(data)==tw_neondrive_Main_METRICS*sizeof(float));
   memcpy(stats,data,sizeof(data));
  }
@@ -1173,14 +1201,14 @@ struct Renderer {
    vkDeviceWaitIdle(dev);
    if(clocks)vkDestroyQueryPool(dev,clocks,nullptr);
    vkDestroyFramebuffer(dev,testFb,nullptr);
-   for(auto p:{skyPipe,probePipe,rayProbe})vkDestroyPipeline(dev,p,nullptr);
+   for(auto p:{skyPipe,probePipe,rayProbe,baseSkyPipe})vkDestroyPipeline(dev,p,nullptr);
    vkDestroyPipeline(dev,depthOnly,nullptr);vkDestroyPipeline(dev,rayPipe,nullptr);
    vkDestroyPipeline(dev,decal,nullptr);vkDestroyPipeline(dev,pipe,nullptr);vkDestroyPipeline(dev,screen,nullptr);
    vkDestroyPipelineLayout(dev,layout,nullptr);vkDestroyPipelineLayout(dev,screenLayout,nullptr);
    vkDestroyDescriptorPool(dev,descPool,nullptr);vkDestroyDescriptorSetLayout(dev,rtLayout,nullptr);vkDestroyDescriptorSetLayout(dev,texLayout,nullptr);
    vkDestroySampler(dev,cloudSampler,nullptr);vkDestroySampler(dev,sampler,nullptr);for(auto f:fb)vkDestroyFramebuffer(dev,f,nullptr);
    for(auto x:fbs)vkDestroyFramebuffer(dev,x,nullptr);for(auto x:views)vkDestroyImageView(dev,x,nullptr);
-   vkDestroyRenderPass(dev,storeScene,nullptr);vkDestroyRenderPass(dev,loadSky,nullptr);
+   vkDestroyRenderPass(dev,measureSky,nullptr);vkDestroyRenderPass(dev,storeScene,nullptr);vkDestroyRenderPass(dev,loadSky,nullptr);
    vkDestroyRenderPass(dev,pass,nullptr);vkDestroyRenderPass(dev,present,nullptr);
    for(auto i:{target[0],target[1],depth,clouds,beam,erosion,lightField,testColor,testDepth}){vkDestroyImageView(dev,i.view,nullptr);vkDestroyImage(dev,i.im,nullptr);vkFreeMemory(dev,i.mem,nullptr);}
    if(tlas.h)destroyAS(dev,tlas.h,nullptr);drop(tlas.storage);
