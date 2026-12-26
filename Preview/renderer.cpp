@@ -126,8 +126,8 @@ struct Renderer {
  struct Flight {VkCommandBuffer commands{};VkFence done{};VkSemaphore acquired{};};
  Flight flight[2];unsigned frameNo=0;
  VkQueryPool clocks{};uint64_t tickMask=0;double tickMs=0;bool recorded[2]{};
- static constexpr unsigned marks=11;
- struct Sample { int effect=-1,ray=0; bool depth=false,split=false; };
+ static constexpr unsigned marks=12;
+ struct Sample { int effect=-1,ray=0; bool depth=false,split=false,reflection=false; };
  Sample sample[2]; unsigned nextEffect=0;
  SceneTimer sceneTimer;
  VkRenderPass storeScene{},loadSky{},measureSky{};
@@ -135,7 +135,7 @@ struct Renderer {
  VkDescriptorPool descPool{};VkDescriptorSetLayout rtLayout{},texLayout{};VkDescriptorSet rtSet{},texSet[2]{};
  Img beam{},erosion{},lightField{},testColor{},testDepth{};
  VkFramebuffer testFb{};
- VkPipeline skyPipe{},probePipe{},rayProbe{},baseSkyPipe{};
+ VkPipeline skyPipe{},probePipe{},rayProbe{},baseSkyPipe{},roadPipe{},solidPipe{},controlPipe{};
  Img target[2],depth,clouds;VkSampler sampler{},cloudSampler{};VkFramebuffer fb[2]{};Buf town,instances,scratch;VkDeviceAddress scratchAddress{};
  // Each frame has its own host-visible instance region and vertex range.
  // GPU scratch and acceleration structures are ordered by begin() and configure().
@@ -389,10 +389,11 @@ struct Renderer {
   AAsset_read(asset,src.data(),info.codeSize);AAsset_close(asset);info.pCode=src.data();
   VkShaderModule result;CK(vkCreateShaderModule(dev,&info,nullptr,&result));return result;
  }
- enum class Pass { Surface, RaySurface, Depth, Glow, Post, Sky, SkyBase, Probe, RayProbe };
+ enum class Pass { Surface, RaySurface, Road, Solid, Control, Depth, Glow, Post, Sky, SkyBase, Probe, RayProbe };
  VkPipeline pipeline(Pass kind){
   const bool post=kind==Pass::Post, glow=kind==Pass::Glow, depthPass=kind==Pass::Depth;
   VkShaderModule vs=shader(post?"post.vert.spv":"street.vert.spv"),fs=depthPass?VK_NULL_HANDLE:shader(post?"post.frag.spv":glow?"traffic.frag.spv":
+     kind==Pass::Road?"rt_road.spv":kind==Pass::Solid?"rt_solid.spv":kind==Pass::Control?"rt_control.spv":
      kind==Pass::SkyBase?"sky_base.spv":kind==Pass::Sky?"sky.spv":kind==Pass::Probe?"effect.spv":kind==Pass::RayProbe?"effect_rt.spv":kind==Pass::RaySurface?"rt.spv":"street.frag.spv");
   VkPipelineShaderStageCreateInfo stages[2]{};
   for(int j=0;j<2;j++){auto& s=stages[j];s.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;s.module=j?fs:vs;s.pName="main";s.stage=j?VK_SHADER_STAGE_FRAGMENT_BIT:VK_SHADER_STAGE_VERTEX_BIT;}
@@ -405,6 +406,10 @@ struct Renderer {
   VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};rs.lineWidth=1;rs.polygonMode=VK_POLYGON_MODE_FILL;
   VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};ms.rasterizationSamples=VK_SAMPLE_COUNT_1_BIT;
   VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};ds.depthTestEnable=ds.depthWriteEnable=!post;ds.depthCompareOp=VK_COMPARE_OP_LESS_OR_EQUAL;
+  // Reuse prepass depth without rewriting it. Retain the original
+  // LESS_OR_EQUAL test to avoid holes at near-equal depths.
+  if(kind==Pass::Road||kind==Pass::Solid||kind==Pass::Control||
+     kind==Pass::Sky||kind==Pass::SkyBase)ds.depthWriteEnable=false;
   VkPipelineColorBlendAttachmentState blend{};blend.colorWriteMask=depthPass?0:15;
   if(glow){
    ds.depthWriteEnable=false;
@@ -618,7 +623,16 @@ struct Renderer {
   if(rt)acceleration();
   uploadClouds();descriptors();
   pipe=pipeline(Pass::Surface);screen=pipeline(Pass::Post);decal=pipeline(Pass::Glow);
-  if(rt)rayPipe=pipeline(Pass::RaySurface);
+  if(rt){
+   rayPipe=pipeline(Pass::RaySurface);
+   try{
+    roadPipe=pipeline(Pass::Road);
+    solidPipe=pipeline(Pass::Solid);
+    if(measureSky)controlPipe=pipeline(Pass::Control);
+   }catch(const std::exception& e){
+    __android_log_print(ANDROID_LOG_WARN,"NeonDrive","Optional RT specialization unavailable: %s",e.what());
+   }
+  }
   skyPipe=pipeline(Pass::Sky);
   if(measureSky)try{
    baseSkyPipe=pipeline(Pass::SkyBase);
@@ -753,20 +767,25 @@ struct Renderer {
   auto ms=[](auto dt){return std::chrono::duration<float,std::milli>(dt).count();};
   CK(vkWaitForFences(dev,1,&fence,VK_TRUE,UINT64_MAX));
   float waitMs=ms(Time::now()-waitStart);
-  float gpuMs[16];
-  std::fill_n(gpuMs,16,-1.f);
+  float gpuMs[18];
+  std::fill_n(gpuMs,18,-1.f);
   const uint32_t first=slot*marks;
   // Read the completed slot only. No query WAIT flag or new CPU fence.
   if(measure&&recorded[slot]&&sample[slot].ray==rays){
    uint64_t ticks[marks]{};
-   if(vkGetQueryPoolResults(dev,clocks,first,sample[slot].split?marks:marks-1,sizeof(ticks),ticks,sizeof(uint64_t),VK_QUERY_RESULT_64_BIT)==VK_SUCCESS){
+   if(vkGetQueryPoolResults(dev,clocks,first,sample[slot].reflection?marks:sample[slot].split?11:10,sizeof(ticks),ticks,sizeof(uint64_t),VK_QUERY_RESULT_64_BIT)==VK_SUCCESS){
     auto timeBetween=[&](unsigned a,unsigned b){return float(((ticks[b]-ticks[a])&tickMask)*tickMs);};
     gpuMs[0]=timeBetween(0,2);gpuMs[1]=timeBetween(2,7);gpuMs[2]=timeBetween(7,8);
     if(rays)gpuMs[3]=timeBetween(0,1);
     gpuMs[4]=timeBetween(1,2);
     // Some tile GPUs coalesce all timestamps within a render pass.
     // Don't report that as free geometry or attribute the whole pass to glows.
-    if(sample[slot].split){
+    if(sample[slot].reflection){
+     // Match load/store and geometry in both brackets. Scene duration is
+     // the actual sampled cost, including the diagnostic replay.
+     float base=timeBetween(10,11),full=timeBetween(11,5);
+     if(base>0&&full>0){gpuMs[16]=base;gpuMs[17]=full;}
+    }else if(sample[slot].split){
      // Equal coverage, camera, depth, attachment traffic and shafts. Only
      // the main volume march differs. Report both raw values without clamping
      // the difference. Opaque shading still includes reflection misses.
@@ -787,8 +806,8 @@ struct Renderer {
   // Sample GPU stages once a second. Frame intervals are still measured for
   // every active frame. Driver timestamp commands can disrupt tile overlap.
   recorded[slot]=measure&&clocks&&!preview&&!(keys&8)&&bench!=2&&waitStart>=nextGpuSample;
-  const bool splitSky=baseSkyPipe&&sceneTimer.split(recorded[slot]);
-  sample[slot]={-1,rays,false,splitSky};
+  const bool split=baseSkyPipe&&sceneTimer.split(recorded[slot]);
+  sample[slot]={-1,rays,false,split};
   if(recorded[slot])nextGpuSample=waitStart+std::chrono::seconds(1);
   bool previousDone=false;
   float uploadWait=0;
@@ -1048,11 +1067,14 @@ struct Renderer {
   if(!refined&&!preview&&!touring)prepareCity(slot,X,Z,sa,ca,tanFov,reference);
   if(refined&&recorded[slot])__android_log_print(ANDROID_LOG_INFO,"NeonDrive",
     "Visibility draws=%u outside=%u hidden=%u vertices/pass",fine.count,fine.outside,fine.hidden);
+  const bool splitReflection=split&&sceneTimer.reflectionTurn()&&controlPipe&&rt&&rays&&!reference;
+  const bool splitSky=split&&!splitReflection;
+  sample[slot].reflection=splitReflection;
   gpuStamp(2);
   Frame probeFrame{};
   for(int post=0;post<=1;post++){
    VkExtent2D ext=post?size:scaled;VkClearValue clears[2]{};clears[1].depthStencil={1,0};
-   VkRenderPassBeginInfo bi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};bi.renderPass=post?present:splitSky?storeScene:pass;bi.framebuffer=post?fbs[idx]:fb[slot];
+   VkRenderPassBeginInfo bi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};bi.renderPass=post?present:split?storeScene:pass;bi.framebuffer=post?fbs[idx]:fb[slot];
    bi.renderArea.extent=ext;bi.clearValueCount=post?1:2;bi.pClearValues=clears;vkCmdBeginRenderPass(cb,&bi,VK_SUBPASS_CONTENTS_INLINE);
    VkViewport vp{0,0,float(ext.width),float(ext.height),0,1};vkCmdSetViewport(cb,0,1,&vp);vkCmdSetScissor(cb,0,1,&bi.renderArea);
    // The full-screen pass has no chunk offset. Reuse those two scalar
@@ -1100,25 +1122,27 @@ struct Renderer {
    if(post)vkCmdDraw(cb,3,1,0,0);
    else{
     VkDeviceSize off=0;vkCmdBindVertexBuffers(cb,0,1,&town.b,&off);
-    auto drawOpaque=[&](bool profile){
+    auto drawOpaque=[&](bool profile,bool control=false){
      if(refined)drawFine(slot,0,movingDraws);
      else vkCmdDraw(cb,opaqueCount,1,dynamicStart,0);
      if(profile)gpuStamp(4);
-     if(refined)drawFine(slot,movingDraws,fine.count);
+     if(refined&&(profile||control)&&prefill&&roadPipe&&solidPipe){
+      // No sorting: preserve coplanar ties. Adjacent compatible indirect
+      // commands share one shader bind and one multi-draw.
+      for(unsigned start=movingDraws;start<fine.count;){
+       auto family=fine.families[start];
+       unsigned end=start+1;
+       while(end<fine.count&&fine.families[end]==family)++end;
+       VkPipeline p=family==Visibility::Solid?solidPipe:control?controlPipe:
+                    family==Visibility::Road?roadPipe:rayPipe;
+       vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,p);
+       drawFine(slot,start,end);
+       start=end;
+      }
+     }else if(refined)drawFine(slot,movingDraws,fine.count);
      else if(!preview&&touring)vkCmdDraw(cb,roadVertices,1,Stream::maxVertices,0);
      else if(!preview)drawCity(slot,reference);
     };
-    if(prefill){
-     drawOpaque(false);
-     vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,rayPipe);
-    }
-    // LESS_OR_EQUAL keeps ties in the original order. Early tests now reject
-    // hidden surfaces before expensive fragment work. Draw sky and decals once.
-    sample[slot].depth=prefill;
-    gpuStamp(3);
-    drawOpaque(true);
-    if(splitSky)vkCmdEndRenderPass(cb);
-    gpuStamp(5);
     auto resume=[&](VkRenderPass next){
      VkMemoryBarrier sync{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
      sync.srcAccessMask=VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT|VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
@@ -1129,6 +1153,30 @@ struct Renderer {
      bi.renderPass=next;
      vkCmdBeginRenderPass(cb,&bi,VK_SUBPASS_CONTENTS_INLINE);
     };
+    if(prefill){
+     drawOpaque(false);
+     if(splitReflection){
+      // Start both replays at the same depth with a fresh tile load.
+      // The full draw overwrites every control pixel before post/history.
+      vkCmdEndRenderPass(cb);
+      gpuStamp(10);
+      resume(measureSky);
+      vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,controlPipe);
+      drawOpaque(false,true);
+      vkCmdEndRenderPass(cb);
+      gpuStamp(11);
+      resume(measureSky);
+     }
+     vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,rayPipe);
+    }
+    // LESS_OR_EQUAL keeps ties in the original order. Early tests now reject
+    // hidden surfaces before expensive fragment work. Draw sky and decals once.
+    sample[slot].depth=prefill;
+    gpuStamp(3);
+    drawOpaque(true);
+    if(split)vkCmdEndRenderPass(cb);
+    gpuStamp(5);
+    if(splitReflection)resume(loadSky);
     if(splitSky){
      // The reference is overwritten by the real sky before post or history.
      // Both draws use z=1 and LESS_OR_EQUAL, so the opaque depth mask is
@@ -1192,7 +1240,7 @@ struct Renderer {
    stage.nextDistance(),stage.nextLane(),sim.offset,previous,frameMs,float(lamps.raised),
    waitMs+uploadWait,ms(now-acquireStart),ms(presentStart-now)-uploadWait,presentMs,gpuMs[0],gpuMs[1],gpuMs[2],
    gpuMs[3],gpuMs[4],gpuMs[5],gpuMs[6],gpuMs[7],gpuMs[8],gpuMs[9],gpuMs[10],gpuMs[11],gpuMs[12],gpuMs[13],
-   cloud,rain,hour,static_cast<float>(shown),gpuMs[14],gpuMs[15]};
+   cloud,rain,hour,static_cast<float>(shown),gpuMs[14],gpuMs[15],gpuMs[16],gpuMs[17]};
   static_assert(sizeof(data)==tw_neondrive_Main_METRICS*sizeof(float));
   memcpy(stats,data,sizeof(data));
  }
@@ -1202,6 +1250,7 @@ struct Renderer {
    if(clocks)vkDestroyQueryPool(dev,clocks,nullptr);
    vkDestroyFramebuffer(dev,testFb,nullptr);
    for(auto p:{skyPipe,probePipe,rayProbe,baseSkyPipe})vkDestroyPipeline(dev,p,nullptr);
+   for(auto p:{roadPipe,solidPipe,controlPipe})vkDestroyPipeline(dev,p,nullptr);
    vkDestroyPipeline(dev,depthOnly,nullptr);vkDestroyPipeline(dev,rayPipe,nullptr);
    vkDestroyPipeline(dev,decal,nullptr);vkDestroyPipeline(dev,pipe,nullptr);vkDestroyPipeline(dev,screen,nullptr);
    vkDestroyPipelineLayout(dev,layout,nullptr);vkDestroyPipelineLayout(dev,screenLayout,nullptr);

@@ -23,7 +23,8 @@ public final class DriveReports {
         "gpuPrepMs","gpuSceneMs","gpuPostMs","cpuPct","gpuPct","powerW","batteryC",
         "gpuAsMs","gpuCullMs","gpuDepthMs","gpuDynamicMs","gpuWorldMs","gpuSkyMs",
         "probeCloudMs","probeShaftMs","probeReflectionMs","probeShadowMs","gpuGlowEndMs",
-        "cloudCover","rain","gameHour","visibleCars","gpuSkyBaseMs","gpuOpaqueMs"};
+        "cloudCover","rain","gameHour","visibleCars","gpuSkyBaseMs","gpuOpaqueMs",
+        "gpuNoReflectionMs","gpuWithReflectionMs"};
     private static DriveReports instance;
     private final Context app;
     private final File dir,config;
@@ -180,6 +181,7 @@ public final class DriveReports {
                     .put("below45",a.below45).put("below60",a.below60).put("gpuSamples",a.valid[5]);
                 for(int i=0;i<METRICS.length;i++)if(a.valid[i]>0)e.put(METRICS[i],Math.round(10000.*a.sums[i]/a.valid[i])/10000.);
                 if(!ue&&a.valid[26]>0)e.put("skyPairs",a.valid[26]);
+                if(!ue&&a.valid[28]>0)e.put("reflectionPairs",a.valid[28]);
                 enqueue(e);sendPending();
             }catch(Exception ignored){status="無法暫存報告";}
         });
@@ -256,6 +258,10 @@ public final class DriveReports {
                     // 0.16 receivers reject unknown fields with an empty ACK.
                     // Retry only on that explicit response, under the same
                     // pinned session credentials and immutable report ID.
+                    if(ack.isEmpty()&&report.has("reflectionPairs")){
+                        report.remove("gpuNoReflectionMs");report.remove("gpuWithReflectionMs");report.remove("reflectionPairs");
+                        ack=exchange(p.getString("ip"),p.getString("pin"),p.getString("token"),report.toString());
+                    }
                     if(ack.isEmpty()&&report.has("skyPairs")){
                         report.remove("gpuSkyBaseMs");report.remove("gpuOpaqueMs");report.remove("skyPairs");
                         ack=exchange(p.getString("ip"),p.getString("pin"),p.getString("token"),report.toString());

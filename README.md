@@ -1,8 +1,17 @@
-# 夜弦飛馳 · 無界 0.19
+# 夜弦飛馳 · 無界 0.20
 
-[UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.19/NeonDrive-Vulkan-0.19.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.19/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
+[UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.20/NeonDrive-Vulkan-0.20.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.20/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.19 測試版
+## 原生 Vulkan 0.20 測試版
+
+可直接覆蓋安裝。要接收反射耗時，請用 [0.20 接收器](https://github.com/often591-create/game/releases/download/v0.20/NeonDrive-Receiver-0.20.zip)，可沿用配對。
+
+- 在串流載入時依材質切分靜態網格，先排除視野外和牆後物件，再讓可見道路、非反射材質及混合材質各走對應管線。道路和一般建物重用深度預繪結果。保留原繪製順序、光追場景幾何、220 公尺啟用距離、原生解析度、56 步雲及 32 步光束。若裝置無法建立專用管線，沿用完整光追著色器。
+- 開啟回傳後，支援的裝置輪流做[天空和反射對照](Receiver/README.md)。畫面與歷史緩衝都使用完整結果，對照幀會多花時間。
+- 30 組 C++ 測試與 14 個著色器檢查通過。432 個城市視角中，剔除的靜態頂點比例由 49.77% 增為 52.13%。這是測試場景的幾何統計，無法換算為 FPS。
+- Android 模擬器從 0.19 覆蓋安裝，五個固定畫面與舊版一致。1440 × 720 無光追實測 B 跑 60 秒，平均 31.43 FPS、1% low 19.97 FPS，收到六筆報告和十組天空對照。手機硬體光追下的 45 至 60 FPS 目標尚未驗證。
+
+## 原生 Vulkan 0.19 更新
 
 「夜弦飛馳」可覆蓋安裝。若要接收同幀雲層分析，請使用 0.19 接收器，可保留原有配對。UE 版仍為 0.15。
 

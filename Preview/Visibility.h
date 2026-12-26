@@ -19,13 +19,34 @@ struct Visibility {
    return b;
   }
  };
+ // Classes are only used after clipping. The prepass and RT acceleration
+ // structures consume the same original triangles and instance offsets.
+ enum Material : uint8_t { Mixed, Solid, Road };
+ static Material material(unsigned kind){
+  switch(kind){
+   case 2:case 10:case 11:return Road;
+   case 4:case 5:case 7:case 12:return Mixed;
+   default:return Solid;
+  }
+ }
  struct Mesh {
   static constexpr unsigned step=72;
-  std::vector<Bounds> blocks,walls;
+  struct Block { Bounds bounds; unsigned vertices; Material family; };
+  std::vector<Block> blocks;
+  std::vector<Bounds> walls;
+  unsigned size=0;
   void build(const std::vector<V>& v){
    blocks.clear();walls.clear();
-   for(unsigned i=0;i<v.size();i+=step)
-    blocks.push_back(Bounds::of(v.data()+i,std::min<unsigned>(step,v.size()-i)));
+   size=unsigned(v.size());
+   // Flat material is taken from the provoking vertex. Never split a triangle.
+   for(unsigned i=0;i<size;){
+    Material family=material(v[i].kind);
+    unsigned end=i+3;
+    while(end<size&&end<i+step&&material(v[end].kind)==family)end+=3;
+    end=std::min(end,size);
+    blocks.push_back({Bounds::of(v.data()+i,end-i),end-i,family});
+    i=end;
+   }
    // Only accept exact opaque rectangles with the two triangles emitted
    // by Mesh.h. Never infer coverage from a building's bounding box.
    for(size_t i=0;i+5<v.size();i+=3){
@@ -57,6 +78,7 @@ struct Visibility {
  std::array<Rect,maxWalls> covers{};
  unsigned wallCount=0,count=0,outside=0,hidden=0;
  std::array<DrawPlan::Command,limit> commands{};
+ std::array<Material,limit> families{};
  void begin(){wallCount=count=outside=hidden=0;}
  // The projection of a vertical rectangle is a trapezoid. Intersect
  // both upright edges' Y intervals to get a strictly interior rectangle.
@@ -108,25 +130,25 @@ struct Visibility {
   }
   return Keep;
  }
- bool append(Result result,unsigned first,unsigned vertices,unsigned instance=0){
+ bool append(Result result,unsigned first,unsigned vertices,unsigned instance=0,Material family=Mixed){
   if(result==Outside){outside+=vertices;return true;}
   if(result==Hidden){hidden+=vertices;return true;}
-  if(count&&commands[count-1].firstInstance==instance&&
+  if(count&&families[count-1]==family&&commands[count-1].firstInstance==instance&&
      commands[count-1].firstVertex+commands[count-1].vertexCount==first){
    commands[count-1].vertexCount+=vertices;
    return true;
   }
   if(count==limit)return false;
+  families[count]=family;
   commands[count++]={vertices,1,first,instance};
   return true;
  }
  bool add(const View& v,const Mesh& mesh,float tx,float tz,DrawPlan::Command d){
-  if(mesh.blocks.size()!=(d.vertexCount+Mesh::step-1)/Mesh::step)return false;
+  if(mesh.size!=d.vertexCount)return false;
   unsigned i=0;
   for(auto& b:mesh.blocks){
-   unsigned n=std::min(Mesh::step,d.vertexCount-i);
-   if(!append(classify(v,b,tx,tz),d.firstVertex+i,n,d.firstInstance))return false;
-   i+=n;
+   if(!append(classify(v,b.bounds,tx,tz),d.firstVertex+i,b.vertices,d.firstInstance,b.family))return false;
+   i+=b.vertices;
   }
   return true;
  }

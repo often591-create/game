@@ -257,7 +257,13 @@ void main(){
  vec2 car=vec2(dot(rel,vec2(dir.y,-dir.x)),dot(rel,dir));
  float fog=1.-exp(-(.00296+.0028*rain)*d);
  float sun=pow(max(dot(v,sunDir),0.),24.)*(1.-overcast*.8)*keyPower;
+#if defined(ROAD_ONLY)
+ const bool road=true;
+#elif defined(SOLID_ONLY)
+ const bool road=false;
+#else
  bool road=mat==2u||mat==10u||mat==11u;
+#endif
  // Beyond the end of the fog ramp the entire material term has zero
  // weight. Keep the original reflection mask and every in-range ray.
  float aux=.36+.56*min(1.,pc.eye.y*pc.lens.x*gl_FragCoord.w);
@@ -289,8 +295,12 @@ void main(){
  // alpha for the reflection pass. 1 is reserved for sky and exclusions.
  // Resolve each reflection once. Share one inlined ray traversal and one sky
  // integrator across road, bodywork and water. Keep every material's origin bias.
+#if defined(ROAD_ONLY) || defined(SOLID_ONLY)
+ const bool paint=false,water=false;
+#else
  bool paint=mat==4u||mat==5u||mat==7u;
  bool water=mat==12u;
+#endif
  float wet=0.,grain=0.,chop=0.;
  if(road){
   wet=fb(world.xz*vec2(1.5,.245));
@@ -307,6 +317,11 @@ void main(){
  }
  vec3 reflected=vec3(0.);
  bool traced=false;
+#ifdef REFLECTION_CONTROL
+ // Diagnostic replay only. Keep the direct shadow query and the normal
+ // material work, including road microstructure and the reflected mask.
+ traced=(road||paint||water)&&pc.params.x>.5&&d<pc.params.y;
+#else
  bool needSky=water||(paint&&d<18.);
 #ifdef RAYS
  if((road||paint||water)&&pc.params.x>.5&&d<pc.params.y){
@@ -315,6 +330,7 @@ void main(){
  }
 #endif
  if(needSky)reflected=sky(ray);
+#endif
  if(road){
   float x=n.x,z=n.y;
   float mask=(mat==11u?0.:1.)*(1.-smoothstep(105.,235.,d));

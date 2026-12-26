@@ -45,6 +45,12 @@ class ReceiverTest(unittest.TestCase):
         self.assertFalse(validate({**item,"below45":"n/a"}))
         pair=dict(item,gpuSkyMs=35.6,gpuSkyBaseMs=2.3,gpuOpaqueMs=43,skyPairs=2)
         self.assertTrue(validate(pair))
+        both=dict(pair,gpuNoReflectionMs=15.1,gpuWithReflectionMs=42.2,reflectionPairs=2)
+        self.assertTrue(validate(both))
+        self.assertTrue(validate({**both,"gpuWithReflectionMs":14}))
+        for extra in ({"rt":0},{"reflectionPairs":9},{"gpuWithReflectionMs":-1},{"gpuNoReflectionMs":True}):
+            self.assertFalse(validate({**both,**extra}))
+        self.assertFalse(validate({**pair,"reflectionPairs":1}))
         self.assertFalse(validate({**pair,"skyPairs":11}))
         self.assertFalse(validate({**pair,"gpuOpaqueMs":-1}))
         self.assertFalse(validate({**item,"gpuSkyBaseMs":1}))

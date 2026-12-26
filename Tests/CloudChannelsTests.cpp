@@ -36,6 +36,7 @@ int main(){
  for(int i=0;i<24;i++){
   assert(!t.split(false));
   assert(t.split(true)==(i%6==0));
+  if(i%6==0)assert(t.reflectionTurn()==(i%12==6));
  }
  std::printf("All %zu voxels identical. GPU timestamp filtering and sample spacing passed.\n",n);
 }

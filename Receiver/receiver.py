@@ -24,7 +24,8 @@ HOME = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "NeonDrive" / "Receiv
 CLOCKS = "fenceMs acquireMs recordMs presentMs gpuPrepMs gpuSceneMs gpuPostMs cpuPct gpuPct powerW batteryC".split()
 EFFECTS = set(("gpuAsMs gpuCullMs gpuDepthMs gpuDynamicMs gpuWorldMs gpuSkyMs "
                "probeCloudMs probeShaftMs probeReflectionMs probeShadowMs gpuGlowEndMs "
-               "cloudCover rain gameHour visibleCars below45 below60 gpuSamples gpuSkyBaseMs gpuOpaqueMs skyPairs").split())
+               "cloudCover rain gameHour visibleCars below45 below60 gpuSamples gpuSkyBaseMs gpuOpaqueMs skyPairs "
+               "gpuNoReflectionMs gpuWithReflectionMs reflectionPairs").split())
 BASE = {"id", "app", "version", "sdk", "model", "at", "kind"}
 FRAMES = set("mode width height frames ms fps low1 worstMs over100".split())
 EXIT = {"reason", "status", "pssKB"}
@@ -80,6 +81,14 @@ def validate(obj):
                 if not 0 < obj["skyPairs"] <= obj["gpuSamples"]:
                     return False
                 if any(type(obj[k]) not in (int,float) or obj[k]<0 for k in ("gpuSkyBaseMs","gpuSkyMs","gpuOpaqueMs")):
+                    return False
+            if {"reflectionPairs","gpuNoReflectionMs","gpuWithReflectionMs"} & obj.keys():
+                pairs=obj.get("reflectionPairs")
+                if type(pairs) is not int or type(obj.get("gpuSamples")) is not int:
+                    return False
+                if not obj.get("rt") or not 0<pairs<=obj["gpuSamples"]-obj.get("skyPairs",0):
+                    return False
+                if any(type(obj.get(k)) not in (int,float) or obj[k]<0 for k in ("gpuNoReflectionMs","gpuWithReflectionMs")):
                     return False
             if "below45" in obj or "below60" in obj:
                 if not all(type(obj.get(k)) is int for k in ("below45","below60","frames")):
@@ -162,6 +171,9 @@ class Inbox:
                     if "skyPairs" in obj:
                         delta=obj["gpuSkyMs"]-obj["gpuSkyBaseMs"]
                         msg += f'　體積雲差值 {delta:+.2f} ms（{obj["skyPairs"]} 組）　不透明場景 {obj["gpuOpaqueMs"]:.2f} ms'
+                    if "reflectionPairs" in obj:
+                        delta=obj["gpuWithReflectionMs"]-obj["gpuNoReflectionMs"]
+                        msg += f'　反射差值 {delta:+.2f} ms（{obj["reflectionPairs"]} 組，含反射天空）'
                 print(time.strftime("%H:%M:%S"),obj["app"],msg,flush=True)
             return obj["id"]
 

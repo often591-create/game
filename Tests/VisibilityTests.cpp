@@ -90,7 +90,26 @@ int main(){
    outside+=q.outside;hidden+=q.hidden;peak=std::max(peak,q.count);
    unsigned old=0,now=q.outside+q.hidden;
    for(unsigned j=0;j<plan.count();j++)old+=plan.data()[j].vertexCount;
-   for(unsigned j=0;j<q.count;j++)now+=q.commands[j].vertexCount;
+   for(unsigned j=0;j<q.count;j++){
+    const auto& d=q.commands[j];
+    now+=d.vertexCount;
+    bool found=false;
+    for(auto& item:job.writes){
+     const auto& tile=live.chunks[item.first];
+     unsigned start=d.firstVertex-tile.offset();
+     if(start>=item.second.size())continue;
+     assert(start%3==0 && d.vertexCount%3==0 && start+d.vertexCount<=item.second.size());
+     for(unsigned k=start;k<start+d.vertexCount;k+=3){
+      unsigned m=item.second[k].kind;
+      bool road=m==2||m==10||m==11;
+      bool reflective=road||m==4||m==5||m==7||m==12;
+      assert((q.families[j]==Vis::Road)==road);
+      assert((q.families[j]==Vis::Solid)==!reflective);
+     }
+     found=true;break;
+    }
+    assert(found);
+   }
    assert(old==now);
   }
  }

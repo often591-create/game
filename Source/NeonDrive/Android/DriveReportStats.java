@@ -8,7 +8,7 @@ final class DriveReportStats {
     int below45,below60;
     int count, stalls, mode, width, height, rt, traffic, cap;
     double ms;
-    static final int METRICS=28;
+    static final int METRICS=30;
     final double[] sums=new double[METRICS];
     final int[] valid=new int[METRICS];
     void sensor(int index,double value) {

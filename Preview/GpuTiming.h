@@ -2,6 +2,8 @@
 namespace ND {
 struct SceneTimer {
  unsigned phase=0;
+ // Called after split(). Alternate the two controls so no frame pays for both.
+ bool reflectionTurn()const{return phase%12==7;}
  bool split(bool measured){
   // One matched pair every six measured samples. No diagnostic work
   // during ordinary unpaired play or in menus.

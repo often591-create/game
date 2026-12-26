@@ -11,7 +11,7 @@ try{
     python -I Tests/verify.py
     if($LASTEXITCODE){throw 'APK contents mismatch'}
     $info=& "$bin/aapt2.exe" dump badging $apk
-    if($LASTEXITCODE -or !($info -match "name='tw.neondrive' versionCode='19' versionName='0.19'")){throw 'Version mismatch'}
+    if($LASTEXITCODE -or !($info -match "name='tw.neondrive' versionCode='20' versionName='0.20'")){throw 'Version mismatch'}
     $info | Select-String '^(package|sdkVersion|targetSdkVersion|native-code|uses-permission):' | ForEach-Object Line
     & "$bin/zipalign.exe" -c -P 16 4 $apk
     if($LASTEXITCODE){throw 'APK alignment'}
@@ -19,7 +19,7 @@ try{
     & "$jdk/bin/java.exe" '--enable-native-access=ALL-UNNAMED' -jar "$bin/lib/apksigner.jar" verify --verbose --print-certs $apk
     if($LASTEXITCODE){throw 'Signature check'}
     foreach($shader in Get-ChildItem Preview/assets/*.spv){
-        $rays=$shader.Name -in 'rt.spv','effect_rt.spv'
+        $rays=$shader.Name -in 'rt.spv','effect_rt.spv','rt_road.spv','rt_solid.spv','rt_control.spv'
         $target=if($rays){'vulkan1.2'}else{'vulkan1.1'}
         & "$tools/spirv-val.exe" --target-env $target $shader.FullName
         if($LASTEXITCODE){throw "$shader validation"}
@@ -30,9 +30,10 @@ try{
                !($ir -match 'NoContraction') -or ($ir -match ' Fma ')){throw "$shader visibility arithmetic"}
         }
         $traces=@($ir -match 'OpRayQueryInitializeKHR').Count
-        if(($rays -and $traces -lt 2) -or (!$rays -and $traces -ne 0)){throw "$shader ray query path"}
+        $expected=if($shader.Name -in 'rt_solid.spv','rt_control.spv'){1}elseif($rays){2}else{0}
+        if($traces -ne $expected){throw "$shader ray query path"}
         $volume=@($ir -match 'OpTypeImage %float 3D').Count
-        if(($shader.Name -in 'rt.spv','street.frag.spv','sky.spv','effect.spv') -and !$volume){throw "$shader 3D sampler"}
+        if(($shader.Name -in 'rt.spv','rt_road.spv','street.frag.spv','sky.spv','effect.spv') -and !$volume){throw "$shader 3D sampler"}
         Write-Output "PASS  $($shader.Name)  $target  3D textures $volume  ray query instructions $traces"
     }
     Write-Output 'Shader validation does not establish physical GPU execution.'

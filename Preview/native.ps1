@@ -14,8 +14,11 @@ if($LASTEXITCODE){throw "City compute SPIR-V"}
 if($LASTEXITCODE){throw "Ray query shader"}
 & "$shader/spirv-val.exe" --target-env vulkan1.2 assets/rt.spv
 if($LASTEXITCODE){throw "SPIR-V"}
-foreach ($variant in 'sky','sky_base','effect','effect_rt') {
+foreach ($variant in 'sky','sky_base','effect','effect_rt','rt_road','rt_solid','rt_control') {
  [string[]]$flags = switch($variant) {
+  rt_road { @('-DROAD_ONLY','-DRAYS','--target-env=vulkan1.2') }
+  rt_solid { @('-DSOLID_ONLY','-DRAYS','--target-env=vulkan1.2') }
+  rt_control { @('-DREFLECTION_CONTROL','-DRAYS','--target-env=vulkan1.2') }
   sky { @('-DSKY_ONLY') }
   sky_base { @('-DSKY_ONLY','-DSKY_REFERENCE') }
   effect { @('-DEFFECT_PROBE','-DCLOUD_PROBE') }
