@@ -50,7 +50,7 @@ int main(){
  int corners=0;
  for(int i=0;i<120*2700&&g.meters<350100;i++){
   bool inTurn=g.radius>0;
-  g.step(dt,g.junction<390?.7f:0.f,true,false,false);
+  g.inv=1;g.step(dt,g.junction<390?.7f:0.f,true,false,false);
   verify();assert(g.onRing&&g.speed>0&&g.turn<=0);
   if(inTurn&&g.radius==0){trace("Ring corner");corners++;}
  }
