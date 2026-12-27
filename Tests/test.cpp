@@ -15,6 +15,7 @@ static void verify(){
 }
 static void tick(int frames,float steering=0,bool gas=false,bool brake=false,bool firing=false){
  for(int i=0;i<frames&&!g.over;i++){
+  if(g.cruise)g.inv=1; // Free drive collisions are covered by NearMissTests.
   g.step(dt,steering,gas,brake,firing);verify();
   if(i%120==0){
    g.dynamic(buf);assert(buf.size()>=40&&buf.size()*36+3<65536);
