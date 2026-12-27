@@ -6,6 +6,8 @@
 // that leave the traced scene read the same dome.
 struct CloudPass {
  static constexpr uint32_t width=3072,height=768,layers=3,strips=48;
+ // After a jump the new dome is filled this many strips per frame.
+ static constexpr uint32_t urgentStrips=6;
  VkImage image{};VkDeviceMemory memory{};VkImageView all{},layer[layers]{};
  VkFramebuffer target[layers]{};VkRenderPass pass{};VkPipeline march{};
  Buf view{};
@@ -13,8 +15,8 @@ struct CloudPass {
  struct View {float origin[2][4],info[4];} state{};
  Frame snapshot[layers]{};
  uint32_t older=0,newer=1,building=2,strip=0;
- float hour=0,cover=0;
- bool ready=false,filled=false,laidOut=false;
+ float hour=0,cover=0,blend=1;
+ bool ready=false,filled=false,laidOut=false,urgent=false;
 } cloudPass;
 
 // The descriptors need the image and buffer, so this runs before descriptors().
@@ -124,24 +126,32 @@ void updateClouds(Frame frame,float wind,bool refresh){
  if(refresh){
   frame.action[2]=wind;frame.base[0]=0;
   const float hour=frame.cycle[0],cover=frame.cycle[1];
-  const Frame& last=c.snapshot[c.newer];
+  const Frame& last=c.snapshot[c.urgent||c.strip?c.building:c.newer];
   const float dx=frame.eye[0]+frame.base[2]-last.eye[0]-last.base[2],
               dz=frame.eye[2]+frame.base[3]-last.eye[2]-last.base[3];
   // Hours wrap at 24.
   float passed=std::abs(hour-c.hour);passed=std::min(passed,24.f-passed);
-  if(!c.filled||passed>.25f||std::abs(cover-c.cover)>.06f||dx*dx+dz*dz>600.f*600.f){
-   // A jump: march one whole dome now so nothing stale is ever shown.
-   c.snapshot[c.newer]=frame;c.older=c.newer;c.strip=0;
-   c.hour=hour;c.cover=cover;c.filled=true;
-   into=c.newer;first=0;count=CloudPass::strips;
-  }else{
-   if(c.strip==CloudPass::strips){
+  if((!c.filled&&!c.urgent)||passed>.25f||std::abs(cover-c.cover)>.06f||dx*dx+dz*dz>600.f*600.f){
+   // A jump: start a new dome at once and fill it over a few frames, so no
+   // single frame marches the whole image. The old domes stay on screen.
+   c.snapshot[c.building]=frame;c.strip=0;c.urgent=true;
+   c.hour=hour;c.cover=cover;
+  }else if(c.strip==CloudPass::strips){
+   if(!c.filled){
+    c.older=c.newer=c.building;c.building=(c.newer+1)%CloudPass::layers;
+    c.filled=true;c.blend=1;
+   }else{
     const uint32_t free=c.older==c.newer?3-c.newer-c.building:c.older;
-    c.older=c.newer;c.newer=c.building;c.building=free;c.strip=0;
+    c.older=c.newer;c.newer=c.building;c.building=free;c.blend=0;
    }
-   if(c.strip==0){c.snapshot[c.building]=frame;c.hour=hour;c.cover=cover;}
-   into=c.building;first=c.strip++;count=1;
+   c.strip=0;c.urgent=false;
   }
+  // The distance test above compares with the dome now being marched.
+  if(c.strip==0&&!c.urgent){c.snapshot[c.building]=frame;c.hour=hour;c.cover=cover;}
+  into=c.building;first=c.strip;
+  count=std::min(c.urgent?CloudPass::urgentStrips:1u,CloudPass::strips-c.strip);
+  c.strip+=count;
+  if(!c.urgent&&c.older!=c.newer)c.blend=float(c.strip)/CloudPass::strips;
  }
  auto& s=c.state;
  const uint32_t shown[2]={c.older,c.newer};
@@ -151,8 +161,7 @@ void updateClouds(Frame frame,float wind,bool refresh){
   s.origin[i][2]=(f.eye[2]+f.base[3])*.001f;s.origin[i][3]=f.action[2];
  }
  s.info[0]=float(c.older);s.info[1]=float(c.newer);
- s.info[2]=float(c.strip)/CloudPass::strips;s.info[3]=c.filled?1.f:0.f;
- if(c.older==c.newer)s.info[2]=1.f;
+ s.info[2]=c.older==c.newer?1.f:c.blend;s.info[3]=c.filled?1.f:0.f;
  vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,0,nullptr);
  vkCmdUpdateBuffer(cb,c.view.b,0,sizeof(s),&s);
  VkMemoryBarrier written{VK_STRUCTURE_TYPE_MEMORY_BARRIER};

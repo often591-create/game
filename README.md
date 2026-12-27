@@ -2,7 +2,12 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.22（開發中，尚未發布）
+## 原生 Vulkan 0.23（開發中，尚未發布）
+
+- 換時間、天氣或傳送後，雲的天幕圖改為分 8 幀重畫，不再單幀算完 48 條。
+- GPU 等待改為最多 2 秒，逾時則重建畫面，不再無限期卡住。
+
+## 原生 Vulkan 0.22
 
 - 體積雲改畫在 360 度天幕圖（3072 × 768），分 48 幀更新並以兩張圖漸變，依鏡頭位置與風向重新投影。步數仍為 56。反射射線離開場景時讀同一張天幕圖。雲比逐像素算法柔和。光束、星空、地平線與遮擋照舊逐像素。「基準 A」使用原本的直接算法。
 - 暫停選單新增「畫質」：原生、1.5K 超分（預設）、1080P 超分。場景以較低高度算圖後用 Snapdragon GSR 放大，介面維持原生。「基準 A」固定原生。授權見 [第三方程式](docs/THIRD-PARTY.md)。

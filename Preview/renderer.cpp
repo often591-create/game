@@ -900,7 +900,7 @@ struct Renderer {
   if(measure)diagnostics();
   const auto waitStart=Time::now();
   auto ms=[](auto dt){return std::chrono::duration<float,std::milli>(dt).count();};
-  CK(vkWaitForFences(dev,1,&fence,VK_TRUE,UINT64_MAX));
+  waitFrame(fence);
   float waitMs=ms(Time::now()-waitStart);
   float gpuMs[18];
   std::fill_n(gpuMs,18,-1.f);
@@ -961,12 +961,12 @@ struct Renderer {
   auto syncPrevious=[&](){
    if(previousDone)return;
    auto start=Time::now();
-   CK(vkWaitForFences(dev,1,&flight[1-slot].done,VK_TRUE,UINT64_MAX));
+   waitFrame(flight[1-slot].done);
    uploadWait=ms(Time::now()-start);
    previousDone=true;
   };
   auto acquireStart=Time::now();
-  uint32_t idx;auto result=vkAcquireNextImageKHR(dev,swap,UINT64_MAX,ready,VK_NULL_HANDLE,&idx);
+  uint32_t idx;auto result=vkAcquireNextImageKHR(dev,swap,gpuTimeout,ready,VK_NULL_HANDLE,&idx);
   if(result!=VK_SUCCESS&&result!=VK_SUBOPTIMAL_KHR)throw std::runtime_error("Swapchain changed");
   auto now=Time::now();float elapsed=last==Time::time_point{}?.016667f:std::chrono::duration<float>(now-last).count();last=now;
   const float frameMs=elapsed*1000.f;
@@ -1421,8 +1421,26 @@ struct Renderer {
   static_assert(sizeof(data)==tw_neondrive_Main_METRICS*sizeof(float));
   memcpy(stats,data,sizeof(data));
  }
+ // A frame that does not finish in time ends this renderer instead of blocking
+ // the render thread, which the UI thread joins when the surface goes away.
+ static constexpr uint64_t gpuTimeout=2000000000ull;
+ bool stalled=false;
+ void waitFrame(VkFence done){
+  const VkResult result=vkWaitForFences(dev,1,&done,VK_TRUE,gpuTimeout);
+  stalled=result==VK_TIMEOUT;
+  CK(result);
+ }
  ~Renderer(){
   if(dev){
+   // Work still running may not be destroyed under the GPU. Give it one more
+   // wait, then leave the objects behind rather than hang here.
+   if(stalled){
+    const VkFence all[2]={flight[0].done,flight[1].done};
+    if(vkWaitForFences(dev,2,all,VK_TRUE,gpuTimeout)==VK_TIMEOUT){
+     __android_log_print(ANDROID_LOG_ERROR,"NeonDrive","GPU still busy; renderer abandoned");
+     return;
+    }
+   }
    vkDeviceWaitIdle(dev);
    if(clocks)vkDestroyQueryPool(dev,clocks,nullptr);
    vkDestroyFramebuffer(dev,testFb,nullptr);
