@@ -41,6 +41,7 @@ int main(){
   g.reset();g.speed=0;g.parked=true;
   float peak=0;
   for(int j=0;j<120*20;j++){
+   g.inv=1; // Collisions are tested elsewhere. This measures the car.
    g.step(dt,0,true,false,false);
    peak=std::max(peak,g.speed*3.6f);
    assert(g.speed>=0&&g.speed*3.6f<=boostKmh[i]+.02f);

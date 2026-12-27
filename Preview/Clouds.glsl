@@ -37,10 +37,6 @@ float density(vec3 uv,float h){
 vec3 projectShadow(vec3 p,vec3 upward){
  return cloudUV(p+upward*(floorKm-p.y));
 }
-float throughClouds(vec3 p){
- vec3 upward=sunDir/max(.085,sunDir.y);
- return beamVisibility(projectShadow(p,upward),upward*(thickness*.1));
-}
 float cloudLight(vec3 uv,float h){
  float depth=CACHED_LIGHT?textureLod(lightCache,vec3(uv.xz,h),0.).r:lightDepth(uv,h);
  // A softer second lobe approximates light scattered back into the cloud.
@@ -50,6 +46,10 @@ float cloudLight(vec3 uv,float h){
 float shaftVisibility(vec3 uv,vec3 span){
  if(CACHED_LIGHT&&sunDir.y>=.085)return textureLod(shaftCache,uv.xz,0.).r;
  return beamVisibility(uv,span);
+}
+float throughClouds(vec3 p){
+ vec3 upward=sunDir/max(.085,sunDir.y);
+ return shaftVisibility(projectShadow(p,upward),upward*(thickness*.1));
 }
 float shafts(vec3 eye,vec3 v,float endKm,float jitter){
  // Integrate lit air below the cloud base. A clear gap produces a column

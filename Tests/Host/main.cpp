@@ -44,6 +44,13 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
   run("drive",tw_neondrive_Main_DESTINATION+4,1,3);run("rtoff",4,1,3);run("rton",4,1,3);run("garage",0,16|(13<<5),3);run("back",0,1,2);run("photo",0,8|(3<<9),3);run("photowide",0,8|(3<<9)|(1<<16),3);run("hood",0,1|(2<<9),3);run("panorama",0,1|(int)tw_neondrive_Main_PANORAMA,3);run("dawn",16,1,3);run("night",11,1,3);
   std::vector<float> xy;for(int i=0;i<40;i++){xy.push_back(i*60);xy.push_back(20*sinf(i*.3f));}R->loadRoute(xy,1);run("tour",0,1,4);run("race",tw_neondrive_Main_STAGE_START+1,1,4);puts("modes done");delete R;return 0;}
  if(getenv("BENCH")){float st[tw_neondrive_Main_METRICS];int n=atoi(getenv("BENCH"));for(int k=0;k<=n;k++){grab=k==n;R->render(0,extra,k?0:5,st,0,0,0,2.2f,1);FakeClock::t+=33333333;}save(std::string(v[2])+"_bench.final",shot,0,0);save(std::string(v[2])+"_bench.scene",sceneShot,0,0);printf("bench=%d z=%.1f\n",R->bench,R->sim.z);delete R;return 0;}
+#ifdef tw_neondrive_Main_POWER_RUN
+ if(getenv("POWER")){float st[tw_neondrive_Main_METRICS];auto run=[&](int n,int cmd,int keys){for(int i=0;i<n;i++){grab=i==n-1;R->render(0,keys,i?0:cmd,st,0,0,0,2.2f,1);FakeClock::t+=33333333;}};
+  run(20,tw_neondrive_Main_DESTINATION+2,1);const float x=R->sim.x,z=R->sim.z,hour=R->sim.hour;const int level=R->sim.trafficLevel;R->weather=2;
+  run(atoi(getenv("POWER")),tw_neondrive_Main_POWER_RUN,1);save(std::string(v[2])+"_power.final",shot,0,0);save(std::string(v[2])+"_power.scene",sceneShot,0,0);
+  printf("power on=%.0f z=%.1f speed=%.1f chain=%.0f x%.0f passes=%.0f\n",st[tw_neondrive_Main_POWERING],R->sim.z,R->sim.speed,st[tw_neondrive_Main_CHAIN],st[tw_neondrive_Main_CHAIN+1],st[tw_neondrive_Main_CHAIN+3]);
+  run(1,tw_neondrive_Main_POWER_END,8);printf("restored %d weather %d on=%.0f\n",R->sim.x==x&&R->sim.z==z&&R->sim.trafficLevel==level&&std::abs(R->sim.hour-hour)<.01f,R->weather,st[tw_neondrive_Main_POWERING]);delete R;return 0;}
+#endif
  int warm=getenv("WARM")?atoi(getenv("WARM")):3;
  printf("%s rt=%d %ux%u\n",R->model.c_str(),R->rt,R->size.width,R->size.height);
  float st[tw_neondrive_Main_METRICS];

@@ -1,4 +1,5 @@
 #pragma once
+#include "NearMiss.h"
 #include "World.h"
 #include "Bends.h"
 #include "TrafficClock.h"
@@ -96,6 +97,7 @@ struct Game {
  float hour=8.f,resizeIn=0;
  bool autoTime=true;
  double phase=8,day=8;
+ NearMiss nearMiss;
  int buckets[256],links[Count];
  int trafficLevel=1,passCount=0;
  int64_t regionX=0,regionZ=0;
@@ -534,7 +536,8 @@ struct Game {
     bool near=std::abs(rel)<std::max(34.f,std::abs(speed-e.speed)*1.25f);
     if(near&&std::abs(lat+e.lane-next)<2.5f)room=false;
     if(near&&std::abs(lat)<2.8f)blocked=true;
-    if(trafficLevel==3&&rel*sign>0&&std::abs(lat)<2.6f)
+    // Nobody may run into the back of a player who has something to lose.
+    if((trafficLevel==3||(cruise&&!launchTest))&&rel*sign>0&&rel*sign<60.f&&std::abs(lat)<2.6f)
      pace=std::min(pace,follow(rel*sign,std::max(0.f,speed*sign),speedNow));
     if(room&&blocked&&stop>45&&speedNow>2)e.target=next;
    }
@@ -609,6 +612,10 @@ struct Game {
    if(e.type==0&&!e.crossing){
     if(e.previous>0&&forward<=0&&e.speed>0&&speed>e.speed&&
        std::abs(side)>2.f&&std::abs(side)<15&&std::cos(e.dir-track)>.96f)passCount++;
+    if(e.previous>0&&forward<=0&&cruise&&!launchTest&&std::abs(std::cos(e.dir-track))>.96f){
+     const float along=e.speed*std::cos(e.dir-track);
+     nearMiss.pass(std::abs(side),speed-along,speed,along<0);
+    }
     e.previous=forward;
    }
    if(e.type==1){
@@ -617,12 +624,17 @@ struct Game {
     if(e.type==2){
      health=std::min(100.f,health+18.f);boost=std::min(100.f,boost+36.f);
      burst(e.x,.8f,e.z,ice);
+    }else if(cruise&&!launchTest&&inv<=0&&speed-e.speed*std::cos(e.dir-track)>6.f){
+     // Free drive has no damage. A collision costs speed and the open chain.
+     nearMiss.crash();inv=1.f;flash=.3f;speed*=.55f;boosting=false;
+     burst(e.x,.7f,e.z,rose);
+     if(trafficLevel==3)continue;
     }else if(trafficLevel==3)continue;
     else if(!cruise)hit(18);
     spawn(i,195.f+75.f*rng.next());
    }
   }
-  if(cruise)return;
+  if(cruise){nearMiss.tick(dt);return;}
   // One visible missile at a time. The marked position is fixed at launch
   // so changing either lane or speed can avoid the impact.
   if(warning>0){
@@ -651,6 +663,40 @@ struct Game {
    return;
   }
   won=kills>=10&&health>0;over=won||health<=0;
+ }
+ // Hands-free cruising for the power test: keep to the emptier forward lane.
+ // The result stays below the threshold that would request a turn.
+ float laneKeeping()const{
+  const float dx=std::sin(track),dz=std::cos(track);
+  float room[2]={400.f,400.f};bool blocked[2]={false,false};
+  static constexpr float lanes[2]={2.f,6.f};
+  for(int i=0;i<slots;i++){
+   const auto& e=cars[i];if(e.type)continue;
+   const float X=e.x-x,Z=e.z-z,ahead=X*dx+Z*dz,lane=X*dz-Z*dx+offset;
+   for(int k=0;k<2;k++)if(std::abs(lane-lanes[k])<2.6f){
+    if(ahead>0)room[k]=std::min(room[k],ahead);
+    if(ahead>-9.f&&ahead<9.f)blocked[k]=true;
+   }
+  }
+  const int now=offset>4.f?1:0,other=1-now;
+  const int want=room[now]<70.f&&room[other]>room[now]+15.f&&!blocked[other]?other:now;
+  return sat((lanes[want]-offset)*.5f,-.39f,.39f);
+ }
+ // Brake for a slower car while the other lane is taken.
+ bool laneBrake()const{
+  if(speed<7.f)return false;
+  const float dx=std::sin(track),dz=std::cos(track);
+  for(int i=0;i<slots;i++){
+   const auto& e=cars[i];if(e.type)continue;
+   const float X=e.x-x,Z=e.z-z,ahead=X*dx+Z*dz,side=X*dz-Z*dx;
+   const float closing=speed-e.speed*std::cos(e.dir-track);
+   if(ahead>0&&std::abs(side)<2.4f&&closing>0&&ahead<9.f+closing*1.1f)return true;
+  }
+  return false;
+ }
+ void handsFree(float dt){
+  parked=false;
+  step(dt,laneKeeping(),false,laneBrake(),false);
  }
  void autoDrive(float dt){
   step(dt,.54f*std::cos(clock*1.36f),true,false,true,true);

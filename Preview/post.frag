@@ -1,6 +1,10 @@
 #version 450
 layout(set=0,binding=0) uniform sampler2D scene;
 layout(set=0,binding=1) uniform sampler2D previousScene;
+#ifdef LOW_GLOW
+// Written by the GLOW_ONLY variant at half the scene size: glow, shaft sum.
+layout(set=0,binding=2) uniform sampler2D glowScene;
+#endif
 layout(location=0) in vec2 uv;
 layout(location=0) out vec4 frag;
 layout(push_constant) uniform View {vec4 eye;vec4 lens;vec4 action;vec4 params;vec4 base;vec4 climate;vec4 sunlight;vec4 cycle;} pc;
@@ -77,17 +81,23 @@ vec3 bloom(vec2 a,vec2 b,float cut){
 }
 // Extend the volumetric shafts across silhouettes. Only bright exposed
 // sky above the horizon contributes, never signs, headlamps or asphalt.
-vec3 solarScatter(vec3 rgb){
- if(pc.cycle.y<0.||pc.sunlight.w<=0.||pc.sunlight.y<.04)return rgb;
+// Returns the mean glow towards the sun; veil is zero where it cannot show.
+float solarShafts(out float veil){
+ veil=0.;
+ if(pc.cycle.y<0.||pc.sunlight.w<=0.||pc.sunlight.y<.04)return 0.;
  vec2 forward=vec2(sin(pc.eye.w),cos(pc.eye.w));
  float depth=dot(pc.sunlight.xz,forward);
- if(depth<=.2)return rgb;
+ if(depth<=.2)return 0.;
  float horizon=.5-.5*(.154+pc.lens.w);
  vec2 offset=vec2(dot(pc.sunlight.xz,vec2(forward.y,-forward.x))/pc.lens.y,-pc.sunlight.y);
  vec2 sun=vec2(.5,horizon)+offset*(pc.lens.x*.5/depth);
  vec2 radial=sun-uv;
  float distanceToSun=length(radial*vec2(pc.lens.y,1.));
- if(distanceToSun>.96||uv.y>horizon+.16)return rgb;
+ if(distanceToSun>.96||uv.y>horizon+.16)return 0.;
+ veil=pc.sunlight.w*(1.-smoothstep(.16,.96,distanceToSun))*(1.-smoothstep(horizon,horizon+.16,uv.y));
+#ifdef LOW_GLOW
+ return textureLod(glowScene,uv,0.).a*1.25;
+#else
  float sum=0.;
  float start=fract(dot(gl_FragCoord.xy,vec2(.754878,.569841)));
  for(int i=0;i<36;i++){
@@ -99,9 +109,13 @@ vec3 solarScatter(vec3 rgb){
   float glow=dot(tap.rgb,vec3(.57,.32,.11));
   sum+=smoothstep(.5,.91,glow)*smoothstep(.928,.962,tap.a)*(.25+t);
  }
- float veil=pc.sunlight.w*(1.-smoothstep(.16,.96,distanceToSun))*(1.-smoothstep(horizon,horizon+.16,uv.y));
+ return sum/36.;
+#endif
+}
+vec3 solarScatter(vec3 rgb){
+ float veil,amount=solarShafts(veil);
  vec3 gold=mix(vec3(1.,.626,.23),vec3(1.,.92,.73),smoothstep(.39,.81,pc.climate.x));
- return rgb+gold*(1.-rgb*.84)*veil*(sum/36.)*.56;
+ return rgb+gold*(1.-rgb*.84)*veil*amount*.56;
 }
 // Only the sky writes 246 to the auxiliary UNORM channel. Reject buildings,
 // moving cars and silhouettes both here and in the previous view.
@@ -123,6 +137,22 @@ vec3 stableSky(vec4 current,vec3 lo,vec3 hi){
  float blend=.42*(1.-smoothstep(.027,.096,max(delta.r,max(delta.g,delta.b))));
  return mix(current.rgb,clamp(history.rgb,min(lo,current.rgb),max(hi,current.rgb)),blend);
 }
+// Light spilling from bright pixels, before it is added to the image.
+vec3 spill(vec2 d,vec3 l,vec3 r,vec3 t,vec3 b){
+ vec2 dx=vec2(d.x,0.),dy=vec2(0.,d.y),a=vec2(d.x,-d.y);
+ vec3 glow=(max(l-.69,0.)+max(r-.69,0.)+max(t-.69,0.)+max(b-.69,0.))*1.52;
+ glow+=bloom(d*2.54,a*2.54,.73)*.92+bloom(dx*8.,dy*8.,.72)*.56;
+ glow+=bloom(dx*2.,dy*2.,.71)*.27+bloom(d*5.65,a*5.65,.72)*.25;
+ return glow*(.85*.155);
+}
+#ifdef GLOW_ONLY
+void main(){
+ vec2 d=1./(vec2(textureSize(scene,0))*pc.params.w);
+ vec2 dx=vec2(d.x,0.),dy=vec2(0.,d.y);
+ float veil,shaft=solarShafts(veil);
+ frag=vec4(spill(d,sampleAt(uv-dx),sampleAt(uv+dx),sampleAt(uv-dy),sampleAt(uv+dy)),shaft*.8);
+}
+#else
 void main(){
  vec2 d=1./(vec2(textureSize(scene,0))*pc.params.w),q=uv-.5;
  vec4 scenePixel=sceneAt(uv);
@@ -132,12 +162,12 @@ void main(){
  vec3 l=sampleAt(uv-dx),r=sampleAt(uv+dx),t=sampleAt(uv-dy),b=sampleAt(uv+dy);
  base=stableSky(scenePixel,min(min(l,r),min(t,b)),max(max(l,r),max(t,b)));
  vec3 mean=(l+r+t+b)*.25;
- vec3 glow=(max(l-.69,0.)+max(r-.69,0.)+max(t-.69,0.)+max(b-.69,0.))*1.52;
- vec2 a=vec2(d.x,-d.y);
- glow+=bloom(d*2.54,a*2.54,.73)*.92+bloom(dx*8.,dy*8.,.72)*.56;
- glow+=bloom(dx*2.,dy*2.,.71)*.27+bloom(d*5.65,a*5.65,.72)*.25;
- glow*=.85;
- vec3 c=base+(base-mean)*.11+glow*.155;
+#ifdef LOW_GLOW
+ vec3 glow=textureLod(glowScene,uv,0.).rgb;
+#else
+ vec3 glow=spill(d,l,r,t,b);
+#endif
+ vec3 c=base+(base-mean)*.11+glow;
  vec3 gradient=mean-base;
  if(dot(gradient,gradient)>.006){
   vec2 dir=vec2(dot(t-b,vec3(.3,.6,.1)),dot(r-l,vec3(.3,.6,.1)));
@@ -178,3 +208,4 @@ void main(){
  if(pc.params.z>.5)c=pow(max(c,0.),vec3(2.2));
  frag=vec4(c,1.);
 }
+#endif

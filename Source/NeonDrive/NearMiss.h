@@ -1,0 +1,37 @@
+#pragma once
+#include <algorithm>
+#include <cmath>
+
+// Close overtakes in the free drive. Every pass adds to a pending score and
+// raises the multiplier. The score is banked when no pass follows in time and
+// lost in a collision. Counters let the display notice events between frames.
+namespace ND {
+struct NearMiss {
+ static constexpr float window=5.f;
+ static constexpr int top=8;
+ enum Grade {None,Pass,Close,Razor};
+ float pending=0,left=0,gain=0,settled=0;
+ int chain=0,passes=0,ends=0,grade=None;
+ int multiplier()const{return std::min(top,std::max(1,chain));}
+ // side: metres between centre lines. closing, speed: metres per second.
+ static Grade rate(float side){return side<2.8f?Razor:side<3.5f?Close:side<4.9f?Pass:None;}
+ void pass(float side,float closing,float speed,bool oncoming){
+  const Grade g=rate(side);
+  if(g==None||closing<4.f||speed<14.f)return;
+  static constexpr float base[]={0,50,120,250};
+  chain++;grade=g;passes++;
+  const float pace=std::min(2.5f,std::max(.5f,speed*3.6f/120.f));
+  gain=std::round(base[g]*pace*(oncoming?1.5f:1.f)*multiplier()/10.f)*10.f;
+  pending+=gain;left=window;
+ }
+ void tick(float dt){
+  if(chain==0)return;
+  left-=dt;
+  if(left<=0)end(pending);
+ }
+ void crash(){if(chain)end(-pending);}
+private:
+ // Negative means the pending score was lost.
+ void end(float score){settled=score;ends++;pending=left=0;chain=0;}
+};
+}

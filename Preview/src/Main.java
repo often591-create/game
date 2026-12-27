@@ -29,7 +29,9 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   LIGHTS=48,REACTION=49,JUMP=50,RIVAL_TOTAL=51,RIVAL_METRES=52,
   SHOT_SLOT=53,SHOT_PERIOD=54,STAGE=55,ST_LENGTH=56,ST_PROGRESS=57,
   ST_TIME=58,ST_RESULT=59,ST_TRAP=60,ST_PASS=61,ST_MISS=62,ST_COUNT=63,
-  ST_NEXT=64,ST_LANE=65,ST_OFFSET=66,ST_GHOST=67,BENCH_MS=68,BEAM=69,WAIT_MS=70,METRICS=WAIT_MS+26;
+  ST_NEXT=64,ST_LANE=65,ST_OFFSET=66,ST_GHOST=67,BENCH_MS=68,BEAM=69,WAIT_MS=70,
+  CHAIN=WAIT_MS+26,POWERING=CHAIN+8,METRICS=CHAIN+9;
+ // From CHAIN: pending score, multiplier, time left, passes, grade, gain, ended chains, settled score.
  static final int HIDE_GHOST=1<<17,LAMP_SHIFT=18,PANORAMA=1<<20,REFERENCE_TEST=1<<21;
  static final int REPORT_TIMES=1<<22;
  volatile int lampMode;
@@ -42,7 +44,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
  volatile int qualityIndex=1;
  static final String[] STOPS={"都會商店街","階梯樓群","紅瓦小鎮","水田穀倉","山麓果園","夕照農場"};
  static final String[] STOP_TIME={"19:30","14:00","08:00","11:00","15:30","17:33"};
- static final int RUN_SOLO=36,RUN_BACK=RUN_SOLO+5,RUN_ARM=RUN_BACK+1;
+ static final int RUN_SOLO=36,RUN_BACK=RUN_SOLO+5,RUN_ARM=RUN_BACK+1,POWER_RUN=53,POWER_END=54;
  static native boolean loadRoute(long p,float[] xz,int theme);
  float[] pendingRoute;
  int pendingTheme;
@@ -68,6 +70,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
  long targetRegionX,targetRegionZ,currentRegionX,currentRegionZ;
  final float[] values=new float[METRICS];
  final BenchLog benchLog=new BenchLog();
+ final PowerTest powerTest=new PowerTest();
+ Effects effects;
  DriveReports reports;
  volatile boolean measuring,referenceTest;
  final ScheduledExecutorService sensors=Executors.newSingleThreadScheduledExecutor();
@@ -92,9 +96,9 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   drivingCar=shownCar=Math.min(15,Math.max(0,settings.getInt("car",12)));
   soundOn=settings.getBoolean("sound",true);
   lampMode=settings.getInt("lamps",0);
-  capIndex=Math.max(0,Math.min(CAPS.length-1,settings.getInt("cap",0)));
+  capIndex=Math.max(0,Math.min(CAPS.length-1,settings.getInt("fpsCap",1)));
   qualityIndex=Math.max(0,Math.min(RENDER_HEIGHTS.length-1,settings.getInt("quality",1)));
-  motor=new Motor(this);
+  motor=new Motor(this);effects=new Effects();
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
   FrameLayout root=new FrameLayout(this);
   surface=new SurfaceView(this);album=new Postcards(this);
@@ -113,6 +117,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   if(albumOpen){if(!album.back())hud.closeAlbum();return;}
   if(photoOpen){photoOpen=false;return;}
   if(hud.visitSlot>=0){hud.visitSlot=-1;return;}
+  if(powerTest.result!=null){powerTest.result=null;hud.invalidate();return;}
   if(garageOpen){hud.endGarage(false);return;}
   if(hud.pendingStage>=0)return;
   if(hud.pickingStage){hud.pickingStage=false;hud.invalidate();return;}
@@ -137,7 +142,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
  }
  @Override protected void onPause(){visible=false;hold();reports.flush();motor.quiet();if(hud!=null)hud.fromDrive=false;super.onPause();}
  @Override protected void onResume(){super.onResume();visible=true;}
- @Override protected void onDestroy(){motor.release();album.release();sensors.shutdownNow();super.onDestroy();}
+ @Override protected void onDestroy(){motor.release();effects.release();album.release();sensors.shutdownNow();super.onDestroy();}
  @Override public void surfaceCreated(SurfaceHolder h){}
  @Override public void surfaceChanged(SurfaceHolder h,int fmt,int w,int height){
   stopRender();hold();hud.visitSlot=-1;running=true;error="";gpu="";command.set(0);
@@ -158,6 +163,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   final String pipelineStore=new java.io.File(getCacheDir(),"pipelines.bin").getPath();
   renderThread=new Thread(()->{
    int requested=-1;
+   long nextFrame=0,lastHud=0;
    float[] status=new float[METRICS];
    long[] region=new long[2];
    int failures=0;
@@ -227,11 +233,22 @@ public class Main extends Activity implements SurfaceHolder.Callback {
        System.arraycopy(status,0,values,0,METRICS);
        currentRegionX=region[0];currentRegionZ=region[1];
       }
-      hud.postInvalidateOnAnimation();
+      if(powerTest.active&&status[POWERING]>0&&!paused&&powerTest.frame(status[BENCH_MS])){
+       powerTest.finish(getSharedPreferences("drive",0),(int)status[11]+"×"+(int)status[12]+"  ·  "+
+         (status[9]>0?"光追開":"光追關")+"  ·  "+(CAPS[capIndex]==0?"不限幀率":"上限 "+CAPS[capIndex]));
+       hold();command.set(POWER_END);
+      }
+      // The display overlay covers the whole screen. Thirty updates a second
+      // are enough for its numbers and halve that work at 60 frames.
+      if(now-lastHud>=28000000L){lastHud=now;hud.postInvalidateOnAnimation();}
       if(paused||status[ST_RESULT]>0||status[14]==2||status[8]!=0)cap=30;
       if(cap>0){
-       long deadline=now+1000000000L/cap,remaining;
-       while(running&&(remaining=deadline-System.nanoTime())>0)
+       // Keep a steady schedule. Counting from each frame's own start would add
+       // its scheduling delay every time and drift below the cap.
+       long step=1000000000L/cap,remaining;
+       if(nextFrame<now-step||nextFrame>now+step)nextFrame=now;
+       nextFrame+=step;
+       while(running&&(remaining=nextFrame-System.nanoTime())>0)
         java.util.concurrent.locks.LockSupport.parkNanos(remaining);
       }
      }
@@ -250,7 +267,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
  static String f(String format,Object... args){return String.format(Locale.US,format,args);}
  long cpu,wall;
  void readSensors(){
-  if(!visible||(!showStats&&!measuring&&!(reports.enabled()&&!paused))){
+  if(!visible||(!showStats&&!measuring&&!powerTest.active&&!(reports.enabled()&&!paused))){
    if(wall!=0)cpuLoad=gpuLoad=battery=watts="—";
    benchLog.clearBattery(this);wall=0;return;
   }
@@ -260,6 +277,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    cpu=used;wall=now;
    benchLog.pollBattery(this);
    gpuLoad=DriveReports.gpuLoad();
+   powerTest.reading(benchLog.reading());
    if(reports.enabled()&&!paused){
     BenchPower b=benchLog.reading();
     reports.sensors(cpuLoad,gpuLoad,b.power,b.tenths);
@@ -1117,7 +1135,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    String title=touring()?(s[41]>0?"已抵達終點":"道路巡遊"):end?(s[8]>0?"空域已肅清":"車輛受損"):intro?"夜弦飛馳  ·  無界":"已暫停";
    type(c,title,16,64,intro?29:32,white,strong,Paint.Align.LEFT);
    String sub=touring()?activeLabel+"   ·   "+distance(s[40]):end?"擊落 "+(int)s[6]+" / 10     里程 "+distance(s[5]):
-     intro?"每區 10,000 km²   ·   全天候動態車流":
+     intro?bestChain>0?"最高連擊  "+score(bestChain)+" 分   ·   全天候動態車流":"每區 10,000 km²   ·   全天候動態車流":
      district+"    ·    "+(s[30]>0?"環線巡航":current.zone(s[21],s[22]))+"    ·    "+distance(s[5]);
    text(c,sub,18,91,12,gray,false,false);
    key(c,touring()&&s[41]>0?"再跑一次":end?"再次挑戰":intro?"自由駕駛":"繼續",17,114,128,44,cyan,dark);
@@ -1129,7 +1147,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    key(c,capIndex==0?"幀率  ·  浮動":"上限  "+CAPS[capIndex]+" FPS",153,212,128,36,slate,white);
    key(c,s[10]>0?(s[9]>1?"光追 · 反射陰影":s[9]>0?"光追 · 反射":"光追 · 關"):"光追不可用",17,254,128,36,slate,s[10]>0?white:gray);
    key(c,"基準 A",153,254,50,36,slate,white);key(c,"實測 B",207,254,74,36,slate,white);
-   key(c,QUALITY[qualityIndex],17,296,264,32,slate,cyan);c.restore();
+   key(c,QUALITY[qualityIndex],17,296,128,32,slate,cyan);
+   key(c,"測功耗  ·  5 分鐘",153,296,128,32,slate,white);c.restore();
   }
   void menuInput(float x,float y){
    if(!showStats&&x>=W-251&&x<=W-71&&y>=56&&y<=93){
@@ -1171,19 +1190,90 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     if(left)command.set(7);
     else{
      capIndex=(capIndex+1)%CAPS.length;
-     getSharedPreferences("drive",0).edit().putInt("cap",capIndex).apply();
-     message("僅調整幀率上限，畫質與光追維持原設定");
+     getSharedPreferences("drive",0).edit().putInt("fpsCap",capIndex).apply();
+     message(capIndex==0?"不限幀率，最耗電、最容易發熱":capIndex==1?"60 FPS，建議設定":"僅調整幀率上限，畫質與光追維持原設定");
     }
    }
    else if(y>=254&&y<=290){
     if(left){if(s[10]>0)command.set(4);else message("裝置或驅動程式未提供所需的 Vulkan 光追擴充功能");}
     else{referenceTest=x<205;camera=0;buttons=0;steering=0;command.set(5);navigating=false;intro=false;paused=false;noticeEnd=0;}
    }
+   else if(y>=296&&y<=328&&!left)startPowerTest();
    else if(y>=296&&y<=328){
     qualityIndex=(qualityIndex+1)%RENDER_HEIGHTS.length;
     getSharedPreferences("drive",0).edit().putInt("quality",qualityIndex).apply();
     message(qualityIndex==0?"原生解析度，最清晰、最吃效能":"場景以較低解析度算圖再放大，介面維持原生");
    }
+  }
+  void startPowerTest(){
+   android.content.Intent state=registerReceiver(null,new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+   if(state!=null&&state.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED,0)!=0){
+    message("請先拔掉充電線，再測功耗");return;
+   }
+   powerTest.begin();
+   navigating=intro=showStats=false;camera=0;buttons=0;steering=0;noticeEnd=hintEnd=0;
+   command.set(POWER_RUN);paused=false;consumed=true;
+  }
+  void powerResult(Canvas c,String[] r){
+   c.drawColor(0x7604101d);c.save();c.translate(W/2-184,H/2-120);
+   rect(c,0,0,368,240,ink,16);
+   text(c,"自動功耗測試   /   5 分鐘",21,30,13,cyan,true,false);
+   text(c,r[0],21,83,41,white,true,false);text(c,r[1],194,83,41,white,true,false);
+   text(c,"平均功耗 W（整機）",23,103,12,gray,false,false);text(c,"平均 FPS",196,103,12,gray,false,false);
+   stroke(c,22,119,346,119,1,slate);
+   text(c,r[2],22,142,12.5f,white,false,false);
+   text(c,r[3],22,162,12,gray,false,false);
+   text(c,r[4],22,181,11,gold,false,false);
+   key(c,"返回主選單",112,192,144,36,cyan,ink);c.restore();
+  }
+  // Overtaking chain. The renderer keeps the score, the display announces it.
+  float bestChain=getSharedPreferences("drive",0).getFloat("bestChain",0);
+  int seenPasses,seenEnds;
+  long popUntil,settleUntil;
+  String popText="",settleText="";
+  int popColor,settleColor;
+  String score(float v){return String.format(Locale.US,"%,d",Math.round(v));}
+  void watchChain(boolean show){
+   int passes=(int)s[CHAIN+3],ends=(int)s[CHAIN+6];
+   long now=SystemClock.elapsedRealtime();
+   if(show&&passes>seenPasses){
+    int grade=(int)clamp(s[CHAIN+4],1,3);
+    popText=(grade==3?"極限貼身":grade==2?"貼身超車":"超車")+"   +"+score(s[CHAIN+5]);
+    popColor=grade==3?gold:grade==2?cyan:white;popUntil=now+950;
+    if(soundOn)effects.pass(grade,(int)s[CHAIN+1]);
+    if(grade>1)performHapticFeedback(grade==3?HapticFeedbackConstants.CONFIRM:HapticFeedbackConstants.KEYBOARD_TAP);
+   }
+   if(show&&ends>seenEnds){
+    float settled=s[CHAIN+7];settleUntil=now+1900;
+    if(settled<0){
+     settleText="撞車  ·  失去 "+score(-settled)+" 分";settleColor=red;popUntil=0;
+     if(soundOn)effects.crash();
+     performHapticFeedback(HapticFeedbackConstants.REJECT);
+    }else{
+     boolean record=settled>bestChain;
+     settleText=(record?"新紀錄  ":"入帳  ")+score(settled)+" 分";settleColor=gold;
+     if(soundOn)effects.bank();
+     if(record){bestChain=settled;getSharedPreferences("drive",0).edit().putFloat("bestChain",settled).apply();}
+    }
+   }
+   seenPasses=passes;seenEnds=ends;
+  }
+  void chain(Canvas c){
+   long now=SystemClock.elapsedRealtime();
+   float y=navigating?66:50;
+   if(s[CHAIN]>0){
+    int times=(int)s[CHAIN+1];
+    rect(c,W/2-84,y,168,43,glass,10);
+    type(c,"×"+times,W/2-72,y+29,25,times>=5?gold:cyan,bold,Paint.Align.LEFT);
+    type(c,score(s[CHAIN]),W/2+74,y+20,17,white,strong,Paint.Align.RIGHT);
+    type(c,"最高 "+score(bestChain),W/2+74,y+33,9,gray,face,Paint.Align.RIGHT);
+    rect(c,W/2-74,y+37,148,3,slate,1);
+    rect(c,W/2-74,y+37,148*clamp(s[CHAIN+2],0,1),3,s[CHAIN+2]<.3f?red:cyan,1);
+   }else if(now<settleUntil){
+    rect(c,W/2-100,y,200,30,glass,10);
+    type(c,settleText,W/2,y+20,14,settleColor,strong,Paint.Align.CENTER);
+   }
+   if(now<popUntil&&s[CHAIN]>0)type(c,popText,W/2,y+62-6*(popUntil-now)/950f,15,popColor,strong,Paint.Align.CENTER);
   }
   void exitBenchmark(){
    hold();intro=true;navigating=false;showStats=false;command.set(6);
@@ -1208,6 +1298,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   void drive(Canvas c){
    boolean free=s[7]>0,bench=s[14]==1;
    boolean panorama=camera==3&&free&&!bench&&!navigating&&!touring();
+   boolean scoring=free&&!bench&&!touring()&&!powerTest.active;
    if(navigating&&d2(s[21]-destX,s[22]-destZ)<1200){
     message("已到達"+place(pinned));navigating=false;
    }
@@ -1246,7 +1337,14 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    String turn=parked?"已停車  ·  點加速起步":s[2]<0?"倒車  ·  點加速前進":
      s[30]>0?"環線  "+distance(s[5]%350000f)+" / 350 km":
      s[29]>=0?junction+"  "+distance(s[29]):current.zone(s[21],s[22]);
-   if(!bench){
+   if(powerTest.active){
+    int done=powerTest.seconds();double mean=powerTest.mean();
+    rect(c,W/2-190,H-62,380,44,ink,10);
+    text(c,powerTest.warming()?"功耗測試  ·  車子自己開，暖機中":"功耗測試  "+done+" / "+PowerTest.LENGTH+" 秒"+
+      (Double.isFinite(mean)?f("    ·    平均 %.2f W",mean):"")+"    ·    暫停可取消",W/2,H-41,12,white,false,true);
+    rect(c,W/2-110,H-33,220,3,slate,2);rect(c,W/2-110,H-33,220*clamp(done/(float)PowerTest.LENGTH,0,1),3,cyan,2);
+   }else if(!bench){
+    if(scoring)chain(c);
     float bx=W/2-84;
     if(touring()){
      rect(c,bx,14,168,49,glass,10);
@@ -1266,14 +1364,14 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     if(!free)pad(c,"開火",W-61,H-74,42,red,(buttons&4)!=0,0);
     if(SystemClock.elapsedRealtime()<hintEnd&&noticeEnd<SystemClock.elapsedRealtime()){
      rect(c,W/2-130,H-35,260,24,glass,9);
-     text(c,touring()?"自動循線  ·  左右換道  ·  點小地圖更換路線":free?"鬆開加速，路口前按住方向轉彎 · 長按煞車倒車":"按住開火鎖定無人機 · 收集青色補給恢復耐久",W/2,H-19,10.5f,white,false,true);
+     text(c,touring()?"自動循線  ·  左右換道  ·  點小地圖更換路線":free?bestChain==0?"貼近別的車超過去就得分 · 5 秒內接著超車，倍率往上疊":"鬆開加速，路口前按住方向轉彎 · 長按煞車倒車":"按住開火鎖定無人機 · 收集青色補給恢復耐久",W/2,H-19,10.5f,white,false,true);
     }
    }else{
     rect(c,W/2-125,H-62,250,44,ink,10);
     text(c,(referenceTest?"基準 A   ":"實測 B   ")+(int)s[15]+" / 60 秒    ·    暫停可取消",W/2,H-41,12,white,false,true);
     rect(c,W/2-110,H-33,220,3,slate,2);rect(c,W/2-110,H-33,220*clamp(s[15]/60,0,1),3,cyan,2);
    }
-   if(!bench&&!showStats){
+   if(!bench&&!showStats&&!powerTest.active){
     key(c,viewName[camera],W-81,57,65,33,glass,white);
     int slot=(int)s[SHOT_SLOT];
     boolean fresh=slot>=0&&!album.has(slot);
@@ -1304,6 +1402,10 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    if(pendingStage>=0&&s[STAGE]==pendingStage&&s[ST_TIME]==0){
     pendingStage=-1;pickingStage=false;stages.reset();
    }
+   if(powerTest.active&&paused){
+    powerTest.cancel();command.set(POWER_END);message("功耗測試已取消");
+   }
+   watchChain(!paused&&s[7]>0&&s[14]==0&&!touring()&&!racing()&&!powerTest.active&&s[POWERING]==0);
    if(wasRacing&&!racing()){navigating=returnNavigation;returnNavigation=false;}
    if(!touring()&&!racing())projectPlayer();
    updateRecord();
@@ -1326,6 +1428,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    else if(s[RUN]>0)sprintOverlay(c);
    else if(map)worldMap(c);
    else if(s[14]==2)report(c);
+   else if(powerTest.result!=null)powerResult(c,powerTest.result);
    else if(clockOpen)clockPicker(c);
    else if(pickingStop)destinations(c);
    else{
@@ -1377,6 +1480,14 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     invalidate();return true;
    }
    if(map){mapInput(ev,x,y);invalidate();return true;}
+   if(powerTest.result!=null||powerTest.active){
+    if(action==MotionEvent.ACTION_DOWN){
+     consumed=true;
+     if(powerTest.result!=null)powerTest.result=null;
+     else if(y<=55&&x>=W-67)hold();
+    }
+    invalidate();return true;
+   }
    if(action==MotionEvent.ACTION_DOWN){
     consumed=true;
     if(pickingStage||s[STAGE]>=0){

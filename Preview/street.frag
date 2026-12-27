@@ -306,16 +306,24 @@ void main(){
  float highlight=max(dot(sunDir,N),0.)*keyPower*(.34+.66*dusk)*(1.-.64*overcast);
  float cloudSun=1.;
  float roadVisibility=1.;
+ const bool sunlit=dusk>.01&&keyPower>.01&&mat!=3u&&mat<20u;
+ // Ground already under cloud gets no direct light, so a building shadow there
+ // changes nothing. Look the cloud up first and trace only what can show.
+ if(CACHED_LIGHT&&sunlit){
+  cloudSun=throughClouds(world*.001);
+ }
 #ifdef RAYS
  // Finish the shadow query before the reflection query. Keep road visibility
  // separate: it affects only the road key, not the common dusk multiplier.
- if(pc.params.x>.5&&d<pc.params.y&&(road||(highlight>.0&&mat<20u&&mat!=3u))){
+ if(pc.params.x>.5&&d<pc.params.y&&cloudSun>.003&&(road||(highlight>.0&&mat<20u&&mat!=3u))){
   float direct=shadow(pos+N*(road?.03:.034));
   if(road)roadVisibility=direct;
-  else{highlight*=direct;cloudSun=direct;}
+  else{highlight*=direct;cloudSun*=direct;}
  }
 #endif
- if(cloudSun>0.&&dusk>.01&&keyPower>.01&&mat!=3u&&mat<20u){
+ if(CACHED_LIGHT){
+  if(sunlit)highlight*=cloudSun;
+ }else if(cloudSun>0.&&sunlit){
   cloudSun=throughClouds(world*.001);
   highlight*=cloudSun;
  }

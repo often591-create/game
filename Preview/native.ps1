@@ -8,6 +8,11 @@ foreach ($f in 'post.vert','post.frag','street.vert','street.frag','traffic.frag
  & "$shader/glslc.exe" -O $f -o "assets/$f.spv"
  if($LASTEXITCODE){throw "Shader $f"}
 }
+foreach ($variant in 'post_glow','post_fast') {
+ $flag=if($variant -eq 'post_glow'){'-DGLOW_ONLY'}else{'-DLOW_GLOW'}
+ & "$shader/glslc.exe" -O $flag post.frag -o "assets/$variant.spv"
+ if($LASTEXITCODE){throw "Shader $variant"}
+}
 & "$shader/spirv-val.exe" --target-env vulkan1.1 assets/city.comp.spv
 if($LASTEXITCODE){throw "City compute SPIR-V"}
 & "$shader/glslc.exe" -O --target-env=vulkan1.2 -DRAYS street.frag -o assets/rt.spv

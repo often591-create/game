@@ -5,9 +5,9 @@
 // re-projected from there, so driving and wind stay continuous. Reflections
 // that leave the traced scene read the same dome.
 struct CloudPass {
- static constexpr uint32_t width=3072,height=768,layers=3,strips=48;
+ static constexpr uint32_t width=3072,height=768,layers=3,strips=96;
  // After a jump the new dome is filled this many strips per frame.
- static constexpr uint32_t urgentStrips=6;
+ static constexpr uint32_t urgentStrips=12;
  VkImage image{};VkDeviceMemory memory{};VkImageView all{},layer[layers]{};
  VkFramebuffer target[layers]{};VkRenderPass pass{};VkPipeline march{};
  Buf view{};
@@ -16,7 +16,7 @@ struct CloudPass {
  Frame snapshot[layers]{};
  uint32_t older=0,newer=1,building=2,strip=0;
  float hour=0,cover=0,blend=1;
- bool ready=false,filled=false,laidOut=false,urgent=false;
+ bool ready=false,filled=false,laidOut=false,urgent=false,quick=false;
 } cloudPass;
 
 // The descriptors need the image and buffer, so this runs before descriptors().
@@ -62,15 +62,17 @@ void initCloudPipelines(){
    CK(vkCreateImageView(dev,&vi,nullptr,&c.layer[i]));
    c.target[i]=framebuf(c.pass,&c.layer[i],1,{CloudPass::width,CloudPass::height});
   }
-  c.march=cloudPipeline();
+  c.march=screenPipeline("cloud.vert.spv","cloud_march.spv",layout,c.pass);
   c.ready=true;
  }catch(const std::exception& e){
   __android_log_print(ANDROID_LOG_WARN,"NeonDrive","Cloud dome unavailable, direct sky: %s",e.what());
  }
 }
 
-VkPipeline cloudPipeline(){
- VkShaderModule vs=shader("cloud.vert.spv"),fs=shader("cloud_march.spv");
+// A full-screen triangle without vertex input, depth or blending. Shaders that
+// do not declare the specialization constant ignore it.
+VkPipeline screenPipeline(const char* vertex,const char* fragment,VkPipelineLayout use,VkRenderPass into){
+ VkShaderModule vs=shader(vertex),fs=shader(fragment);
  const VkBool32 cached=lightCache.ready;
  const VkSpecializationMapEntry entry{0,0,sizeof(cached)};
  const VkSpecializationInfo special{1,&entry,sizeof(cached),&cached};
@@ -89,7 +91,7 @@ VkPipeline cloudPipeline(){
  VkPipelineDynamicStateCreateInfo dyns{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};dyns.dynamicStateCount=2;dyns.pDynamicStates=dyn;
  VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};info.stageCount=2;info.pStages=stages;info.pVertexInputState=&vi;info.pInputAssemblyState=&ia;
  info.pViewportState=&vp;info.pRasterizationState=&rs;info.pMultisampleState=&ms;info.pDepthStencilState=&ds;info.pColorBlendState=&bs;info.pDynamicState=&dyns;
- info.layout=layout;info.renderPass=cloudPass.pass;
+ info.layout=use;info.renderPass=into;
  VkPipeline result{};const auto status=vkCreateGraphicsPipelines(dev,pipelineCache,1,&info,nullptr,&result);
  vkDestroyShaderModule(dev,vs,nullptr);vkDestroyShaderModule(dev,fs,nullptr);CK(status);return result;
 }
@@ -143,6 +145,7 @@ void updateClouds(Frame frame,float wind,bool refresh){
    }else{
     const uint32_t free=c.older==c.newer?3-c.newer-c.building:c.older;
     c.older=c.newer;c.newer=c.building;c.building=free;c.blend=0;
+    c.quick=c.urgent;
    }
    c.strip=0;c.urgent=false;
   }
@@ -151,7 +154,7 @@ void updateClouds(Frame frame,float wind,bool refresh){
   into=c.building;first=c.strip;
   count=std::min(c.urgent?CloudPass::urgentStrips:1u,CloudPass::strips-c.strip);
   c.strip+=count;
-  if(!c.urgent&&c.older!=c.newer)c.blend=float(c.strip)/CloudPass::strips;
+  if(!c.urgent&&c.older!=c.newer)c.blend=std::min(1.f,float(c.strip)/(c.quick?CloudPass::strips/4:CloudPass::strips));
  }
  auto& s=c.state;
  const uint32_t shown[2]={c.older,c.newer};

@@ -228,6 +228,7 @@ struct Renderer {
  #include "DrawBatch.h"
  #include "LightCache.h"
  #include "CloudPass.h"
+ #include "GlowPass.h"
  Headlights lamps;
  int lampMode=-1;
  bool ghostSeen=false;
@@ -423,10 +424,10 @@ struct Renderer {
   AAsset_read(asset,src.data(),info.codeSize);AAsset_close(asset);info.pCode=src.data();
   VkShaderModule result;CK(vkCreateShaderModule(dev,&info,nullptr,&result));return result;
  }
- enum class Pass { Surface, RaySurface, Road, Solid, Control, Depth, Glow, Post, Sky, SkyBase, SkyCopy, Probe, RayProbe };
+ enum class Pass { Surface, RaySurface, Road, Solid, Control, Depth, Glow, Post, PostFast, Sky, SkyBase, SkyCopy, Probe, RayProbe };
  VkPipeline pipeline(Pass kind,bool direct=false){
-  const bool post=kind==Pass::Post, glow=kind==Pass::Glow, depthPass=kind==Pass::Depth;
-  VkShaderModule vs=shader(post?"post.vert.spv":"street.vert.spv"),fs=depthPass?VK_NULL_HANDLE:shader(post?"post.frag.spv":glow?"traffic.frag.spv":
+  const bool post=kind==Pass::Post||kind==Pass::PostFast, glow=kind==Pass::Glow, depthPass=kind==Pass::Depth;
+  VkShaderModule vs=shader(post?"post.vert.spv":"street.vert.spv"),fs=depthPass?VK_NULL_HANDLE:shader(kind==Pass::PostFast?"post_fast.spv":post?"post.frag.spv":glow?"traffic.frag.spv":
      kind==Pass::Road?"rt_road.spv":kind==Pass::Solid?"rt_solid.spv":kind==Pass::Control?"rt_control.spv":
      kind==Pass::SkyCopy?"skycopy.frag.spv":kind==Pass::SkyBase?"sky_base.spv":kind==Pass::Sky?"sky.spv":kind==Pass::Probe?"effect.spv":kind==Pass::RayProbe?"effect_rt.spv":kind==Pass::RaySurface?"rt.spv":"street.frag.spv");
   VkPipelineShaderStageCreateInfo stages[2]{};
@@ -534,7 +535,7 @@ struct Renderer {
   drop(staging);
  }
  void descriptors(){
-  VkDescriptorPoolSize poolSizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,12},{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1},{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1},{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1}};
+  VkDescriptorPoolSize poolSizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,14},{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1},{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1},{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1}};
   VkDescriptorPoolCreateInfo p{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};p.maxSets=3;p.poolSizeCount=rt?4:2;p.pPoolSizes=poolSizes;
   CK(vkCreateDescriptorPool(dev,&p,nullptr,&descPool));
   for(int i=0;i<2;i++){
@@ -544,7 +545,7 @@ struct Renderer {
    VkDescriptorSetLayoutBinding bindings[]={
     {i?0u:2u,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
     {i?1u:3u,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
-    {4,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
+    {i?2u:4u,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
     {5,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
     {7,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
     {8,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
@@ -553,7 +554,7 @@ struct Renderer {
     {0,VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
     {1,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
     {6,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr}};
-   VkDescriptorSetLayoutCreateInfo l{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};l.bindingCount=i?2:accel?11:8;
+   VkDescriptorSetLayoutCreateInfo l{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};l.bindingCount=i?3:accel?11:8;
    l.pBindings=bindings;
    CK(vkCreateDescriptorSetLayout(dev,&l,nullptr,&setLayout));
    VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
@@ -561,14 +562,14 @@ struct Renderer {
    if(i){
     for(int j=0;j<2;j++){
      CK(vkAllocateDescriptorSets(dev,&alloc,&texSet[j]));
-     VkDescriptorImageInfo info[2]{};VkWriteDescriptorSet write[2]{};
-     for(int k=0;k<2;k++){
-      info[k]={sampler,target[j^k].view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+     VkDescriptorImageInfo info[3]{};VkWriteDescriptorSet write[3]{};
+     for(int k=0;k<3;k++){
+      info[k]={sampler,k==2?glowPass.view:target[j^k].view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
       write[k].sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;write[k].dstSet=texSet[j];
       write[k].dstBinding=k;write[k].descriptorCount=1;write[k].descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
       write[k].pImageInfo=&info[k];
      }
-     vkUpdateDescriptorSets(dev,2,write,0,nullptr);
+     vkUpdateDescriptorSets(dev,3,write,0,nullptr);
     }
    }else{
    CK(vkAllocateDescriptorSets(dev,&alloc,&rtSet));
@@ -694,8 +695,8 @@ struct Renderer {
   glows.reserve(32768);
   objects.reserve(128);
   if(rt)acceleration();
-  uploadClouds();initCloudImages();descriptors();
-  initCloudPipelines();
+  uploadClouds();initCloudImages();initGlowImage();descriptors();
+  initCloudPipelines();initGlowPipelines();
   pipe=pipeline(Pass::Surface);screen=pipeline(Pass::Post);decal=pipeline(Pass::Glow);
   if(rt){
    rayPipe=pipeline(Pass::RaySurface);
@@ -728,11 +729,11 @@ struct Renderer {
  void keep(Session& s)const{
   if(!dev||frameNo<3)return;
   const bool race=sim.launchTest;
-  const Game& now=race?beforeRace:sim;
+  const Game& now=race?beforeRace:powerRun?powerSaved:sim;
   if(bench||now.over||now.launchTest){s.valid=false;return;}
   s.sim=now;s.parked=parkedCity;s.touring=race?raceFromTour:touring;
   if(s.touring)s.tour=tour;
-  s.theme=theme;s.weather=weather;s.rays=rays;s.skyTime=skyTime;
+  s.theme=theme;s.weather=powerRun?powerWeather:weather;s.rays=rays;s.skyTime=skyTime;
   s.valid=true;
  }
  void resume(Session& s){
@@ -788,6 +789,10 @@ struct Renderer {
   savePipelines();
  }
  int bench=0;
+ // Hands-free drive for measuring power. The interrupted drive is kept.
+ bool powerRun=false;
+ Game powerSaved;
+ int powerWeather=0;
  CombatClock combatClock;
  int64_t lastRX=0,lastRZ=0;
  std::vector<float> samples;
@@ -850,6 +855,18 @@ struct Renderer {
   if(visiting){
    Scenic::visit(sim,stamp);bench=0;
    __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Scenic visit=%d reached=%d at %.1f %.1f hour %.2f",stamp,Scenic::slot(sim),sim.x,sim.z,sim.hour);
+  }
+  if(command==tw_neondrive_Main_POWER_RUN){
+   // The same road, hour, weather and traffic every time, so runs compare.
+   if(touring)leaveRoute();
+   powerSaved=sim;powerWeather=weather;powerRun=true;
+   bench=0;weather=0;skyTime=0;
+   sim.setTraffic(1);sim.cruise=true;sim.teleport(2,1500,0,0,0);sim.setTime(11.f,false);
+   __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Power run start");
+  }else if(powerRun&&(command==tw_neondrive_Main_POWER_END||visiting||exploring||travel||command==5)){
+   if(command==tw_neondrive_Main_POWER_END){sim=powerSaved;weather=powerWeather;restoreCity=true;}
+   powerRun=false;
+   __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Power run end");
   }
   if(touring&&command==35){tour.start(sim);roadPart=-1;}
   if(travel){
@@ -1011,6 +1028,7 @@ struct Renderer {
       __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Duel reaction %.3f s, jumped=%d opponent %d time %.3f s at %.1f m",duel.reaction,int(duel.jumped),duel.opponentId,duel.rival.finish,duel.opponent.meters);
      if(!done&&sprint.finish>0)__android_log_print(ANDROID_LOG_INFO,"NeonDrive","400m result car=%d 0-100 %.3f s, 400m %.3f s @ %.1f km/h",carId,sprint.split,sprint.finish,sprint.trap);
     }else if(touring)tour.tick(sim,dt,steering,keys&1,keys&2);
+    else if(powerRun)sim.handsFree(dt);
     else sim.step(dt,steering,keys&1,keys&2,keys&4);
    }
   }
@@ -1033,7 +1051,7 @@ struct Renderer {
    }
    if(rt&&rays&&(refresh||command==4)){syncPrevious();commitRoute();}
   }
-  bool changed=!touring&&cache.advance(sim.x,sim.z,sim.speed,sim.angle,travel||timed||visiting||exploring,[this,&syncPrevious](const Stream::TileRef& t,const std::vector<V>& data){
+  bool changed=!touring&&cache.advance(sim.x,sim.z,sim.speed,sim.angle,travel||timed||visiting||exploring||command==tw_neondrive_Main_POWER_RUN||command==tw_neondrive_Main_POWER_END,[this,&syncPrevious](const Stream::TileRef& t,const std::vector<V>& data){
    syncPrevious();
    tileBounds[t.slot].build(data);
    memcpy((V*)town.ptr+t.offset(),data.data(),data.size()*sizeof(V));
@@ -1225,12 +1243,17 @@ struct Renderer {
   const VkPipeline visibleSky=reference&&skyDirect?skyDirect:skyPipe;
   const VkPipeline controlSky=reference&&baseDirect?baseDirect:baseSkyPipe;
   gpuStamp(2);
+  const bool fastPost=glowPass.ready&&!photo&&!reference;
   Frame probeFrame{};
   for(int post=0;post<=1;post++){
    VkExtent2D ext=post?size:scaled;VkClearValue clears[2]{};clears[1].depthStencil={1,0};
    VkRenderPassBeginInfo bi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};bi.renderPass=post?present:early?split&&splitSky?storeScene:skyFirstPass:split?storeScene:pass;bi.framebuffer=post?fbs[idx]:early?skyFb:fb[slot];
-   bi.renderArea.extent=ext;bi.clearValueCount=post?1:2;bi.pClearValues=clears;vkCmdBeginRenderPass(cb,&bi,VK_SUBPASS_CONTENTS_INLINE);
-   VkViewport vp{0,0,float(ext.width),float(ext.height),0,1};vkCmdSetViewport(cb,0,1,&vp);vkCmdSetScissor(cb,0,1,&bi.renderArea);
+   bi.renderArea.extent=ext;bi.clearValueCount=post?1:2;bi.pClearValues=clears;
+   auto open=[&]{
+    vkCmdBeginRenderPass(cb,&bi,VK_SUBPASS_CONTENTS_INLINE);
+    VkViewport vp{0,0,float(ext.width),float(ext.height),0,1};vkCmdSetViewport(cb,0,1,&vp);vkCmdSetScissor(cb,0,1,&bi.renderArea);
+   };
+   if(!post)open();
    // The full-screen pass has no chunk offset. Reuse those two scalar
    // slots for photo color grading without enlarging the push block.
    if(!post){
@@ -1268,12 +1291,15 @@ struct Renderer {
      constants.base[0]=float((keys>>11)&3);
      constants.base[1]=float(((keys>>13)&7)-2)*.5f;
     }
+    // Photos and Benchmark A keep the full resolution glow.
+    if(fastPost)drawGlow(texSet[slot],constants);
+    open();
    }
    auto pl=post?screenLayout:layout;
    const bool trace=rt&&rays&&!preview;
    const bool prefill=trace&&!reference;
    const VkPipeline surfacePipe=reference&&surfaceDirect?surfaceDirect:pipe,tracePipe=reference&&rayDirect?rayDirect:rayPipe;
-   vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,post?screen:prefill?depthOnly:trace?tracePipe:surfacePipe);
+   vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,post?fastPost?glowPass.screen:screen:prefill?depthOnly:trace?tracePipe:surfacePipe);
    vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,pl,0,1,post?&texSet[slot]:&rtSet,0,nullptr);
    vkCmdPushConstants(cb,pl,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(Frame),&constants);
    if(post)vkCmdDraw(cb,3,1,0,0);
@@ -1417,7 +1443,9 @@ struct Renderer {
    stage.nextDistance(),stage.nextLane(),sim.offset,previous,frameMs,float(lamps.raised),
    waitMs+uploadWait,ms(now-acquireStart),ms(presentStart-now)-uploadWait,presentMs,gpuMs[0],gpuMs[1],gpuMs[2],
    gpuMs[3],gpuMs[4],gpuMs[5],gpuMs[6],gpuMs[7],gpuMs[8],gpuMs[9],gpuMs[10],gpuMs[11],gpuMs[12],gpuMs[13],
-   cloud,rain,hour,static_cast<float>(shown),gpuMs[14],gpuMs[15],gpuMs[16],gpuMs[17]};
+   cloud,rain,hour,static_cast<float>(shown),gpuMs[14],gpuMs[15],gpuMs[16],gpuMs[17],
+   sim.nearMiss.pending,float(sim.nearMiss.multiplier()),sim.nearMiss.left/ND::NearMiss::window,float(sim.nearMiss.passes),
+   float(sim.nearMiss.grade),sim.nearMiss.gain,float(sim.nearMiss.ends),sim.nearMiss.settled,float(powerRun)};
   static_assert(sizeof(data)==tw_neondrive_Main_METRICS*sizeof(float));
   memcpy(stats,data,sizeof(data));
  }
@@ -1447,7 +1475,7 @@ struct Renderer {
    for(auto p:{skyPipe,probePipe,rayProbe,baseSkyPipe})vkDestroyPipeline(dev,p,nullptr);
    for(auto p:{roadPipe,solidPipe,controlPipe,skyCopy,rayDirect,skyDirect,surfaceDirect,baseDirect})vkDestroyPipeline(dev,p,nullptr);
    destroyLightCache();
-   destroyCloudPass();
+   destroyCloudPass();destroyGlowPass();
    vkDestroyFramebuffer(dev,skyFb,nullptr);
    for(auto p:{skyFirstPass,skyLastPass,shadePass,shadeStorePass})vkDestroyRenderPass(dev,p,nullptr);
    vkDestroyPipelineCache(dev,pipelineCache,nullptr);
