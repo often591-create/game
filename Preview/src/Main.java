@@ -32,14 +32,15 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   ST_NEXT=64,ST_LANE=65,ST_OFFSET=66,ST_GHOST=67,BENCH_MS=68,BEAM=69,WAIT_MS=70,
   CHAIN=WAIT_MS+26,POWERING=CHAIN+8,
   GEAR=CHAIN+9,GEAR_REFUSED=GEAR+4,GEAR_LIMIT=GEAR+5,GEAR_MANUAL=GEAR+6,
-  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,FAULTS=LOOSE+11,METRICS=LOOSE+12,DAYLIGHT=26,RAINING=27;
+  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,FAULTS=LOOSE+11,MARKS=LOOSE+12,METRICS=LOOSE+13,DAYLIGHT=26,RAINING=27;
  // From GEAR: gear, rpm, upshifts, downshifts, refused requests, limiter, manual.
  // From CHAIN: pending score, multiplier, time left, passes, grade, gain, ended chains, settled score.
  static final int HIDE_GHOST=1<<17,LAMP_SHIFT=18,PANORAMA=1<<20,REFERENCE_TEST=1<<21;
  static final int REPORT_TIMES=1<<22,MANUAL=1<<23,FREE_DRIVE=1<<24,SHIFT_UP=55,SHIFT_DOWN=56;
  volatile boolean manualGears,freeDrive=true;
  boolean coDriver=true;
- final CoDriver passenger=new CoDriver();final CoDriver.Sight sight=new CoDriver.Sight();
+ final CoDriver passenger=new CoDriver();final CityMemory city=new CityMemory();final Diary diary=new Diary();
+ long lookedAt,savedAt,leftAt;final CoDriver.Sight sight=new CoDriver.Sight();
  volatile int lampMode;
  static final int NEXT_LIGHT=43,STAGE_START=44,DESTINATION=47,VISIT=64,PLAN_SITES=425,PLAN_SIZE=PLAN_SITES+16;
  static final int[] CAPS={0,60,45,40,30,90,120};
@@ -104,6 +105,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   manualGears=settings.getBoolean("manual",false);
   freeDrive=settings.getBoolean("freeDrive",true);
   coDriver=settings.getBoolean("coDriver",true);
+  city.load(settings.getString("city",null));passenger.city=city;
+  diary.read(new java.io.File(getFilesDir(),"diary.txt"));
   lampMode=settings.getInt("lamps",0);
   capIndex=Math.max(0,Math.min(CAPS.length-1,settings.getInt("fpsCap",1)));
   qualityIndex=Math.max(0,Math.min(RENDER_HEIGHTS.length-1,settings.getInt("quality",1)));
@@ -118,11 +121,18 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::back);
   sensors.scheduleWithFixedDelay(this::readSensors,400,1000,TimeUnit.MILLISECONDS);
  }
+ // Everything the city knows about this driver, on the phone only.
+ void remember(){
+  if(city.dirty)getSharedPreferences("drive",0).edit().putString("city",city.save()).apply();
+  if(diary.now!=null&&diary.now.worth())diary.write(new java.io.File(getFilesDir(),"diary.txt"));
+  savedAt=SystemClock.elapsedRealtime();
+ }
  void hold(){
   paused=true;buttons=0;steering=0;
  }
  void back(){
   if(hud.pickingStop){hud.pickingStop=false;hud.invalidate();return;}
+  if(diary.open){hud.closeDiary();return;}
   if(albumOpen){if(!album.back())hud.closeAlbum();return;}
   if(photoOpen){photoOpen=false;return;}
   if(hud.visitSlot>=0){hud.visitSlot=-1;return;}
@@ -149,8 +159,12 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    if(c!=null){c.hide(WindowInsets.Type.systemBars());c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);}
   }else if(!paused){hold();}
  }
- @Override protected void onPause(){visible=false;hold();reports.flush();motor.quiet();if(hud!=null)hud.fromDrive=false;super.onPause();}
- @Override protected void onResume(){super.onResume();visible=true;}
+ @Override protected void onPause(){visible=false;hold();remember();leftAt=SystemClock.elapsedRealtime();reports.flush();motor.quiet();if(hud!=null)hud.fromDrive=false;super.onPause();}
+ @Override protected void onResume(){
+  super.onResume();visible=true;
+  // Back after a while: that was the end of one drive.
+  if(leftAt>0&&SystemClock.elapsedRealtime()-leftAt>10*60000L)diary.finish();
+ }
  @Override protected void onDestroy(){motor.release();effects.release();album.release();sensors.shutdownNow();super.onDestroy();}
  @Override public void surfaceCreated(SurfaceHolder h){}
  @Override public void surfaceChanged(SurfaceHolder h,int fmt,int w,int height){
@@ -169,6 +183,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    preferred=refresh;
   }catch(Exception ignored){}
   final float peakRefresh=preferred;
+  getFilesDir().mkdirs();
   final String pipelineStore=new java.io.File(getCacheDir(),"pipelines.bin").getPath();
   renderThread=new Thread(()->{
    int requested=-1;
@@ -375,6 +390,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   }
   int visitSlot=-1;
   long visitDeadline;
+  void closeDiary(){diary.open=false;consumed=true;invalidate();}
   void closeAlbum(){album.close();albumOpen=false;consumed=true;}
   void albumTap(float x,float y){
    int action=album.tap(x,y,W,H);
@@ -1059,7 +1075,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     type(c,Garage.NAME[drivingCar],x+90,224,11.5f,white,strong,Paint.Align.CENTER);
     key(c,"400 m 衝刺",x,237,95,37,0xff30374a,gold);
     key(c,"拍照",x+101,237,79,37,slate,white);
-    key(c,"風景手冊    "+album.count()+" / 32",x,280,180,37,0xed16494d,cyan);
+    key(c,"風景 "+album.count()+"/32",x,280,86,37,0xed16494d,cyan);
+    key(c,"行車日記",x+92,280,88,37,0xed16494d,gold);
     key(c,freeDrive?"自由駕駛":"自動轉彎",x,323,95,33,slate,freeDrive?cyan:white);
     key(c,coDriver?"副駕 開":"副駕 關",x+101,323,79,33,slate,coDriver?gold:white);
    }
@@ -1178,7 +1195,10 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     hold();pickingStop=true;return;
    }
    if(!showStats&&x>=W-251&&x<=W-71&&y>=280&&y<=317){
-    hold();album.open((int)s[SHOT_PERIOD]);albumOpen=consumed=true;return;
+    hold();
+    if(x>=W-162){remember();diary.show();consumed=true;}
+    else{album.open((int)s[SHOT_PERIOD]);albumOpen=consumed=true;}
+    return;
    }
    if(!showStats&&x>=W-251&&x<=W-71&&y>=237&&y<=274){
     if(x<W-153)startSprint(0);else openPhoto();
@@ -1270,13 +1290,22 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   String remark="";long remarkEnd;
   void passenger(Canvas c,boolean driving){
    long now=SystemClock.elapsedRealtime();
-   if(driving&&coDriver){
+   if(driving){
     sight.kmh=Math.abs(s[2]);sight.metres=s[5];sight.light=s[DAYLIGHT];sight.rain=s[RAINING];
     sight.soak=s[SOAK];sight.fill=s[FILL];sight.splash=s[SPLASH];sight.angle=s[DRIFT_ANGLE];
     sight.impacts=(int)s[FAULTS];sight.struck=(int)s[IMPACTS]-(int)s[FAULTS];sight.loose=s[LOOSE]>0;
+    sight.x=s[21];sight.z=s[22];sight.rx=rx;sight.rz=rz;sight.hour=s[34];sight.impact=s[IMPACT];sight.passes=(int)s[32];
+    sight.clock=System.currentTimeMillis();diary.marks=(int)s[MARKS];
+    if(!touring()){
+     if(diary.now==null)diary.now=new Trip();
+     passenger.trip=diary.now;
+     diary.now.sample(sight,sight.clock,lookedAt==0||now-lookedAt>500?0:(now-lookedAt)*.001f,current.zone(sight.x,sight.z));
+     if(now-savedAt>120000)remember();
+    }
+    lookedAt=now;
     if(noticeEnd<now&&hintEnd<now){
      String line=passenger.look(sight,now);
-     if(line!=null){remark=line;remarkEnd=now+CoDriver.SHOWN;}
+     if(line!=null&&coDriver){remark=line;remarkEnd=now+CoDriver.SHOWN;}
     }
    }
    long left=remarkEnd-now;
@@ -1515,7 +1544,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     powerTest.cancel();command.set(POWER_END);message("功耗測試已取消");
    }
    feelImpacts();
-   passenger(c,!paused&&s[7]>0&&s[14]==0&&s[STAGE]<0&&s[RUN]<=0&&!powerTest.active&&!garageOpen&&!map&&!photoOpen&&!albumOpen);
+   passenger(c,!paused&&s[7]>0&&s[14]==0&&s[STAGE]<0&&s[RUN]<=0&&!powerTest.active&&!garageOpen&&!map&&!photoOpen&&!albumOpen&&!diary.open);
    watchChain(!paused&&s[7]>0&&s[14]==0&&!touring()&&!racing()&&!powerTest.active&&s[POWERING]==0);
    if(wasRacing&&!racing()){navigating=returnNavigation;returnNavigation=false;}
    if(!touring()&&!racing())projectPlayer();
@@ -1532,7 +1561,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     text(c,error.isEmpty()?"正在載入周圍街區":error,W/2,H/2+24,14,white,false,true);
    }else if(visitSlot>=0){
     c.drawColor(0xbd091526);text(c,"前往"+place(selected)+"  ·  "+PERIODS_PHOTO[visitSlot/8],W/2,H/2,18,cyan,true,true);
-   }else if(albumOpen)album.draw(c,W,H);
+   }else if(diary.open)diary.draw(c,W,H);
+   else if(albumOpen)album.draw(c,W,H);
    else if(photoOpen)photo.draw(c,W,H,(int)s[SHOT_SLOT],(int)s[SHOT_PERIOD]);
    else if(garageOpen)garage.draw(c,W,H);
    else if(pickingStage||s[STAGE]>=0)stages.draw(c,W,H,s,drivingCar,paused);
@@ -1555,6 +1585,15 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   }
   @Override public boolean onTouchEvent(MotionEvent ev){
    if(visitSlot>=0)return true;
+   if(diary.open&&k>0){
+    float dx=(ev.getX()-offsetX)/k,dy=(ev.getY()-offsetY)/k;
+    switch(ev.getActionMasked()){
+     case MotionEvent.ACTION_DOWN:if(diary.down(dx,dy,W,H))closeDiary();break;
+     case MotionEvent.ACTION_MOVE:diary.drag(dy);break;
+     case MotionEvent.ACTION_UP:diary.up(dx,dy,H);break;
+    }
+    invalidate();return true;
+   }
    if(albumOpen&&k>0){
     if(ev.getActionMasked()==MotionEvent.ACTION_DOWN)
      albumTap((ev.getX()-offsetX)/k,(ev.getY()-offsetY)/k);

@@ -41,9 +41,14 @@ vec3 rings(vec2 p,float t){
   vec2 q=p*(2.3+.9*float(k))+vec2(17.3,41.7)*float(k),cell=floor(q);
   float id=noise(cell),beat=t*(1.25+.5*id)+id*13.;
   float turn=floor(beat),age=fract(beat);
-  vec2 at=.32+.36*vec2(noise(cell+turn*1.7+3.),noise(cell+turn*2.3+9.));
-  if(noise(cell+turn*3.1)>rain*.95)continue;
-  vec2 e=fract(q)-at;float r=length(e),front=.31*age;
+  // Three random numbers from one hash. Most of the cell is still water, and
+  // the ring is left out there before anything costly is worked out.
+  vec3 h=fract(vec3((cell+turn*1.7).xyx)*vec3(.1031,.1030,.0973));
+  h+=dot(h,h.yxz+33.33);h=fract((h.xxy+h.yzz)*h.zyx);
+  if(h.z>rain*.95)continue;
+  vec2 e=fract(q)-.32-.36*h.xy;float r2=dot(e,e),front=.31*age;
+  if(r2>(front+.17)*(front+.17))continue;
+  float r=sqrt(r2);
   float wave=sin((r-front)*46.)*exp(-abs(r-front)*17.)*(1.-age);
   sum.xy+=e/max(r,.02)*wave;
   sum.z+=(1.-smoothstep(.02,.065,r))*(1.-smoothstep(.0,.20,age))+.16*max(0.,wave);
@@ -426,9 +431,12 @@ void main(){
   moonlit=(1.-fract(pc.base.y)/.9)*(1.-smoothstep(60.,95.,d));
   if(road)roadVisibility=1.-fract(pc.base.y)/.9;else highlight*=1.-fract(pc.base.y)/.9;
  }
- if(moonlit>.01&&pc.params.x>.5&&d<pc.params.y&&cloudSun>.003&&(road||(highlight>.0&&mat<20u&&mat!=3u))){
+ // Under a closed cloud deck a tenth of the sun is left, without an edge that
+ // anyone could see. Nearby shadows fade out with it and are not traced.
+ const float edged=1.-smoothstep(.90,.985,overcast);
+ if(edged>0.&&moonlit>.01&&pc.params.x>.5&&d<pc.params.y&&cloudSun>.003&&(road||(highlight>.0&&mat<20u&&mat!=3u))){
   float direct=shadow(pos+(mat==7u||mat==4u?face*.06:N*(road?.03:.034)));
-  direct=mix(1.,direct,pc.sunlight.w<0.?min(1.,moonlit*1.2):1.);
+  direct=mix(1.,direct,edged*(pc.sunlight.w<0.?min(1.,moonlit*1.2):1.));
   if(road)roadVisibility*=direct;
   else{highlight*=direct;cloudSun*=direct;}
  }

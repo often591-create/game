@@ -14,6 +14,8 @@ struct TyreTrails {
  static constexpr float lasts=16.f;
  Mark mark[marks]{};Puff puff[puffs]{};
  int nextMark=0,nextPuff=0;
+ // The pieces laid in the last tick, for the road's long memory.
+ Mark fresh[2]{};bool laid[2]{};
  float lastX[2]{},lastZ[2]{},lastA[2]{},due=0;
  bool rolling[2]{};
  int64_t rx=0,rz=0;
@@ -29,7 +31,7 @@ struct TyreTrails {
    const float slow=std::exp(-1.25f*dt);p.vx*=slow;p.vz*=slow;p.size+=dt*(2.3f-1.2f*p.age/p.life);
   }
   const auto& b=g.body;
-  float bite=0;
+  float bite=0;laid[0]=laid[1]=false;
   if(g.loose&&g.rolling){
    bite=ND::sat((b.slipRear-1.15f)*.75f,0.f,1.f)*ND::sat((b.pace()-4.f)/7.f,0.f,1.f);
    if(b.u<13.f)bite=std::max(bite,b.spinning*ND::sat((13.f-b.u)/8.f,0.f,1.f)*.8f*(b.u>.3f));
@@ -43,7 +45,7 @@ struct TyreTrails {
     if(bite>.05f||lastA[k]>.05f){
      auto& m=mark[nextMark++%marks];
      m={lastX[k],lastZ[k],x,z,-dz/d,dx/d,rolling[k]?lastA[k]:0.f,bite,0};
-     nextMark%=marks;
+     nextMark%=marks;fresh[k]=m;laid[k]=true;
     }
     rolling[k]=true;lastX[k]=x;lastZ[k]=z;lastA[k]=bite;
    }

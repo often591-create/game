@@ -61,11 +61,13 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
   // SCRIPT=frames:steer:keys,... drives by a list, the last entry holds.
   struct Hold{int n;float s;int k;};std::vector<Hold> script;
   if(getenv("SCRIPT"))for(const char*p=getenv("SCRIPT");p&&*p;p=strchr(p,',')?strchr(p,',')+1:nullptr){Hold h{};if(sscanf(p,"%d:%f:%d",&h.n,&h.s,&h.k)==3)script.push_back(h);}
+  if(getenv("RUBBER"))R->rubber.load(getenv("RUBBER"));
   size_t at=0;int used=0;float steerNow=steer;int keysNow=extra;
   for(int i=0;i<skip+n*every;i++){const int k=i-skip;
    if(!script.empty()){while(at+1<script.size()&&used>=script[at].n){used=0;at++;}used++;steerNow=script[at].s;keysNow=extra|script[at].k;}grab=k>=0&&k%every==0;FakeClock::t+=tick;
    R->render(steerNow,keysNow,0,st,0,0,yaw,pitch,zoom);
    if(grab){char b[32];snprintf(b,32,"_%03d.final",k/every);save(std::string(v[2])+b,shot,0,0);}}
+  if(getenv("KEEP")){R->rubber.dirty=true;R->rubber.save(getenv("KEEP"));}
   printf("speed %.1f x %.1f z %.1f\n",R->sim.speed,R->sim.x,R->sim.z);delete R;return 0;}
  int warm=getenv("WARM")?atoi(getenv("WARM")):3;
  printf("%s rt=%d %ux%u\n",R->model.c_str(),R->rt,R->size.width,R->size.height);

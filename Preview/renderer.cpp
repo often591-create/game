@@ -30,6 +30,7 @@ using namespace ND;
 #include "CarMotion.h"
 #include "TyreTrails.h"
 #include "Spray.h"
+#include "RoadMemory.h"
 #include "build/jni/tw_neondrive_Main.h"
 struct P3 {float x,y,z;};
 static void sportsCar(const Game& g,std::vector<V>& out){
@@ -179,7 +180,7 @@ struct Renderer {
  int weather=0;
  Tour tour;
  bool touring=false,restoreCity=false,lastPreview=false;
- int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;bool wasMeasured=false;
+ int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;RoadMemory rubber;float sinceSaved=0;bool wasMeasured=false;
  uint32_t roadVertices=0;
  float roadX=0,roadZ=0;
  static constexpr uint32_t maxRoad=61440;
@@ -760,6 +761,8 @@ struct Renderer {
   roadPart=-1;restoreCity=true;
   __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Session resumed at %.1f %.1f hour %.2f tour=%d",sim.x,sim.z,sim.hour,int(touring));
  }
+ std::string memoryPath()const{return rubberPath;}
+ std::string rubberPath;
  void savePipelines(){
   size_t n=0;
   if(!pipelineCache||cachePath.empty()||vkGetPipelineCacheData(dev,pipelineCache,&n,nullptr)!=VK_SUCCESS||!n)return;
@@ -1137,7 +1140,14 @@ struct Renderer {
   wasMeasured=measured;
   if(!preview&&!paused)spray.tick(sim,view,wetness,std::min(elapsed,.12f),touring);
   if(!preview){
-   if(!paused)trails.tick(sim,view,std::min(elapsed,.12f));
+   if(!paused){
+    trails.tick(sim,view,std::min(elapsed,.12f));
+    if(!touring)for(int k=0;k<2;k++)if(trails.laid[k])rubber.add(trails.fresh[k],k,sim.regionX,sim.regionZ);
+    rubber.tick(std::min(elapsed,.12f),Wetness::rainfall(weather,skyTime));
+    sinceSaved+=elapsed;
+   }
+   // Written now and then, and always when the game goes to the background.
+   if(paused?sinceSaved>2.f:sinceSaved>150.f){sinceSaved=0;rubber.save(memoryPath());}
    if(!touring&&stage.id<0&&!sim.launchTest){
     trails.draw(glows,view.x-8.f*sa,3.2f,view.z-8.f*ca);
     if(sim.loose)TyreTrails::sparks(glows,view,view.x-8.f*sa,3.2f,view.z-8.f*ca);
@@ -1193,6 +1203,7 @@ struct Renderer {
    carStarts[k+1]=uint32_t(vertices.size());
    if(item.depth<63.f)trafficGlow(e,sat((63.f-item.depth)/21.f),glows);
   }
+  if(!preview&&!touring&&!measured)rubber.draw(glows,sim.regionX,sim.regionZ,view.x,view.z);
   if(!preview&&!touring){
    const size_t used=vertices.size()+glows.size()+3;
    if(used<size_t(Stream::dynamicSlots))spray.draw(glows,size_t(Stream::dynamicSlots)-used,view.x-8.f*sa,3.2f,view.z-8.f*ca);
@@ -1506,7 +1517,7 @@ struct Renderer {
    float(sim.gearbox.gear),sim.gearbox.rpm(),float(sim.gearbox.ups),float(sim.gearbox.downs),float(sim.gearbox.refused),
    float(sim.gearbox.limiter),float(sim.gearbox.manual),
    float(sim.loose),sim.loose?tyreNoise():0.f,sim.loose?sim.body.angle()*57.29578f:0.f,sim.driftScore*(sim.driftTime>.3f),
-   float(sim.impacts),sim.impactPower,float(sim.loose&&sim.scraping),preview?0.f:spray.force,preview?0.f:spray.hiss,wetness.soak,wetness.fill,float(sim.faults)};
+   float(sim.impacts),sim.impactPower,float(sim.loose&&sim.scraping),preview?0.f:spray.force,preview?0.f:spray.hiss,wetness.soak,wetness.fill,float(sim.faults),float(rubber.marks.size())};
   static_assert(sizeof(data)==tw_neondrive_Main_METRICS*sizeof(float));
   memcpy(stats,data,sizeof(data));
  }
@@ -1615,6 +1626,12 @@ extern "C" JNIEXPORT jlong JNICALL Java_tw_neondrive_Main_create(JNIEnv* e,jclas
     }
     forgotten=false;
    }
+   // Next to the settings, not in the cache, which the system may clear.
+   if(!path.empty()){
+    const auto cut=path.rfind("/cache/");
+    r->rubberPath=cut==std::string::npos?path+".road":path.substr(0,cut)+"/files/road.bin";
+    r->rubber.load(r->rubberPath);
+   }
    r->resume(session);
    return (jlong)r;
   }catch(const std::exception& ex){
@@ -1649,7 +1666,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_tw_neondrive_Main_loadRoute(JNIEnv* e
 extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_destroy(JNIEnv*,jclass,jlong p){
  auto* r=(Renderer*)p;
  if(r){
-  r->keep(session);
+  r->keep(session);r->rubber.save(r->rubberPath);
   // A tour owns a route that only Java can reload, so it stays in memory only.
   if(session.valid&&!session.touring){
    const Renderer::Saved saved{session.sim,session.parked,session.theme,session.weather,session.rays,session.skyTime,session.wetness};

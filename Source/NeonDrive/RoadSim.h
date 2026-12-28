@@ -651,7 +651,7 @@ struct Game {
   track=rad(road);offset=off;
   if(turned){checkAfter=0;regroup();}
  }
- float kerbTime=0,kerbSide=0,quiet=0,pushing=0;
+ float kerbTime=0,kerbSide=0,quiet=0,pushing=0,pinned=0;
  void freeStep(float dt,float steer,bool gas,bool brake,bool hand){
   const auto& car=profile();
   if(!rolling){
@@ -725,6 +725,12 @@ struct Game {
     float tx=-gz,tz=gx;
     float facing=f*tx+g*tz;
     if(std::abs(facing)<.12f&&std::abs(steer)>.1f)facing=(g*tx-f*tz)*steer;
+    // Nose first against the end of a block: turn towards the open road.
+    if(std::abs(facing)<.62f){
+     float off,road,half;roadAt(float(X),float(Z),off,road,half,regionX,regionZ);
+     const float inward=(off<0?1.f:-1.f)*(tx*std::cos(road)-tz*std::sin(road));
+     facing+=.8f*inward;
+    }
     if(facing<0){tx=-tx;tz=-tz;}
     float along=vX*tx+vZ*tz;
     const float hard=std::max(0.f,into);
@@ -738,6 +744,17 @@ struct Game {
     if(scraping&&frame%7==0)burst(x+nx*1.1f,.35f,z+nz*1.1f,sun,2);
     if(into>2.2f)knock(into,nx,nz);
    }
+  }
+  // A last resort that needs no reason: whoever holds the throttle for most of
+  // a second without moving is eased back towards the lane, facing along it.
+  pinned=gas&&!brake&&body.pace()<.8f?pinned+dt:std::max(0.f,pinned-dt*3.f);
+  if(pinned>.7f){
+   float off,road,half;roadAt(float(X),float(Z),off,road,half,regionX,regionZ);
+   const float way=std::cos(angle-road)<0?road+RoadPi:road,step=(off<0?1.f:-1.f)*std::min(2.4f*dt,std::abs(off));
+   X+=step*std::cos(road);Z-=step*std::sin(road);
+   heading=rad(heading+sat(rad(way-angle),-1.6f*dt,1.6f*dt));
+   body.u=std::max(body.u,1.2f);
+   if(pinned>3.f)pinned=0;
   }
   sx=X;sz=Z;x=float(sx);z=float(sz);
   speed=body.u;

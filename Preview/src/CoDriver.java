@@ -7,16 +7,18 @@ final class CoDriver {
  static final long GAP=38000,SHOWN=5200;
  // What one look at the road contains.
  static final class Sight {
-  float kmh,metres,light,rain,soak,fill,splash,angle;
-  int impacts,struck;boolean loose;
+  float kmh,metres,light,rain,soak,fill,splash,angle,x,z,hour,impact;
+  int impacts,struck,passes;boolean loose;long rx,rz,clock;
  }
- private static final int RAIN=0,CLEARED=1,DRYING=2,DRY=3,SPLASH=4,SLIDE=5,KNOCKS=6,CLEAN=7,DUSK=8,DAWN=9,REST=10,FAST=11,LONG=12,STRUCK=13,COUNT=14;
+ private static final int RAIN=0,CLEARED=1,DRYING=2,DRY=3,SPLASH=4,SLIDE=5,KNOCKS=6,CLEAN=7,DUSK=8,DAWN=9,REST=10,FAST=11,LONG=12,STRUCK=13,PLACE=14,COUNT=15;
  private final long[] said=new long[COUNT];
  private final java.util.ArrayDeque<Long> knocks=new java.util.ArrayDeque<>();
  private long last,started,rainEnd,still,calm;
  private boolean known,raining,wasWet,dark,sliding,slideHit;
  private int impacts,struck;
  private float cleanFrom,most,seenMetres;
+ // Optional: what this city remembers, and the page being written.
+ CityMemory city;Trip trip;
  CoDriver(){java.util.Arrays.fill(said,Long.MIN_VALUE/2);}
 
  private String say(int what,long now,long again,String line){
@@ -38,6 +40,7 @@ final class CoDriver {
   if(v.impacts!=impacts){
    for(int i=impacts;i<v.impacts&&i<impacts+5;i++)knocks.add(now);
    impacts=v.impacts;cleanFrom=v.metres;slideHit=true;
+   if(city!=null&&v.impact>7)city.crashed(v.rx,v.rz,v.x,v.z,v.clock);
   }
   if(v.struck!=struck){
    boolean hit=v.struck>struck;struck=v.struck;
@@ -48,11 +51,18 @@ final class CoDriver {
    line=say(KNOCKS,now,5*minute,"短短二十秒撞了 "+knocks.size()+" 次。早一點鬆油門，車停得比你想的快。");
    if(line!=null){knocks.clear();return line;}
   }
+  if(city!=null){
+   boolean free=now-last>=GAP;
+   String place=city.pass(v.rx,v.rz,v.x,v.z,v.kmh,v.clock,free);
+   if(place!=null&&(line=say(PLACE,now,0,place))!=null)return line;
+  }
   // A slide is judged when it is over.
   float angle=Math.abs(v.angle);
   if(v.loose&&angle>14&&v.kmh>30){if(!sliding){sliding=true;slideHit=false;most=0;}most=Math.max(most,angle);calm=now;}
   else if(sliding&&now-calm>700){
    sliding=false;
+   if(!slideHit&&most>=20&&trip!=null)trip.slid(most);
+   if(!slideHit&&most>=24&&city!=null)city.slid(v.rx,v.rz,v.x,v.z,most,v.clock);
    if(!slideHit&&most>=24&&v.kmh>25&&(line=say(SLIDE,now,3*minute,"這次甩了 "+Math.round(most)+"°，出彎很乾淨。"))!=null)return line;
   }
   boolean rains=raining?v.rain>.05f:v.rain>.25f;

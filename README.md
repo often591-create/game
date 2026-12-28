@@ -2,7 +2,15 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.35（開發中，尚未發布）
+## 原生 Vulkan 0.36（開發中，尚未發布）
+
+- 城市會記得玩家：甩尾留下的胎痕永久保存，下次開啟仍在原處。最多保留約 9000 段，雨水會慢慢沖淡。
+- 副駕記得撞過車與甩尾過的地點，再次經過時會提起。
+- 新增行車日記：每趟的路線圖（依車速上色，標出甩尾與碰撞）、數據與一句話，保留最近 60 趟。資料只存在手機內。
+- 修正車頭正對路口轉角尖端時卡住。
+- 下雨時減少看不出差別的運算：漣漪只計算有水圈的位置，雲層完全遮蔽時不追蹤陰影。
+
+## 原生 Vulkan 0.35
 
 - 被別的車追撞或從側面撞上，不再扣掉連擊分數與甩尾分數。只有玩家自己撞上去才扣。
 - 修正後車憑空出現：原本會在玩家背後十幾公尺以時速 150 公里生成。改在七十公尺外、以接近玩家的速度出現，並會用力煞車。
