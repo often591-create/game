@@ -15,8 +15,13 @@ struct Land {
  std::vector<Thing> things;std::vector<Flat> flats;
 };
 // Coast, mountains, desert and fields. Not the sea and not a city.
-inline bool open(float x,float z,int64_t rx,int64_t rz){
+inline bool country(float x,float z,int64_t rx,int64_t rz){
  return WorldDetail::region(std::floor(x/Tile)*Tile+125,std::floor(z/Tile)*Tile+125,rx,rz)>=WorldDetail::Coast;
+}
+// Anywhere a car may leave the road: also the blocks of a town, except the
+// landmark squares.
+inline bool open(float x,float z,int64_t rx,int64_t rz){
+ return country(x,z,rx,rz)||WorldDetail::walkable(x,z,rx,rz);
 }
 // Roads with a barrier: the ring motorway, the bridges and the mountain pass.
 inline bool fenced(float x,float z,int64_t rx,int64_t rz){
@@ -27,10 +32,16 @@ inline bool fenced(float x,float z,int64_t rx,int64_t rz){
  const float ox=WorldDetail::passOrigin(x+20.f),oz=WorldDetail::passOrigin(z+20.f);
  return x-ox<1270.f&&z-oz<1270.f&&WorldDetail::switchback(ox,oz,rx,rz);
 }
+inline bool onKerb(float x,float z,bool town){
+ // Streets at the edge of a town belong to a country tile as well.
+ const float a=std::abs(std::remainder(x,250.f)),b=std::abs(std::remainder(z,250.f));(void)town;
+ return (a>10.f&&a<12.6f)||(b>10.f&&b<12.6f);
+}
 inline void build(Land& land){
  static thread_local Batch b;
  generateTile(b,land.ix,land.iz,0,land.rx,land.rz);Bends::roads(b,land.rx,land.rz,0);
  land.things.clear();land.flats.clear();
+ const bool town=!country(land.ix*250.f+125,land.iz*250.f+125,land.rx,land.rz);
  for(const auto& o:b){
   const float low=o.y-.5f*o.h,high=o.y+.5f*o.h;
   if(o.kind==2||o.kind==9||o.kind==10||o.kind==11||o.kind==16||o.kind==19||o.kind==18)continue;
@@ -45,6 +56,8 @@ inline void build(Land& land){
   }
   if(low>1.25f||std::abs(o.slope)>.95f||o.kind==3||o.kind==12)continue;
   const float hw=.5f*o.w,hd=.5f*o.d;
+  // Lamp posts, signals and sign gantries have rules of their own: posts().
+  if(std::max(hw,hd)<.27f&&high>4.5f&&onKerb(o.x-land.ix*250.f,o.z-land.iz*250.f,town))continue;
   if(o.kind==13||o.kind==15||o.kind==17){
    // Rocks and hills narrow towards the top. Take them at bumper height.
    const float up=sat((.5f-low)/std::max(.5f,o.h)),k=(o.kind==17?1.f:.90f)*(1.f-.55f*up);

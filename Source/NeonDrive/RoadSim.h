@@ -662,7 +662,7 @@ struct Game {
   track=rad(road);offset=off;
   if(turned){checkAfter=0;regroup();}
  }
- int hops=0;float hop=0,raised=0,lift=0,dirt=0,escape=1,backing=0,retry=0;int attempts=0;bool soaked=false;
+ int hops=0;float hop=0,raised=0,lift=0,dirt=0,escape=1,backing=0,retry=0;int attempts=0,rescued=0;bool soaked=false;
  // Whether the kerbs of a street or a barrier hold the car here.
  bool confined(float X,float Z)const{
   if(!Wild::open(X,Z,regionX,regionZ))return true;
@@ -670,7 +670,12 @@ struct Game {
   if(std::abs(off)>10.4f)return false;
   if(Wild::fenced(X,Z,regionX,regionZ))return true;
   const float lx=X-off*std::cos(road),lz=Z+off*std::sin(road);
-  return WorldDetail::district(lx,lz,regionX,regionZ)>=0||
+  // In a street it depends on the block on this side: a low kerb or a high one.
+  if(WorldDetail::district(lx,lz,regionX,regionZ)>=0){
+   const float way=off<0?-60.f:60.f,along=std::abs(std::cos(road))>.5f?0.f:1.f;
+   return !WorldDetail::walkable(along?X:lx+way,along?lz-way*std::sin(road):Z,regionX,regionZ);
+  }
+  return
    !Wild::open(lx+12*std::cos(road),lz-12*std::sin(road),regionX,regionZ)||!Wild::open(lx-12*std::cos(road),lz+12*std::sin(road),regionX,regionZ);
  }
  // Height of the ground under a point of the straightened world.
@@ -678,7 +683,7 @@ struct Game {
   if(wet)*wet=false;
   float off,road,half;roadAt(X,Z,off,road,half,regionX,regionZ);
   if(std::abs(off)<10.05f)return 0;
-  if(!Wild::open(X,Z,regionX,regionZ))return WorldDetail::paving(X,Z,regionX,regionZ);
+  if(!Wild::country(X,Z,regionX,regionZ))return WorldDetail::paving(X,Z,regionX,regionZ);
   if(std::abs(off)<10.4f)return 0;
   const auto b=Bends::sample(X,Z,regionX,regionZ);
   return Wild::ground(X+b.x,Z+b.z,regionX,regionZ,wet);
@@ -686,12 +691,16 @@ struct Game {
  // Off the road: softer ground, and trees, rocks, walls and houses.
  void wild(float dt,float steer,bool gas,double& X,double& Z){
   float off,road,half;roadAt(float(X),float(Z),off,road,half,regionX,regionZ);
-  const float soft=sat((std::abs(off)-9.6f)/1.6f);
+  const bool town=!Wild::country(float(X),float(Z),regionX,regionZ);
+  const float soft=town?0.f:sat((std::abs(off)-9.6f)/1.6f);
   dirt+=(soft-dirt)*std::min(1.f,dt*8.f);
   if(std::abs(off)<8.f)return;
-  bool wet=false;const float now=height(float(X),float(Z),&wet);soaked=wet&&soft>0;
+  bool wet=false;
+  if(!town){
+  const float now=height(float(X),float(Z),&wet);soaked=wet&&soft>0;
   if(std::abs(now-raised)>.12f){hops++;hop=std::min(1.f,.15f+body.pace()/60.f);body.u*=.985f;}
   raised=now;
+  }
   body.u*=std::exp(-(.085f*dirt+(wet?.75f:0.f))*dt);
   // Soft ground takes more the faster the wheels plough through it.
   body.u-=std::copysign(std::min(std::abs(body.u),std::min(8.5f,.0021f*body.u*body.u)*dirt*dt),body.u);
@@ -744,7 +753,7 @@ struct Game {
  // Climbing the kerb jolts the car and costs a little speed. Lamp posts stop
  // it: head on they stop it dead, off the corner they turn it aside.
  void pavement(float dt,float steer,bool gas,double& X,double& Z){
-  if(!Wild::open(float(X),float(Z),regionX,regionZ))soaked=false;else return;
+  if(!Wild::country(float(X),float(Z),regionX,regionZ))soaked=false;else return;
   const float f=std::sin(angle),g=std::cos(angle);
   float high=0;
   for(int i:{-1,1})for(int j:{-1,1})high+=.25f*WorldDetail::paving(float(X)+f*1.32f*i+g*.80f*j,float(Z)+g*1.32f*i-f*.80f*j,regionX,regionZ);
@@ -830,7 +839,7 @@ struct Game {
   float thrust=0,stop=0;
   retry=std::max(0.f,retry-dt);
   // Nose against a tree with the throttle held: roll back and turn away.
-  if(backing>0&&(!gas||brake||dirt<.3f))backing=0;
+  if(backing>0&&(!gas||brake||std::abs(offset)<9.f))backing=0;
   if(backing>0){
    backing-=dt;gas=false;steer=-escape;
    if(body.u>-4.2f)thrust=-9.f;
@@ -948,7 +957,7 @@ struct Game {
      const float way=std::cos(heading-road)<0?road+RoadPi:road,keep=std::cos(way-road)*3.f;
      X-=(off-keep)*std::cos(road);Z+=(off-keep)*std::sin(road);
      heading=Bends::sample(float(X),float(Z),regionX,regionZ).heading(way);angle=way;
-     backing=retry=0;attempts=0;dirt=0;body.u=2;body.w=body.r=0;
+     backing=retry=0;attempts=0;rescued++;dirt=0;body.u=2;body.w=body.r=0;
     }
    }
   }else if(held)pinned=gas&&!brake&&body.pace()<.8f?pinned+dt:std::max(0.f,pinned-dt*3.f);

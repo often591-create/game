@@ -42,10 +42,12 @@ struct Walkers {
     float lane=(inner?16.2f:11.95f)+.95f*float(key>>4&15)/15.f;
     // A car on the pavement: step aside towards the shops, sooner than it comes.
     const float wide=std::abs((axis?g.z:g.x)-line*Block),ahead=std::abs((axis?g.x:g.z)-(tile*Block+u));
-    if(wide<17.f&&ahead<26.f&&((axis?g.z:g.x)-line*Block)*side>0){
-     const float d=g.angle-(axis?ND::Quarter:0.f),edge=wide+.97f*std::abs(std::cos(d))+2.08f*std::abs(std::sin(d));
-     const float near=ND::sat((26.f-ahead)/18.f),soon=near*near*(3-2*near),safe=edge+.75f;
-     if(edge>10.f&&lane<safe)lane+=(safe-lane)*soon*ND::sat((edge-10.f)/.6f);
+    if(wide<21.f&&ahead<26.f&&((axis?g.z:g.x)-line*Block)*side>0){
+     const float d=g.angle-(axis?ND::Quarter:0.f),half=.97f*std::abs(std::cos(d))+2.08f*std::abs(std::sin(d)),edge=wide+half;
+     const float near=ND::sat((26.f-ahead)/18.f),soon=near*near*(3-2*near),safe=std::min(edge+.75f,17.3f);
+     // Whoever is on the shop side of the car stays there; others go to the kerb.
+     if(wide>lane&&edge>13.f)lane-=std::max(0.f,lane-std::max(10.5f,wide-half-.75f))*soon;
+     else if(edge>10.f&&lane<safe)lane+=(safe-lane)*soon*ND::sat((edge-10.f)/.6f);
     }
     float x=axis?tile*Block+u:line*Block+side*lane,z=axis?line*Block+side*lane:tile*Block+u;
     float dir=(axis?ND::Quarter:0.f)+(back?ND::RoadPi:0.f);

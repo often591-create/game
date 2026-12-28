@@ -631,7 +631,7 @@ void main(){
   // eye would catch the grain.
   vec3 from=pos+(mat==7u||mat==4u?face*.06:N*(road?.03:.034));
   float seed=fract(52.982919*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))+.3819*mod(floor(pc.lens.z*60.),8.)));
-  float turn=6.2831853*seed,wide=.0050*sqrt(fract(seed*7.31+.21));
+  float turn=6.2831853*seed,wide=.0026*sqrt(fract(seed*7.31+.21));
   vec2 disc_=wide*vec2(cos(turn),sin(turn));
   float direct=shadow(from,disc_);
   if(d<11.)direct=.5*(direct+shadow(from,-disc_.yx*vec2(1.,-1.)));

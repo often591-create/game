@@ -40,17 +40,18 @@ int main(){
   CHECK(std::abs(l.w+r.w)<1e-3f&&std::abs(l.r+r.r)<1e-3f&&std::abs(l.u-r.u)<1e-3f);
  }
  // Any input at all for five minutes: finite, and never past the kerb.
- double metres=0;int hits=0;float drift=0;
+ double metres=0;int hits=0,rescues=0;float drift=0;
  for(int seed=1;seed<=10;seed++){
   Game g;g.reset();g.cruise=true;g.gearbox.car=g.model=seed%16;Rng r{uint32_t(seed*7919)};CarMotion m;
   float steer=0;bool gas=true,brake=false,hand=false;
   for(int i=0;i<60*300;i++){
    if(i%25==0){steer=r.next()*2-1;if(r.next()<.45f)steer*=.15f;gas=r.next()<.8f;brake=r.next()<.12f;hand=r.next()<.15f;}
    g.loose=true;
-   const float x=g.x,z=g.z;const int64_t rx=g.regionX,rz=g.regionZ;
+   const float x=g.x,z=g.z;const int64_t rx=g.regionX,rz=g.regionZ;const int rescued=g.rescued;
    g.step(H,steer,gas,brake,hand);m.tick(g,H,steer);
    CHECK(sane(g)&&std::isfinite(g.look)&&std::abs(g.look)<=.86f&&std::abs(g.lean)<.3f);
-   if(rx==g.regionX&&rz==g.regionZ){const float d=std::hypot(g.x-x,g.z-z);CHECK(d<4.f);metres+=d;}
+   if(rx==g.regionX&&rz==g.regionZ){const float d=std::hypot(g.x-x,g.z-z);// A car wedged for good is put back on the road, and on nothing else.
+    if(g.rescued!=rescued){CHECK(std::abs(g.offset)<4.f);rescues++;}else{CHECK(d<4.f);metres+=d;}}
    float nx,nz;const float over=g.confined(g.x,g.z)?g.overKerb(g.x,g.z,g.angle,nx,nz,true):0.f;
    CHECK(over<.35f);
    drift=std::max(drift,g.driftScore);
@@ -75,7 +76,9 @@ int main(){
    // Sometimes back up first, for any length of time.
    if(k%2)for(int i=int(r.next()*150);i>0;i--)step(0,false,true,false);
    const float held=r.next()<.4f?0.f:r.next()*2-1;float went=0;
-   for(int i=0;i<60*5;i++){const float x=g.x,z=g.z;step(held,true,false,false);const float d=std::hypot(g.x-x,g.z-z);if(d<4)went+=d;}
+   // Nose against a wall beside the road, the car first has to back out.
+   bool beside=std::abs(g.offset)>10.f;
+   for(int i=0;i<60*(beside?14:5)&&(went<9||i<300);i++){beside|=std::abs(g.offset)>10.f;const float x=g.x,z=g.z;step(held,true,false,false);const float d=std::hypot(g.x-x,g.z-z);if(d<4)went+=d;}
    if(went<9)std::printf("stuck: seed %d.%d went %.1f u %.2f steer %.2f\n",seed,k,went,g.body.u,held);
    CHECK(went>=9);starts++;
   }
