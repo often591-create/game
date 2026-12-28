@@ -15,6 +15,8 @@ layout(location=2) flat in vec3 col;
 layout(location=3) flat in uint mat;
 layout(location=0) out vec4 frag;
 vec3 sunDir;
+// Rain now, damp film on the ground and height of the standing water.
+float soak,fill;
 float dusk,day,light,rain,overcast,evening,keyPower;
 const vec3 salmon=vec3(1.,.239,.128),blue=vec3(.13,.86,1.);
 float noise(vec2 p){
@@ -25,6 +27,28 @@ float noise(vec2 p){
 float fb(vec2 p){
  vec2 u=fract(p);u=u*u*(3.-2.*u);p=floor(p);
  return mix(mix(noise(p),noise(p+vec2(1,0)),u.x),mix(noise(p+vec2(0,1)),noise(p+1.),u.x),u.y);
+}
+// Which spots dry first: crests and wheel tracks early, the gutter last.
+float dampness(vec2 p,float track,float gutter){
+ float order=.12+.52*fb(p*.23+4.)+.24*fb(p*1.7)+.20*track-.30*gutter;
+ return smoothstep(order-.15,order+.15,soak*1.36-.17);
+}
+// Rings of raindrops on standing water: the slope of the surface, and the
+// bright crown of a drop that has just landed.
+vec3 rings(vec2 p,float t){
+ vec3 sum=vec3(0.);
+ for(int k=0;k<3;k++){
+  vec2 q=p*(2.3+.9*float(k))+vec2(17.3,41.7)*float(k),cell=floor(q);
+  float id=noise(cell),beat=t*(1.25+.5*id)+id*13.;
+  float turn=floor(beat),age=fract(beat);
+  vec2 at=.32+.36*vec2(noise(cell+turn*1.7+3.),noise(cell+turn*2.3+9.));
+  if(noise(cell+turn*3.1)>rain*.95)continue;
+  vec2 e=fract(q)-at;float r=length(e),front=.31*age;
+  float wave=sin((r-front)*46.)*exp(-abs(r-front)*17.)*(1.-age);
+  sum.xy+=e/max(r,.02)*wave;
+  sum.z+=(1.-smoothstep(.02,.065,r))*(1.-smoothstep(.0,.20,age))+.16*max(0.,wave);
+ }
+ return sum;
 }
 vec3 haze(float toward){
  vec3 twilight=mix(vec3(.648,.451,.438),vec3(.392,.276,.464),evening);
@@ -280,7 +304,8 @@ vec3 studio(vec3 v,vec3 h,vec3 tint,vec3 at,uint kind){
  return kind==7u?paintHighlight(coat):coat/(1.+.24*max(vec3(0.),coat-.76));
 }
 void main(){
- light=pc.climate.x;rain=pc.climate.y;
+ light=pc.climate.x;
+ rain=mod(pc.climate.y,256.)/255.;soak=mod(floor(pc.climate.y/256.),256.)/255.;fill=floor(pc.climate.y/65536.)/255.;
  dusk=smoothstep(0.,.36,light);day=smoothstep(.39,.91,light);
  sunDir=pc.sunlight.xyz;
  keyPower=abs(pc.sunlight.w);
@@ -425,23 +450,37 @@ void main(){
  bool paint=mat==4u||mat==5u||mat==7u;
  bool water=mat==12u;
 #endif
- float wet=0.,grain=0.,chop=0.,pool=0.,bend=0.;
+ float wet=0.,grain=0.,chop=0.,pool=0.,bend=0.,damp=0.;vec3 drip=vec3(0.);
  if(road){
   // Standing water collects in broad shallow dips. Rain joins them up.
+  // The level sinks as it dries: puddles shrink into the deepest dips and
+  // along the kerb. Wetness.h has the same relief for the wheels.
+  float across=mat==11u?0.:abs(n.x),row=abs(mod(across,4.5)-2.25);
+  float rut=mat==11u?0.:1.-smoothstep(.16,.52,abs(row-.80));
+  float gutter=smoothstep(7.6,9.8,across);
   wet=.62*fb(world.xz*.137)+.38*fb(world.xz*vec2(.83,.61));
-  float night=1.-day;
-  pool=smoothstep(.60-.27*night-.42*rain,.72-.16*night-.34*rain,wet);
+  float night=1.-day,shore=1.10-.86*fill,relief=wet+.17*gutter+.035*rut;
+  pool=smoothstep(shore,shore+.12,relief);
+  // The film dries from the crests. A dark rim stays around every puddle.
+  damp=max(dampness(world.xz,rut,gutter),smoothstep(shore-.10,shore+.01,relief+.05*(fb(world.xz*2.6)-.5))*smoothstep(0.,.06,fill));
   float close=1.-smoothstep(26.,90.,d);
   grain=mix(.5,noise(floor(world.xz*58.)),close);
   // Coarse aggregate scatters the mirror image, a water film settles it.
-  float rough=mix(.020,.0035+.010*rain,pool);
+  float rough=mix(mix(.024,.013,damp),.0035+.004*rain,pool);
+  if(rain>.01&&d<34.&&damp>.2){
+   drip=rings(world.xz,pc.lens.z)*(1.-smoothstep(16.,34.,d));
+   // Tilt the water surface itself. Near the horizon this moves the mirror
+   // image up and down much more than sideways, as on a real street.
+   ray=reflect(v,normalize(vec3(-.14*pool*drip.x,1.,-.14*pool*drip.y)));
+   ray.y=max(ray.y,.004);
+  }
   ray.xz+=rough*(vec2(grain,noise(floor(world.zx*58.)+7.))-.5)*close;
   ray.y+=.9*rough*(fb(world.xz*vec2(2.1,5.3))-.5);
   ray.y=max(ray.y,.004);
   ray=normalize(ray);
   // Dry asphalt seen from above mirrors under 3% in daylight. Fade that part
   // to the average sky and save its ray for the wet and glancing road.
-  bend=(1.-smoothstep(.0,.02,pool))*day*smoothstep(.0,.05,abs(v.y)-.12);
+  bend=(1.-smoothstep(.0,.02,pool))*(1.-smoothstep(.02,.30,damp))*day*smoothstep(.0,.05,abs(v.y)-.12);
  }else if(paint){
   N=faceforward(N,v,N);
   // Smoothed normals can aim the mirror ray into the flat face behind them.
@@ -519,7 +558,8 @@ void main(){
   float marking=max(center,max(dash,border))*mask*mix(.62,1.,wear);
   vec3 paintTone=mix(vec3(.80,.80,.77),vec3(.86,.60,.13),center);
   stone=mix(stone,paintTone,marking);
-  stone*=1.-.40*pool*(1.-.5*marking);
+  // Water fills the pores, so less light comes back out.
+  stone*=1.-(.27*damp+.15*pool)*(1.-.55*marking);
   alb=stone*stone;
   // Fresnel mirror. A dry surface keeps a weak sheen near the horizon.
   float glance=1.-min(1.,abs(v.y));
@@ -527,13 +567,16 @@ void main(){
   vec3 mirror=traced?reflected:haze(.05)*(.49+.16*wet);
   mirror=mix(mirror,haze(.05)*mix(.5,.8,day),bend);
   mirror*=mirror;
-  float sheen=mix(.10*pow(glance,9.)+.012+.045*night*(1.-dusk*.4),min(1.,f*1.18+.045+.10*night),pool);
+  float dull=.10*pow(glance,9.)+.012+.018*night*(1.-dusk*.4);
+  float filmed=min(1.,.016+.62*pow(glance,4.5)+.055*night*(1.-dusk*.4));
+  float sheen=mix(mix(dull,filmed,damp),min(1.,f*1.18+.045+.10*night),pool);
   sheen*=1.-.55*marking*(1.-pool);
   if(pc.sunlight.w<0.)mirror/=1.+1.6*max(mirror.b-.12,0.);
   spec=mirror*sheen*(1.+.5*night);
   alb*=1.-sheen;
+  spec+=skyLight()*drip.z*(.22+.55*day)*damp+drip.z*lamps*.11*damp;
   float glint=max(dot(ray,sunDir),0.);
-  spec+=sunE*cloudSun*roadVisibility*(pow(glint,520.)*(pc.sunlight.w<0.?1.2:6.)*pool+pow(glint,28.)*.045);
+  spec+=sunE*cloudSun*roadVisibility*(pow(glint,520.)*(pc.sunlight.w<0.?1.2:6.)*pool+pow(glint,28.)*mix(.045,.15,damp));
   if(urban||world.x>31250.){
    // Lamps on both kerbs, 31.25 m apart, 8 m high.
    float along=abs(mod(z,31.25)-15.625),side=abs(abs(x)-7.);
@@ -551,7 +594,7 @@ void main(){
   }
   // Damp asphalt smears lights into soft streaks, on top of the sharp mirror
   // image. This broad lobe does not depend on how dark the stone is.
-  float film=lamps*(.45+.55*pool)*(.80+.40*grain);
+  float film=lamps*mix(.30,.45+.55*pool,max(damp,pool))*(.80+.40*grain);
   if(urban){
    float kerb=max(0.,9.9-abs(x));
    spec+=mix(vec3(.05,.42,.56),vec3(.62,.05,.20),step(0.,x))*(exp(-kerb*.42)*.135+exp(-kerb*1.6)*.12)*film*mask;
@@ -563,7 +606,7 @@ void main(){
   vec2 foot=max(abs(car)-vec2(.62,1.75),0.);
   float under=exp(-dot(foot,foot)*5.5);
   ao=1.-.90*under;facing*=1.-.85*under;spec*=1.-.75*under;
-  float reflectivity=clamp(.17+.46*rain+.36*night*wet+.23*pow(glance,3.),.07,.84)*(.44+.56*wet)*(1.-.79*marking);
+  float reflectivity=clamp(.17+.46*rain+.36*night*wet+.23*pow(glance,3.),.07,.84)*(.44+.56*wet)*(1.-.79*marking)*mix(.35,1.,max(damp,pool));
   reflectivity*=smoothstep(.4,2.,length(car*vec2(.98,.54)));
   aux=traced||d>127.?1.:.28*reflectivity;
  }else if(mat==1u){
@@ -667,6 +710,12 @@ void main(){
     if(mat==14u||min(col.r,min(col.g,col.b))>.70)joint=0.;
     if(mat==14u)alb*=.62+.76*mix(.5,noise(floor(world.xz*21.)),1.-smoothstep(8.,38.,d));
     alb*=(.84+.38*patchy+.13*(noise(floor(pave))-.5)*close)*(1.-.38*joint);
+    // Paving gets wet and dries too; the joints hold the water longest.
+    float wetted=dampness(world.xz*1.1+7.,-.55*joint,0.);
+    float low=1.-min(1.,abs(v.y));
+    alb*=1.-(mat==14u?.42:.50)*wetted;
+    vec3 above=haze(.05);
+    spec+=above*above*(.020+.55*pow(low,5.))*wetted*(mat==14u?.4:1.);
    }
   }
  }
@@ -690,8 +739,15 @@ void main(){
   extra+=led*cone*(road?3.6:2.3*(.25+.75*abs(dot(N,vec3(dir.x,0.,dir.y)))));
   mist=led*cone*(.012+.11*rain)*smoothstep(3.,13.,range);
  }
+ // Sun on a wet road after rain: a thin vapour drifts low over the asphalt.
+ float vapour=0.;
+ if(road&&day>.05&&rain<.3&&soak>.03){
+  float drift=fb(world.xz*vec2(.11,.17)+vec2(pc.lens.z*.21,-pc.lens.z*.13))*.6+fb(world.xz*.47-pc.lens.z*.34)*.4;
+  vapour=day*(1.-overcast)*(1.-rain/.3)*smoothstep(.03,.30,soak)*damp*smoothstep(.42,.80,drift)*(1.-exp(-d*.035))*exp(-d*.010)*.26;
+ }
  vec3 E=ambientLight(N,up,sunE)*ao+sunE*facing+extra;
  c=develop(alb*E+spec+mist)+emit;
+ c=mix(c,haze(.10),vapour);
  fog=max(fog,smoothstep(640.,862.,d));
  c=mix(c,haze(sun*.81)*(1.-.13*day*smoothstep(200.,700.,d)*(road?0.:1.)),fog)+vec3(.26,.104,.051)*sun*(1.-exp(-d*.025))*dusk;
  frag=vec4(c,aux);

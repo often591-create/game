@@ -77,6 +77,25 @@ int main(){
   }
  }
  std::printf("%d starts, none stuck\n",starts);
+ // The kerb stops the car where it is drawn. Sample the outline of the car
+ // around a crossing: touching the block and being held must be the same.
+ {
+  Game g;g.reset();g.cruise=true;g.teleport(2,-1280,0);Rng r{77};int air=0,through=0;
+  for(int k=0;k<200000;k++){
+   const float X=(r.next()-.5f)*25.9f,Z=(r.next()-.5f)*25.9f,a=r.next()*6.2832f;
+   float nx,nz;const float over=g.overKerb(X,-1250+Z,a,nx,nz);
+   float worst=-9;
+   for(int i=-20;i<=20;i++)for(int j=-10;j<=10;j++){
+    if(std::abs(i)<20&&std::abs(j)<10)continue;
+    const float f=i*.104f,s=j*.097f,px=std::abs(X+std::sin(a)*f+std::cos(a)*s),pz=std::abs(Z+std::cos(a)*f-std::sin(a)*s);
+    worst=std::max(worst,std::min(px,pz)-10.2f);
+   }
+   if(over>.12f&&worst<-.02f)air++;
+   if(over<-.02f&&worst>.12f)through++;
+  }
+  std::printf("kerb corner: %d invisible walls, %d gaps\n",air,through);
+  CHECK(air==0&&through==0);
+ }
  // A crash takes speed. It does not throw the car sideways or round.
  int crashes=0;
  for(int k=0;k<60;k++){

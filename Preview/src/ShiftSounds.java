@@ -5,15 +5,15 @@ import java.util.Random;
 
 /** Generated gear change sounds, laid over the recorded engine loops. No Android classes, so tests can listen in. */
 final class ShiftSounds {
- static final int RATE=44100,CRACK=0,BURBLE=3,VALVE=6,CLUNK=8,SQUEAL=9,ROAD=10,SCRAPE=11,THUD=12,COUNT=13;
+ static final int RATE=44100,CRACK=0,BURBLE=3,VALVE=6,CLUNK=8,SQUEAL=9,ROAD=10,SCRAPE=11,THUD=12,HISS=13,RAINFALL=14,SPLASH=15,COUNT=16;
  private ShiftSounds(){}
 
  static float[] make(int id){
   Random random=new Random(41+id*17);
-  float[] out=id<BURBLE?crack(random,id):id<VALVE?burble(random):id<CLUNK?valve(random,id-VALVE):id==CLUNK?clunk(random):id==SQUEAL?squeal(random):id==ROAD?road(random):id==SCRAPE?scrape(random):thud(random);
+  float[] out=id<BURBLE?crack(random,id):id<VALVE?burble(random):id<CLUNK?valve(random,id-VALVE):id==CLUNK?clunk(random):id==SQUEAL?squeal(random):id==ROAD?road(random):id==SCRAPE?scrape(random):id==THUD?thud(random):id==HISS?hiss(random):id==RAINFALL?rainfall(random):splash(random);
   float peak=.001f;
   for(float v:out)peak=Math.max(peak,Math.abs(v));
-  boolean loop=id>=SQUEAL&&id<=SCRAPE;
+  boolean loop=id>=SQUEAL&&id<=SCRAPE||id==HISS||id==RAINFALL;
   int fade=loop?0:Math.min(out.length,RATE/100);
   for(int i=0;i<out.length;i++)out[i]*=.92f/peak*(fade==0?1:Math.min(1,(out.length-i)/(float)fade));
   return out;
@@ -138,6 +138,51 @@ final class ShiftSounds {
    out[i]=(float)v;
   }
   return seamless(drive(out,1.6f),extra);
+ }
+ // Tread lifting a film of water: a bright, slightly fluttering rush.
+ private static float[] hiss(Random random){
+  int extra=RATE/4;float[] out=new float[RATE*2+extra];
+  double low=0,band=0,low2=0,band2=0,level=1;
+  for(int i=0;i<out.length;i++){
+   double n=random.nextDouble()*2-1,f=2*Math.sin(Math.PI*1150/RATE),g=2*Math.sin(Math.PI*2700/RATE);
+   double high=n-low-1.2*band;band+=f*high;low+=f*band;
+   double high2=n-low2-1.3*band2;band2+=g*high2;low2+=g*band2;
+   level+=((.70+.30*random.nextDouble())-level)*.006;
+   out[i]=(float)((low*.55+band*.75+band2*.28)*level);
+  }
+  return seamless(out,extra);
+ }
+ // Rain on the roof and the street: a soft bed with single drops on top.
+ private static float[] rainfall(Random random){
+  int extra=RATE/4;float[] out=new float[RATE*3+extra];
+  double low=0,band=0;
+  for(int i=0;i<out.length;i++){
+   double n=random.nextDouble()*2-1,f=2*Math.sin(Math.PI*2100/RATE),high=n-low-1.4*band;
+   band+=f*high;low+=f*band;out[i]+=(float)(band*.26+low*.12);
+  }
+  for(int k=0;k<620;k++){
+   int at=random.nextInt(out.length-1200);
+   double hz=1100+2900*random.nextDouble(),amp=.05+.30*Math.pow(random.nextDouble(),4),fall=260+500*random.nextDouble();
+   for(int i=0;i<1100;i++){double t=i/(double)RATE;out[at+i]+=(float)(amp*Math.sin(2*Math.PI*hz*t)*Math.exp(-t*fall));}
+  }
+  return seamless(out,extra);
+ }
+ // A wheel through a puddle: a low slap, then water flung and falling back.
+ private static float[] splash(Random random){
+  float[] out=new float[RATE*85/100];
+  double low=0,band=0;
+  for(int i=0;i<out.length;i++){
+   double t=i/(double)RATE,hz=700+3300*Math.min(1,t*7)*Math.exp(-t*1.6),f=2*Math.sin(Math.PI*Math.min(hz,6000)/RATE);
+   double n=random.nextDouble()*2-1,high=n-low-1.05*band;band+=f*high;low+=f*band;
+   out[i]=(float)(band*Math.min(1,t*60)*(Math.exp(-t*5.2)+.30*Math.exp(-Math.pow((t-.42)*6,2)))
+    +.55*Math.sin(2*Math.PI*(118-60*t)*t)*Math.exp(-t*26));
+  }
+  for(int k=0;k<70;k++){
+   int at=(int)(RATE*(.16+.52*random.nextDouble()));
+   double hz=900+2600*random.nextDouble(),amp=.10*random.nextDouble();
+   for(int i=0;i<900&&at+i<out.length;i++){double t=i/(double)RATE;out[at+i]+=(float)(amp*Math.sin(2*Math.PI*hz*(1+t*4)*t)*Math.exp(-t*330));}
+  }
+  return drive(out,1.3f);
  }
  // A heavy knock with sheet metal in it.
  private static float[] thud(Random random){

@@ -55,7 +55,8 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
  // Look at the running game from any camera: SEQ frames written one by one.
  if(getenv("SEQ")){float st[tw_neondrive_Main_METRICS];int d=0,h=-1,w=0;sscanf(v[7],"%d:%d:%d",&d,&h,&w);const int n=atoi(getenv("SEQ")),skip=getenv("SKIP")?atoi(getenv("SKIP")):0,every=getenv("EVERY")?atoi(getenv("EVERY")):1;
   const float yaw=getenv("YAW")?atof(getenv("YAW")):0,pitch=getenv("PITCH")?atof(getenv("PITCH")):0,zoom=getenv("ZOOM")?atof(getenv("ZOOM")):1,steer=getenv("STEER")?atof(getenv("STEER")):0;
-  R->render(0,extra,tw_neondrive_Main_DESTINATION+d,st,0,0,0,2.2f,1);if(h>=0)R->render(0,extra,10+h,st,0,0,0,2.2f,1);R->weather=w;
+  R->render(0,extra,tw_neondrive_Main_DESTINATION+d,st,0,0,0,2.2f,1);if(h>=0)R->render(0,extra,10+h,st,0,0,0,2.2f,1);R->weather=w;R->wetness.settle(w,R->skyTime,ND::TrafficClock::daylight(R->sim.hour));
+  if(getenv("SOAK"))R->wetness.soak=atof(getenv("SOAK"));if(getenv("FILL"))R->wetness.fill=atof(getenv("FILL"));
   const long long tick=getenv("TICK")?atoll(getenv("TICK")):16666667;
   // SCRIPT=frames:steer:keys,... drives by a list, the last entry holds.
   struct Hold{int n;float s;int k;};std::vector<Hold> script;

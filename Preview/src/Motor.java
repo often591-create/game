@@ -29,10 +29,11 @@ final class Motor {
  private int seenUp=-1,seenDown,pull;
  private boolean wasThrottle;
  // Tyre squeal, road noise and scraping run all the time at their own level.
- private static final int[] BEDS={ShiftSounds.SQUEAL,ShiftSounds.ROAD,ShiftSounds.SCRAPE};
- private final int[] beds=new int[3];
- private final float[] bedGain=new float[3];
+ private static final int[] BEDS={ShiftSounds.SQUEAL,ShiftSounds.ROAD,ShiftSounds.SCRAPE,ShiftSounds.HISS,ShiftSounds.RAINFALL};
+ private final int[] beds=new int[5];
+ private final float[] bedGain=new float[5];
  private int seenHits=-1;
+ private float inWater,splashAgo=1;
  private void bed(int k,float volume,float pitch,float dt){
   bedGain[k]+=(volume-bedGain[k])*Math.min(1,dt*(volume>bedGain[k]?16:9));
   if(bedGain[k]<.006f&&volume<=0){if(beds[k]!=0){pool.stop(beds[k]);beds[k]=0;}return;}
@@ -46,6 +47,13 @@ final class Motor {
   bed(0,squeal*.52f,.88f+.20f*Math.min(1,kmh/130)+.10f*squeal,dt);
   bed(1,kmh<4?0:.05f*Math.min(1,kmh/40)+.15f*fast*fast,.62f+.62f*fast,dt);
   bed(2,loose?s[Main.SCRAPING]*.42f*Math.min(1,kmh/60):0,.85f+.3f*Math.min(1,kmh/120),dt);
+  float film=showing?0:s[Main.WET_ROAD],water=showing?0:s[Main.SPLASH];
+  bed(3,film*.24f+water*.16f,.80f+.45f*Math.min(1,kmh/140),dt);
+  bed(4,showing?0:s[Main.RAINING]*.22f,1,dt);
+  // One splash as the wheels go in, another only after they came out.
+  splashAgo+=dt;
+  if(water>.30f&&water>inWater+.16f&&splashAgo>.16f){shot(ShiftSounds.SPLASH,.22f+.62f*water,1.18f-.35f*water);splashAgo=0;}
+  inWater=Math.max(water,inWater-dt*2.6f);
   int hits=loose?(int)s[Main.IMPACTS]:-1;
   if(seenHits>=0&&hits>seenHits){
    float hard=Math.min(1,s[Main.IMPACT]/16);
@@ -61,7 +69,7 @@ final class Motor {
   AudioAttributes attrs=new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
   audio=(AudioManager)c.getSystemService(Context.AUDIO_SERVICE);
-  pool=new SoundPool.Builder().setAudioAttributes(attrs).setMaxStreams(10).build();
+  pool=new SoundPool.Builder().setAudioAttributes(attrs).setMaxStreams(13).build();
   focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
    .setAudioAttributes(attrs).setOnAudioFocusChangeListener(v->{
     synchronized(this){allowed=v>0;if(!allowed)stopStream();}

@@ -1,10 +1,34 @@
 #version 450
-layout(push_constant) uniform View {vec4 eye;vec4 lens;vec4 action;vec4 params;vec4 base;vec4 climate;} pc;
+layout(push_constant) uniform View {vec4 eye;vec4 lens;vec4 action;vec4 params;vec4 base;vec4 climate;vec4 sunlight;vec4 cycle;} pc;
 layout(location=0) in vec3 pos;
 layout(location=1) in vec3 n;
 layout(location=2) flat in vec3 col;
 layout(location=3) flat in uint mat;
 layout(location=0) out vec4 frag;
+float noise(vec2 p){
+ vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
+ p3+=dot(p3,p3.yzx+33.33);
+ return fract((p3.x+p3.y)*p3.z);
+}
+float fb(vec2 p){
+ vec2 u=fract(p);u=u*u*(3.-2.*u);p=floor(p);
+ return mix(mix(noise(p),noise(p+vec2(1,0)),u.x),mix(noise(p+vec2(0,1)),noise(p+1.),u.x),u.y);
+}
+// Light in airborne water: the sky, the sun behind it, street lamps, and at
+// night the car's own lamps, red behind and white in front.
+vec3 waterLight(float night){
+ float dusk=smoothstep(0.,.36,pc.climate.x),overcast=clamp(pc.cycle.y,0.,1.);
+ vec3 c=mix(vec3(.60,.50,.56)*(.35+.65*dusk),vec3(.68,.73,.78),1.-night);
+ c=mix(vec3(.105,.115,.155),c,max(dusk,1.-night))*(1.-.16*overcast);
+ vec3 v=normalize(pos-pc.eye.xyz);
+ if(pc.sunlight.w>0.)c+=vec3(1.,.80,.56)*pow(max(0.,dot(v,pc.sunlight.xyz)),7.)*dusk*(1.-overcast)*.40;
+ c+=vec3(.185,.165,.150)*fract(pc.base.y)/.9*night;
+ vec2 dir=vec2(sin(pc.climate.z),cos(pc.climate.z)),rel=pos.xz-pc.action.xy;
+ float along=dot(rel,dir),aside=dot(rel,vec2(dir.y,-dir.x));
+ c+=vec3(.95,.035,.03)*exp(-max(0.,-along-2.)*.55-max(0.,abs(aside)-.7)*.9)*smoothstep(-1.2,-2.2,along)*(.06+.42*night);
+ c+=vec3(.74,.82,.92)*exp(-max(0.,along-2.)*.10-max(0.,abs(aside)-1.-.2*along)*1.2)*smoothstep(1.6,2.6,along)*night*.75;
+ return c;
+}
 void main(){
  if(mat==96u||mat==97u){
   // Transparent replay. Fade where both cars converge and at the draw limit.
@@ -33,6 +57,46 @@ void main(){
   return;
  }
  float night=1.-smoothstep(.14,.87,pc.climate.x);
+ if(mat>=85u&&mat<=90u){
+  float age=col.r,seed=col.g*255.;
+  vec2 p=n.xy;
+  if(mat==85u){
+   // Tread print on drying asphalt.
+   float bars=.70+.30*step(.5,fract((pos.x+pos.z+pc.base.z+pc.base.w)*9.));
+   float a=n.z*.46*(1.-smoothstep(.62,1.,abs(p.x)))*bars;
+   frag=vec4(vec3(.012,.013,.016)*a,a);return;
+  }
+  vec3 c=waterLight(night);
+  if(mat==86u){
+   // Churned water closing behind the tyre.
+   vec2 w=pos.xz+pc.base.zw;
+   float froth=.6*fb(w*7.)+.4*fb(w*19.);
+   float a=n.z*(1.-smoothstep(.45,1.,abs(p.x)))*smoothstep(.30+.40*age,.72+.2*age,froth)*.62;
+   frag=vec4(c*a,a);return;
+  }
+  float r=dot(p,p);
+  if(mat==87u){
+   float a=n.z*smoothstep(.42,.80,r)*(1.-smoothstep(.80,1.,r))*.55;
+   frag=vec4(c*a,a);return;
+  }
+  if(mat==88u){
+   float a=n.z*pow(max(0.,1.-r),1.6)*min(1.,age*9.)*pow(1.-age,1.3)*.30;
+   a*=.55+.9*fb(p*1.7+seed*3.1+age);
+   frag=vec4(c*.94*a,a);return;
+  }
+  if(mat==90u){
+   // A drop is a tiny lens: bright core, clear rim.
+   float a=n.z*(1.-smoothstep(.15,1.,abs(p.y)))*(1.-smoothstep(.45,1.,abs(p.x)))*.85;
+   frag=vec4((c*1.12+.05)*a,a);return;
+  }
+  // The sheet: threads along the throw that thin out, tear and vanish.
+  float thread=fb(vec2(p.x*1.6+seed*3.7-age*1.4,p.y*6.5+seed*7.1)),fine=fb(vec2(p.x*5.+seed*1.3,p.y*17.+seed*2.9));
+  float body=max(0.,1.-r)*(.55+.45*min(1.,age*10.));
+  float hold=.60*thread+.40*fine+.42*body-.30;
+  float a=n.z*smoothstep(.13+.52*age,.40+.58*age,hold)*min(1.,body*2.6);
+  c*=.80+.42*fine+.10*p.y;
+  a*=.74;frag=vec4(c*a,a);return;
+ }
  if(mat==93u){
   // Rubber on the asphalt, thinner towards the edges of the tread.
   float a=n.z*.58*(1.-smoothstep(.55,1.,abs(n.x)));
@@ -50,7 +114,7 @@ void main(){
   return;
  }
  vec2 p=n.xy;
- float strength=n.z*(.21+.74*night+.22*pc.climate.y);
+ float strength=n.z*(.21+.74*night+.22*mod(pc.climate.y,256.)/255.);
  float contact=(1.-smoothstep(.69,1.15,length(p*vec2(.82,.38))))*.84;
  float tail=exp(-abs(p.y+2.28)*1.19-abs(abs(p.x)-.69)*2.82);
  float t=max(.01,p.y-1.72);

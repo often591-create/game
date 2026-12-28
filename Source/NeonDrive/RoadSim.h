@@ -615,9 +615,20 @@ struct Game {
   const float grid=WorldDetail::district(X,Z,regionX,regionZ)>=0?250.f:1250.f;
   const float sideX=std::remainder(X,grid),sideZ=std::remainder(Z,grid);
   if(std::abs(sideX)<half+3.f&&std::abs(sideZ)<half+3.f){
-   const float pz=past(sideX,0),px=past(-sideZ,Quarter);
-   if(pz<p){p=pz;nx=sideX<0?-1.f:1.f;nz=0;}
-   if(px<p){p=px;nx=0;nz=sideZ<0?-1.f:1.f;}
+   // Only the corner of the block is in the way. Compare the real outline of
+   // the car with it, along both kerbs and along both sides of the car.
+   const float qx=sideX<0?-1.f:1.f,qz=sideZ<0?-1.f:1.f,edge=half+.2f;
+   const float cx=std::abs(sideX),cz=std::abs(sideZ);
+   const float fx=std::sin(a)*qx,fz=std::cos(a)*qz,gx=std::cos(a)*qx,gz=-std::sin(a)*qz;
+   auto reach=[&](float X,float Z){return 2.08f*std::abs(X*fx+Z*fz)+.97f*std::abs(X*gx+Z*gz);};
+   p=cx+reach(1,0)-edge;nx=qx;nz=0;
+   auto side=[&](float X,float Z){
+    if(X+Z<0){X=-X;Z=-Z;}
+    if(X<0||Z<0)return;
+    const float d=cx*X+cz*Z+reach(X,Z)-edge*(X+Z);
+    if(d<p){p=d;nx=X*qx;nz=Z*qz;}
+   };
+   side(0,1);side(fx,fz);side(gx,gz);
   }
   return p;
  }

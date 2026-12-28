@@ -175,13 +175,14 @@ void main(){
   c+=.72*(.5*(sampleAt(uv+dir*.73)+sampleAt(uv-dir*.73))-base);
  }
  c=solarScatter(wetRoad(c,scenePixel.a));
- if(pc.climate.y>.015){
+ float rain=mod(pc.climate.y,256.)/255.;
+ if(rain>.015){
   vec2 streak=uv+q*pc.climate.w*.001;
   float x=streak.x*340.+streak.y*31.;
   float seed=fract(sin(floor(x)*73.48)*812.51);
   float y=fract(streak.y*8.+seed*51.-pc.lens.z*(4.+seed*3.));
   float drops=(1.-smoothstep(.04,.28,abs(fract(x)-.5)))*(1.-smoothstep(.024,.33,y))*step(.61,seed);
-  c+=vec3(.11,.149,.166)*pc.climate.y*drops;
+  c+=vec3(.11,.149,.166)*rain*drops;
  }
  if(pc.action.z>.5){
   c+=sampleAt(uv-q*.022)*dot(q,q)*.28;

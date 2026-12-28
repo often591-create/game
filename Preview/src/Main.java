@@ -32,12 +32,14 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   ST_NEXT=64,ST_LANE=65,ST_OFFSET=66,ST_GHOST=67,BENCH_MS=68,BEAM=69,WAIT_MS=70,
   CHAIN=WAIT_MS+26,POWERING=CHAIN+8,
   GEAR=CHAIN+9,GEAR_REFUSED=GEAR+4,GEAR_LIMIT=GEAR+5,GEAR_MANUAL=GEAR+6,
-  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,METRICS=LOOSE+7;
+  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,METRICS=LOOSE+11,DAYLIGHT=26,RAINING=27;
  // From GEAR: gear, rpm, upshifts, downshifts, refused requests, limiter, manual.
  // From CHAIN: pending score, multiplier, time left, passes, grade, gain, ended chains, settled score.
  static final int HIDE_GHOST=1<<17,LAMP_SHIFT=18,PANORAMA=1<<20,REFERENCE_TEST=1<<21;
  static final int REPORT_TIMES=1<<22,MANUAL=1<<23,FREE_DRIVE=1<<24,SHIFT_UP=55,SHIFT_DOWN=56;
  volatile boolean manualGears,freeDrive=true;
+ boolean coDriver=true;
+ final CoDriver passenger=new CoDriver();final CoDriver.Sight sight=new CoDriver.Sight();
  volatile int lampMode;
  static final int NEXT_LIGHT=43,STAGE_START=44,DESTINATION=47,VISIT=64,PLAN_SITES=425,PLAN_SIZE=PLAN_SITES+16;
  static final int[] CAPS={0,60,45,40,30,90,120};
@@ -101,6 +103,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   soundOn=settings.getBoolean("sound",true);
   manualGears=settings.getBoolean("manual",false);
   freeDrive=settings.getBoolean("freeDrive",true);
+  coDriver=settings.getBoolean("coDriver",true);
   lampMode=settings.getInt("lamps",0);
   capIndex=Math.max(0,Math.min(CAPS.length-1,settings.getInt("fpsCap",1)));
   qualityIndex=Math.max(0,Math.min(RENDER_HEIGHTS.length-1,settings.getInt("quality",1)));
@@ -1057,7 +1060,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     key(c,"400 m 衝刺",x,237,95,37,0xff30374a,gold);
     key(c,"拍照",x+101,237,79,37,slate,white);
     key(c,"風景手冊    "+album.count()+" / 32",x,280,180,37,0xed16494d,cyan);
-    key(c,freeDrive?"操控  ·  自由駕駛（可甩尾）":"操控  ·  輔助（自動轉彎）",x,323,180,33,slate,freeDrive?cyan:white);
+    key(c,freeDrive?"自由駕駛":"自動轉彎",x,323,95,33,slate,freeDrive?cyan:white);
+    key(c,coDriver?"副駕 開":"副駕 關",x+101,323,79,33,slate,coDriver?gold:white);
    }
   }
   void openClock(){
@@ -1161,6 +1165,11 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   }
   void menuInput(float x,float y){
    if(!showStats&&x>=W-251&&x<=W-71&&y>=323&&y<=357){
+    if(x>=W-153){
+     coDriver=!coDriver;getSharedPreferences("drive",0).edit().putBoolean("coDriver",coDriver).apply();
+     remarkEnd=0;message(coDriver?"副駕上車了，偶爾說一句":"副駕先不說話");
+     return;
+    }
     freeDrive=!freeDrive;getSharedPreferences("drive",0).edit().putBoolean("freeDrive",freeDrive).apply();
     message(freeDrive?"自己打方向、踩煞車、甩尾過彎":"鬆開加速，路口前按住方向就會轉彎");
     return;
@@ -1256,6 +1265,31 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    type(c,Math.round(angle)+"°",W/2+8,y+24,15,white,strong,Paint.Align.CENTER);
    type(c,score(s[DRIFT_SCORE]),W/2+72,y+24,16,gold,strong,Paint.Align.RIGHT);
    rect(c,W/2-70,y+30,140*clamp(angle/50,0,1),2.5f,gold,1);
+  }
+  // The passenger's line, at the bottom where the hints appear.
+  String remark="";long remarkEnd;
+  void passenger(Canvas c,boolean driving){
+   long now=SystemClock.elapsedRealtime();
+   if(driving&&coDriver){
+    sight.kmh=Math.abs(s[2]);sight.metres=s[5];sight.light=s[DAYLIGHT];sight.rain=s[RAINING];
+    sight.soak=s[SOAK];sight.fill=s[FILL];sight.splash=s[SPLASH];sight.angle=s[DRIFT_ANGLE];
+    sight.impacts=(int)s[IMPACTS];sight.loose=s[LOOSE]>0;
+    if(noticeEnd<now&&hintEnd<now){
+     String line=passenger.look(sight,now);
+     if(line!=null){remark=line;remarkEnd=now+CoDriver.SHOWN;}
+    }
+   }
+   long left=remarkEnd-now;
+   if(!driving||left<=0)return;
+   // Slides in and out a little, so it is noticed without jumping.
+   float in=clamp((CoDriver.SHOWN-left)/260f,0,1)*clamp(left/260f,0,1),y=H-35+10*(1-in);
+   p.setTypeface(Typeface.DEFAULT);p.setTextSize(11.5f);
+   float wide=Math.min(330,p.measureText(remark)+58);
+   c.saveLayerAlpha(W/2-wide/2-4,y-4,W/2+wide/2+4,y+30,(int)(255*in));
+   rect(c,W/2-wide/2,y,wide,25,glass,9);rect(c,W/2-wide/2,y+5,2.5f,15,gold,1);
+   text(c,"副駕",W/2-wide/2+10,y+16.5f,10.5f,gold,true,false);
+   text(c,remark,W/2-wide/2+40,y+17,11.5f,white,false,false);
+   c.restore();
   }
   int seenImpacts=-1;
   void feelImpacts(){
@@ -1481,6 +1515,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     powerTest.cancel();command.set(POWER_END);message("功耗測試已取消");
    }
    feelImpacts();
+   passenger(c,!paused&&s[7]>0&&s[14]==0&&s[STAGE]<0&&s[RUN]<=0&&!powerTest.active&&!garageOpen&&!map&&!photoOpen&&!albumOpen);
    watchChain(!paused&&s[7]>0&&s[14]==0&&!touring()&&!racing()&&!powerTest.active&&s[POWERING]==0);
    if(wasRacing&&!racing()){navigating=returnNavigation;returnNavigation=false;}
    if(!touring()&&!racing())projectPlayer();

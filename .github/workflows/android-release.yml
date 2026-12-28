@@ -44,6 +44,10 @@ jobs:
           if($LASTEXITCODE){throw 'Java test compile'}
           java -ea -cp Preview/build/report-tests tw.neondrive.ReportStatsTest
           if($LASTEXITCODE){throw 'Java tests'}
+          javac -encoding UTF-8 -d Preview/build/report-tests Preview/src/CoDriver.java Tests/CoDriverTest.java
+          if($LASTEXITCODE){throw 'Co-driver compile'}
+          java -ea -cp Preview/build/report-tests tw.neondrive.CoDriverTest
+          if($LASTEXITCODE){throw 'Co-driver tests'}
       - name: Restore the signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}

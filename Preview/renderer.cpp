@@ -29,6 +29,7 @@ using namespace ND;
 #include "Scenic.h"
 #include "CarMotion.h"
 #include "TyreTrails.h"
+#include "Spray.h"
 #include "build/jni/tw_neondrive_Main.h"
 struct P3 {float x,y,z;};
 static void sportsCar(const Game& g,std::vector<V>& out){
@@ -178,7 +179,7 @@ struct Renderer {
  int weather=0;
  Tour tour;
  bool touring=false,restoreCity=false,lastPreview=false;
- int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;
+ int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;bool wasMeasured=false;
  uint32_t roadVertices=0;
  float roadX=0,roadZ=0;
  static constexpr uint32_t maxRoad=61440;
@@ -733,10 +734,11 @@ struct Renderer {
   Game sim,parked;Tour tour;
   int theme=0,weather=0,rays=0;
   float skyTime=0;
+  Wetness wetness;
  };
  // The plain-data part of a session, as written to disk. A tour is left out:
  // its route can only be reloaded by Java.
- struct Saved {Game sim,parked;int theme,weather,rays;float skyTime;};
+ struct Saved {Game sim,parked;int theme,weather,rays;float skyTime;Wetness wetness;};
  void keep(Session& s)const{
   if(!dev||frameNo<3)return;
   const bool race=sim.launchTest;
@@ -745,6 +747,7 @@ struct Renderer {
   s.sim=now;s.parked=parkedCity;s.touring=race?raceFromTour:touring;
   if(s.touring)s.tour=tour;
   s.theme=theme;s.weather=powerRun?powerWeather:weather;s.rays=rays;s.skyTime=skyTime;
+  s.wetness=wetness;
   s.valid=true;
  }
  void resume(Session& s){
@@ -752,7 +755,7 @@ struct Renderer {
   s.valid=false;
   sim=s.sim;parkedCity=s.parked;touring=s.touring;
   if(touring)tour=s.tour;
-  theme=s.theme;weather=s.weather;skyTime=s.skyTime;
+  theme=s.theme;weather=s.weather;skyTime=s.skyTime;wetness=s.wetness;
   if(rt)rays=s.rays;
   roadPart=-1;restoreCity=true;
   __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Session resumed at %.1f %.1f hour %.2f tour=%d",sim.x,sim.z,sim.hour,int(touring));
@@ -1127,6 +1130,12 @@ struct Renderer {
   float a=view.angle+(orbit?yaw:camera==2?view.slip:view.look),sa=sinf(a),ca=cosf(a);
   float dxCam=sa,dzCam=ca;
   int traffic=0;glows.clear();glows.insert(glows.end(),jets.begin(),jets.end());
+  // Tests always start on the same road surface.
+  const bool measured=bench||powerRun||stage.id>=0||sim.launchTest;
+  if(!wetness.ready||(measured&&!wasMeasured))wetness.settle(weather,skyTime,TrafficClock::daylight(sim.hour));
+  else if(!paused)wetness.tick(std::min(elapsed,.12f),Wetness::rainfall(weather,skyTime),Weather::coverage(weather,skyTime),TrafficClock::daylight(sim.hour));
+  wasMeasured=measured;
+  if(!preview&&!paused)spray.tick(sim,view,wetness,std::min(elapsed,.12f),touring);
   if(!preview){
    if(!paused)trails.tick(sim,view,std::min(elapsed,.12f));
    if(!touring&&stage.id<0&&!sim.launchTest){
@@ -1184,6 +1193,10 @@ struct Renderer {
    carStarts[k+1]=uint32_t(vertices.size());
    if(item.depth<63.f)trafficGlow(e,sat((63.f-item.depth)/21.f),glows);
   }
+  if(!preview&&!touring){
+   const size_t used=vertices.size()+glows.size()+3;
+   if(used<size_t(Stream::dynamicSlots))spray.draw(glows,size_t(Stream::dynamicSlots)-used,view.x-8.f*sa,3.2f,view.z-8.f*ca);
+  }
   int queued=sim.queuedCount(),targetCount=touring?tour.target(sim):sim.targetCars();
   const int axisNS=TrafficClock::aspect(sim.signalHour(),false);
   const int axisEW=TrafficClock::aspect(sim.signalHour(),true);
@@ -1237,7 +1250,7 @@ struct Renderer {
   const float hour=sim.hour;
   float light=TrafficClock::daylight(hour);
   float cloud=Weather::coverage(weather,skyTime);
-  float rain=weather==3?1.f:weather?0.f:TrafficClock::smooth((cloud-.7f)*3.8f);
+  float rain=Wetness::rainfall(weather,skyTime);
   // East at dawn, high above the southern horizon at noon, west at dusk.
   // The moon travels on a lower arc after twilight.
   float solarOrbit=(hour-6.f)*RoadPi/12.f;
@@ -1256,7 +1269,7 @@ struct Renderer {
   }
   Frame constants{{X,eyeY,Z,a},{focal,float(size.width)/size.height,view.clock,shift},
    {view.x-ox,view.z-oz,view.boosting?1.f:0.f,0},{float(quality),220.f,0,0},
-   {0,0,ox,oz},{light,preview?0.f:rain,view.angle+view.slip,0},
+   {0,0,ox,oz},{light,preview?0.f:Wetness::pack(rain,wetness.soak,wetness.fill),view.angle+view.slip,0},
    {lx*norm,ly*norm,lz*norm,moon*star},{hour,preview?-1.f:cloud,float(axisNS),float(axisEW)}};
   // Only mix two full native-resolution sky samples. Previous surfaces
   // stay on the GPU. No scene copy, reductions or CPU readback.
@@ -1493,7 +1506,7 @@ struct Renderer {
    float(sim.gearbox.gear),sim.gearbox.rpm(),float(sim.gearbox.ups),float(sim.gearbox.downs),float(sim.gearbox.refused),
    float(sim.gearbox.limiter),float(sim.gearbox.manual),
    float(sim.loose),sim.loose?tyreNoise():0.f,sim.loose?sim.body.angle()*57.29578f:0.f,sim.driftScore*(sim.driftTime>.3f),
-   float(sim.impacts),sim.impactPower,float(sim.loose&&sim.scraping)};
+   float(sim.impacts),sim.impactPower,float(sim.loose&&sim.scraping),preview?0.f:spray.force,preview?0.f:spray.hiss,wetness.soak,wetness.fill};
   static_assert(sizeof(data)==tw_neondrive_Main_METRICS*sizeof(float));
   memcpy(stats,data,sizeof(data));
  }
@@ -1597,7 +1610,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_tw_neondrive_Main_create(JNIEnv* e,jclas
     Renderer::Saved saved;
     if(ND::SessionStore<Renderer::Saved>::take(sessionFile,saved)&&!forgotten&&!session.valid){
      session.sim=saved.sim;session.parked=saved.parked;session.theme=saved.theme;
-     session.weather=saved.weather;session.rays=saved.rays;session.skyTime=saved.skyTime;
+     session.weather=saved.weather;session.rays=saved.rays;session.skyTime=saved.skyTime;session.wetness=saved.wetness;
      session.touring=false;session.valid=true;
     }
     forgotten=false;
@@ -1639,7 +1652,7 @@ extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_destroy(JNIEnv*,jclass,
   r->keep(session);
   // A tour owns a route that only Java can reload, so it stays in memory only.
   if(session.valid&&!session.touring){
-   const Renderer::Saved saved{session.sim,session.parked,session.theme,session.weather,session.rays,session.skyTime};
+   const Renderer::Saved saved{session.sim,session.parked,session.theme,session.weather,session.rays,session.skyTime,session.wetness};
    ND::SessionStore<Renderer::Saved>::save(sessionFile,saved);
   }else if(!sessionFile.empty())remove(sessionFile.c_str());
  }

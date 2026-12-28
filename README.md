@@ -2,7 +2,16 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.32（開發中，尚未發布）
+## 原生 Vulkan 0.33（開發中，尚未發布）
+
+- 路面乾濕隨天氣變化。下雨先濕後積水；放晴後高處與輪跡先乾，水窪縮到低處與路緣，周圍留深色濕痕。夜晚乾得慢。人行道同樣會濕會乾。
+- 輪胎壓過水窪時，按水深、車速與輪位濺起水幕、水滴與水霧，附近的車也會。水滴落地有水圈，出水窪後留下漸乾的胎印。
+- 雨點在積水上打出漣漪，雨後日曬時路面有薄水氣。新增雨聲、濕路胎噪與濺水聲。
+- 修正路口轉角的隱形牆：改用車身實際外形判斷碰撞。
+- 新增副駕：依行車狀況偶爾說一句話，可在暫停選單關閉。
+- 乾濕只影響畫面與聲音，不影響抓地力。
+
+## 原生 Vulkan 0.32
 
 - 修正自由駕駛起步卡住：倒車後低速踩油門開不動，以及車頭頂住路緣或別的車時無法前進。
 - 撞車改為減速，不再把車往旁邊甩或打轉。被撞的車晃一下後回到車道繼續開。
