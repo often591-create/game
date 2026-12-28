@@ -20,20 +20,25 @@ final class Motor {
  private static final int[] STYLE={0,1,1,0,1,0,1,0,0,2,0,0,2,1,0,0};
  private static final float[] BANG={1,.62f,.85f,.60f,.80f,.70f,.80f,1,.45f,.40f,1,.95f,.42f,.80f,1,1};
  private static final float[] TONE={1.08f,1.1f,1.02f,1.12f,1,.92f,1,.82f,.86f,.84f,1.12f,1.06f,1.16f,.94f,1.12f,1.08f};
+ // Water is recorded, not generated. See docs/THIRD-PARTY.md.
+ private static final String[] WATER={"wetroad","rainfall","splash0","splash1","splash2","splash3"};
+ private static final int WET=ShiftSounds.COUNT,RAIN=WET+1,SPLASH=WET+2,SPLASHES=4;
  private boolean requested,closed,preview;
  private volatile boolean allowed=true;
  private long previous,shift,rev,lift;
- private final int[] shots=new int[ShiftSounds.COUNT];
+ private final int[] shots=new int[ShiftSounds.COUNT+WATER.length];
  private volatile boolean shotsReady;
  private final java.util.Random random=new java.util.Random();
  private int seenUp=-1,seenDown,pull;
  private boolean wasThrottle;
  // Tyre squeal, road noise and scraping run all the time at their own level.
- private static final int[] BEDS={ShiftSounds.SQUEAL,ShiftSounds.ROAD,ShiftSounds.SCRAPE,ShiftSounds.HISS,ShiftSounds.RAINFALL};
+ private static final int[] BEDS={ShiftSounds.SQUEAL,ShiftSounds.ROAD,ShiftSounds.SCRAPE,WET,RAIN};
  private final int[] beds=new int[5];
  private final float[] bedGain=new float[5];
  private int seenHits=-1;
- private float inWater,splashAgo=1;
+ private float splashAgo=9,deepest;
+ private boolean in;
+ private int lastSplash;
  private void bed(int k,float volume,float pitch,float dt){
   bedGain[k]+=(volume-bedGain[k])*Math.min(1,dt*(volume>bedGain[k]?16:9));
   if(bedGain[k]<.006f&&volume<=0){if(beds[k]!=0){pool.stop(beds[k]);beds[k]=0;}return;}
@@ -48,12 +53,22 @@ final class Motor {
   bed(1,kmh<4?0:.05f*Math.min(1,kmh/40)+.15f*fast*fast,.62f+.62f*fast,dt);
   bed(2,loose?s[Main.SCRAPING]*.42f*Math.min(1,kmh/60):0,.85f+.3f*Math.min(1,kmh/120),dt);
   float film=showing?0:s[Main.WET_ROAD],water=showing?0:s[Main.SPLASH];
-  bed(3,film*.24f+water*.16f,.80f+.45f*Math.min(1,kmh/140),dt);
-  bed(4,showing?0:s[Main.RAINING]*.22f,1,dt);
-  // One splash as the wheels go in, another only after they came out.
+  // The tread on a wet road, a touch fuller while the wheels are in a puddle.
+  bed(3,film*.34f+water*.12f,.86f+.24f*Math.min(1,kmh/150),dt);
+  bed(4,showing?0:s[Main.RAINING]*.42f,1,dt);
+  // One puddle is one splash. The second axle and the next small dip belong
+  // to it, unless the water there is clearly deeper.
   splashAgo+=dt;
-  if(water>.30f&&water>inWater+.16f&&splashAgo>.16f){shot(ShiftSounds.SPLASH,.22f+.62f*water,1.18f-.35f*water);splashAgo=0;}
-  inWater=Math.max(water,inWater-dt*2.6f);
+  if(water<.12f)in=false;
+  boolean fresh=!in&&splashAgo>.38f,deeper=in&&splashAgo>.30f&&water>deepest+.28f;
+  if(water>.24f&&kmh>12&&(fresh||deeper)){
+   int pick=(lastSplash+1+random.nextInt(SPLASHES-1))%SPLASHES;lastSplash=pick;
+   float speed=Math.min(1,kmh/120),big=water*(.45f+.55f*speed);
+   // Deep water sounds lower and heavier, a shallow film light and short.
+   shot(SPLASH+pick,.10f+.72f*big,1.20f-.34f*big);
+   in=true;splashAgo=0;deepest=water;
+  }
+  if(in)deepest=Math.max(deepest,water);
   int hits=loose?(int)s[Main.IMPACTS]:-1;
   if(seenHits>=0&&hits>seenHits){
    float hard=Math.min(1,s[Main.IMPACT]/16);
@@ -86,7 +101,10 @@ final class Motor {
   // About a tenth of a second of work, off the start-up path.
   new Thread(()->{
    try{
-    for(int i=0;i<shots.length;i++){
+    for(int i=0;i<WATER.length;i++)try(AssetFileDescriptor fd=c.getAssets().openFd(WATER[i]+".wav")){
+     synchronized(this){if(closed)return;shots[ShiftSounds.COUNT+i]=pool.load(fd,1);}
+    }
+    for(int i=0;i<ShiftSounds.COUNT;i++){
      java.io.File file=new java.io.File(c.getCacheDir(),"shift"+i+".wav");
      ShiftSounds.write(file,ShiftSounds.make(i));
      synchronized(this){if(closed)return;shots[i]=pool.load(file.getPath(),1);}

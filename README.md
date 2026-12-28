@@ -2,7 +2,12 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.33（開發中，尚未發布）
+## 原生 Vulkan 0.34（開發中，尚未發布）
+
+- 水聲全部改用真實錄音製作：車過水坑（四種輪流）、濕路胎噪、雨聲。0.33 的合成水聲已移除。
+- 一個水坑只響一次，音量與厚度依水深和車速變化。錄音來源與授權見 [第三方內容](docs/THIRD-PARTY.md)。
+
+## 原生 Vulkan 0.33
 
 - 路面乾濕隨天氣變化。下雨先濕後積水；放晴後高處與輪跡先乾，水窪縮到低處與路緣，周圍留深色濕痕。夜晚乾得慢。人行道同樣會濕會乾。
 - 輪胎壓過水窪時，按水深、車速與輪位濺起水幕、水滴與水霧，附近的車也會。水滴落地有水圈，出水窪後留下漸乾的胎印。
