@@ -12,7 +12,8 @@ layout(push_constant) uniform View {vec4 eye; vec4 lens; vec4 action;vec4 params
 layout(location=0) in vec3 pos;
 layout(location=1) in vec3 n;
 layout(location=2) flat in vec3 col;
-layout(location=3) flat in uint mat;
+layout(location=3) flat in uint material;
+uint mat;
 layout(location=0) out vec4 frag;
 vec3 sunDir;
 // Rain now, damp film on the ground and height of the standing water.
@@ -322,9 +323,12 @@ vec3 store(vec2 wall,vec3 ray,float seed,float width,out float open){
 // What nearby glass really faces, traced by main() for surfaces in view.
 vec4 facedBy=vec4(0.);
 // Panes never hang perfectly true. Each mirrors a slightly different spot.
+// The real city turns its walls every way. Then this is the direction along
+// the wall, and heights count from the street in front of it.
+vec2 wallDir=vec2(0.);
 vec3 paneTilt(vec3 p,vec3 normal,vec3 c,out bool glass){
  bool alongZ=abs(normal.x)>.5;
- vec2 wall=vec2(alongZ?p.z:p.x,p.y);
+ vec2 wall=vec2(wallDir!=vec2(0.)?dot(p.xz,wallDir):alongZ?p.z:p.x,p.y);
  const bool shop=p.y<4.4,narrow=noise(floor(p.xz*.0125)+c.rg*7.)>.42;
  vec2 uv=wall/(shop?vec2(3.4,4.4):vec2(narrow?1.62:2.7,3.3)),tile=floor(uv),edge=min(uv-tile,1.-uv+tile);
  // Frames, slabs and walls between the panes mirror nothing.
@@ -333,8 +337,8 @@ vec3 paneTilt(vec3 p,vec3 normal,vec3 c,out bool glass){
  return normalize(normal+.011*(alongZ?vec3(0.,lean.y,lean.x):vec3(lean.x,lean.y,0.)));
 }
 vec3 pane(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
- bool alongZ=abs(normal.x)>.5;
- vec2 wall=vec2(alongZ?p.z:p.x,p.y);
+ bool alongZ=abs(normal.x)>.5,turned=wallDir!=vec2(0.);
+ vec2 wall=vec2(turned?dot(p.xz,wallDir):alongZ?p.z:p.x,p.y);
  float block=noise(floor(p.xz*.0125)+c.rg*7.);
  bool curtain=block>.42;
  // Street level is one tall glazed bay. Above it the floors repeat.
@@ -377,7 +381,7 @@ vec3 pane(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
  room+=mix(.33,on,fine)*lampTone*inside*(.34+.42*id)*(1.-.9*day*(1.-.5*overcast));
  if(shop){
   float open;
-  vec3 inward=vec3(alongZ?v.z:v.x,v.y,max(.05,abs(dot(v,normal))));
+  vec3 inward=vec3(turned?dot(v.xz,wallDir):alongZ?v.z:v.x,v.y,max(.05,abs(dot(v,normal))));
   vec3 inside_=store(wall,inward,floor(noise(floor(p.xz*.004))*64.)+(alongZ?17.:0.),width,open);
   room=vec3(.012)+mix(inside_*inside_*1.35,inside_*.62,.45)*(.95-.60*day*(1.-.5*overcast));
  }
@@ -398,9 +402,16 @@ bool bounce(vec3 start,vec3 dir,out vec3 result){
  uint index=rayQueryGetIntersectionInstanceCustomIndexEXT(rq,true)+rayQueryGetIntersectionPrimitiveIndexEXT(rq,true)*3u;
  Vertex v=verts[index];float t=rayQueryGetIntersectionTEXT(rq,true);
  vec3 c=vec3(v.color>>16,(v.color>>8)&255u,v.color&255u)/255.;
+ float street_=0.;
+ if(v.kind==31u)v.n=vec3(0.,1.,0.);
+ if(v.kind==35u){street_=v.n.y*1024.-64.;v.n.y=0.;}
  vec3 hitN=v.kind==28u||v.kind==29u||v.kind==30u?vec3(0.):faceforward(v.n,dir,v.n);
  vec3 sunE=sunLight(),lit=ambientLight(hitN,skyLight(),sunE)+sunE*max(dot(hitN,sunDir),0.);
- if(v.kind==1u)c=develop(pane(worldAt(start+t*dir),hitN,c,dir,lit,t+60.));
+ if(v.kind==1u||v.kind==35u){
+  vec2 kept=wallDir;vec3 at=worldAt(start+t*dir);at.y-=street_;
+  wallDir=v.kind==35u?vec2(v.n.z,-v.n.x):vec2(0.);
+  c=develop(pane(at,hitN,c,dir,lit,t+60.));wallDir=kept;
+ }
  else if(v.kind==3u||v.kind==26u||(v.kind>=28u&&v.kind<=30u))c*=v.kind==3u||v.kind==26u?(1.12+.62*(1.-day))/(1.+.009*max(0.,t-20.)):.95+.35*(1.-day);
  else if(v.kind>=20u&&v.kind<=25u){
   float aspect=v.kind>=23u?pc.cycle.w:pc.cycle.z;
@@ -500,6 +511,7 @@ vec3 studio(vec3 v,vec3 h,vec3 tint,vec3 at,uint kind){
  return kind==7u?paintHighlight(coat):coat/(1.+.24*max(vec3(0.),coat-.76));
 }
 void main(){
+ mat=material;
  light=pc.climate.x;
  rain=mod(pc.climate.y,256.)/255.;soak=mod(floor(pc.climate.y/256.),256.)/255.;fill=floor(pc.climate.y/65536.)/255.;
  dusk=smoothstep(0.,.36,light);day=smoothstep(.39,.91,light);
@@ -577,6 +589,12 @@ void main(){
  vec2 dir=vec2(sin(pc.climate.z),cos(pc.climate.z));
  vec2 rel=pos.xz-pc.action.xy;
  vec2 car=vec2(dot(rel,vec2(dir.y,-dir.x)),dot(rel,dir));
+ // Another level of the real city: nothing of the car reaches it.
+ bool real=mat==31u||mat==35u||mat==36u;
+ float base_=0.;
+ if(mat==35u){base_=n.y*1024.-64.;wallDir=vec2(n.z,-n.x);world.y-=base_;}
+ if(mat==36u)world.y=.1;
+ if(real&&abs(pos.y-pc.climate.w)>4.+.06*length(rel))car=vec2(900.);
  float fog=1.-exp(-(mix(.0024,.00125,day)+.0011*overcast+.0026*rain)*d);
  float sun=pow(max(dot(v,sunDir),0.),24.)*(1.-overcast*.8)*keyPower;
 #if defined(ROAD_ONLY)
@@ -584,8 +602,10 @@ void main(){
 #elif defined(SOLID_ONLY)
  const bool road=false;
 #else
- bool road=mat==2u||mat==10u||mat==11u;
+ bool road=mat==2u||mat==10u||mat==11u||mat==31u;
 #endif
+ if(mat==35u)mat=1u;
+ if(mat==36u)mat=0u;
  // Beyond the end of the fog ramp the entire material term has zero
  // weight. Keep the original reflection mask and every in-range ray.
  float aux=.36+.56*min(1.,pc.eye.y*pc.lens.x*gl_FragCoord.w);
@@ -594,7 +614,10 @@ void main(){
   frag=vec4(air,road?1.:aux);
   return;
  }
- vec3 N=road?vec3(0,1,0):normalize(n);
+ vec3 N=road?vec3(0,1,0):normalize(real&&mat==1u?vec3(n.x,0.,n.z):n);
+ // Streets that climb: the true slope of the asphalt.
+ const bool sloped=road&&real;
+ if(sloped){N=normalize(cross(dFdx(pos),dFdy(pos)));N*=N.y<0.?-1.:1.;}
  vec3 c=col,ray=reflect(v,N);
  float highlight=max(dot(sunDir,N),0.);
 #if !defined(ROAD_ONLY)
@@ -662,7 +685,7 @@ void main(){
   // Standing water collects in broad shallow dips. Rain joins them up.
   // The level sinks as it dries: puddles shrink into the deepest dips and
   // along the kerb. Wetness.h has the same relief for the wheels.
-  float across=mat==11u?0.:abs(n.x),row=abs(mod(across,4.5)-2.25);
+  float across=mat==11u?0.:sloped?max(0.,abs(n.x)-mod(n.z,100.)+10.):abs(n.x),row=abs(mod(across,4.5)-2.25);
   float rut=mat==11u?0.:1.-smoothstep(.16,.52,abs(row-.80));
   float gutter=smoothstep(7.6,9.8,across);
   wet=.62*fb(world.xz*.137)+.38*fb(world.xz*vec2(.83,.61));
@@ -684,10 +707,15 @@ void main(){
   ray.xz+=rough*(vec2(grain,noise(floor(world.zx*58.)+7.))-.5)*close;
   ray.y+=.9*rough*(fb(world.xz*vec2(2.1,5.3))-.5);
   ray.y=max(ray.y,.004);
+  if(sloped){
+   // Everything above was written for level ground. Tilt it with the street.
+   vec3 level=reflect(v,vec3(0.,1.,0.));
+   ray=reflect(v,N)+(ray-level);ray+=N*max(0.,.006-dot(ray,N));
+  }
   ray=normalize(ray);
   // Dry asphalt seen from above mirrors under 3% in daylight. Fade that part
   // to the average sky and save its ray for the wet and glancing road.
-  bend=(1.-smoothstep(.0,.02,pool))*(1.-smoothstep(.02,.30,damp))*day*smoothstep(.0,.05,abs(v.y)-.12);
+  bend=(1.-smoothstep(.0,.02,pool))*(1.-smoothstep(.02,.30,damp))*day*smoothstep(.0,.05,abs(dot(v,N))-.12);
  }else if(paint){
   N=faceforward(N,v,N);
   // Smoothed normals can aim the mirror ray into the flat face behind them.
@@ -723,7 +751,7 @@ void main(){
  const float night=1.-day,close=1.-smoothstep(40.,130.,d);
  vec3 alb=c*c,spec=vec3(0.),emit=vec3(0.),extra=vec3(0.);
  vec3 sunE=sunLight(),up=skyLight();
- float ao=1.,facing=road?max(sunDir.y,0.)*cloudSun*roadVisibility:highlight;
+ float ao=1.,facing=road?max(dot(sunDir,N),0.)*cloudSun*roadVisibility:highlight;
  // Street lighting and the glow of the city, only noticeable after dark.
  const float cityGlow=(.022+.055*fract(pc.base.y)/.9)*lamps;
  extra+=vec3(.92,.84,.90)*cityGlow;
@@ -742,7 +770,16 @@ void main(){
   float dash=(1.-smoothstep(.060,.066+blur,abs(abs(x)-4.5)))*(1.-smoothstep(4.-blur,4.+blur,mod(z+1.,9.)));
   float border=1.-smoothstep(.075,.082+blur,abs(abs(x)-9.45));
   float center=1.-smoothstep(.042,.050+blur,abs(abs(x)-.147));
-  bool urban=mat==11u?col.r>.138:n.z<0.;
+ bool urban=mat==11u?col.r>.138:n.z<0.;
+  if(sloped){
+   // Lanes of about 3.4 m over whatever width the street has.
+   float form=n.z,plain=step(200.,form);form-=200.*plain;float single=step(100.,form);form-=100.*single;
+   float lanes=max(1.,floor(form*(1.+single)/3.35+.35)),wide=form*(1.+single)/lanes,at=single>.5?x+form:abs(x);
+   float line=abs(mod(at+.5*wide,wide)-.5*wide),inner=step(.6*wide,at)*step(at,wide*lanes-.6*wide);
+   dash=(1.-smoothstep(.060,.066+blur,line))*(1.-smoothstep(4.-blur,4.+blur,mod(z+1.,9.)))*inner*(1.-plain);
+   border=(1.-smoothstep(.065,.072+blur,abs(abs(x)-form+.28)))*(1.-plain);
+   center=single>.5?0.:(lanes>1.5?center:(1.-smoothstep(.060,.066+blur,abs(x)))*(1.-smoothstep(3.-blur,3.+blur,mod(z,7.))))*(1.-plain);
+  }
   // Aggregate, the paler polished wheel paths and the oil line between them.
   float lane=abs(mod(abs(x),4.5)-2.25);
   float path=1.-smoothstep(.16,.52,abs(lane-.80));
@@ -769,7 +806,7 @@ void main(){
   stone*=1.-(.27*damp+.15*pool)*(1.-.55*marking);
   alb=stone*stone;
   // Fresnel mirror. A dry surface keeps a weak sheen near the horizon.
-  float glance=1.-min(1.,abs(v.y));
+  float glance=1.-min(1.,abs(dot(v,N)));
   float f=.035+.965*pow(glance,5.);
   vec3 mirror=traced?reflected:haze(.05)*(.49+.16*wet);
   mirror=mix(mirror,haze(.05)*mix(.5,.8,day),bend);
@@ -784,7 +821,7 @@ void main(){
   spec+=skyLight()*drip.z*(.22+.55*day)*damp+drip.z*lamps*.11*damp;
   float glint=max(dot(ray,sunDir),0.);
   spec+=sunE*cloudSun*roadVisibility*(pow(glint,520.)*(pc.sunlight.w<0.?1.2:6.)*pool+pow(glint,28.)*mix(.045,.15,damp));
-  if(urban||world.x>31250.){
+  if(urban||(world.x>31250.&&!real)){
    // Lamps on both kerbs, 31.25 m apart, 8 m high.
    float along=abs(mod(z,31.25)-15.625),side=abs(abs(x)-7.);
    extra+=vec3(1.,.80,.62)*(.26+1.55/(1.+.030*along*along+.05*side*side))*lamps*mask;
@@ -897,7 +934,7 @@ void main(){
   // Tile ridges, plaster, paving and crop rows stay locked to the world.
   vec2 facade=vec2(abs(N.x)>.5?world.z:world.x,world.y);
   bool plant=col.g>col.r*1.02&&col.g>col.b*1.16;
-  if(N.y>.58&&N.y<.99&&world.y>2.){
+  if(!real&&N.y>.58&&N.y<.99&&world.y>2.){
    vec2 roof=vec2(abs(N.x)>abs(N.z)?world.z:world.x,world.y)*vec2(3.1,5.6);
    float course=fract(roof.y),detail=1.-smoothstep(30.,95.,d);
    alb*=1.+detail*(.10*cos(roof.x*6.283)-.40*(1.-smoothstep(.0,.16,course))+.30*(noise(floor(roof))-.5));
@@ -906,7 +943,7 @@ void main(){
    alb*=1.+.34*(stain-.5)+close*(.16*(fb(facade*2.3)-.5)+.10*(noise(floor(facade*31.))-.5));
    ao=mix(.50,1.,smoothstep(-.05,2.4,world.y));
    if(distance(col,vec3(.204,.282,.333))<.047)alb*=1.+.35*step(.78,fract(world.y*6.))*close;
-  }else if(N.y>.9&&world.y<1.8){
+  }else if(N.y>.9&&world.y<1.8||real&&N.y>.55){
    float patchy=fb(world.xz*.055)*.6+fb(world.xz*.31)*.4;
    if(plant){
     // Turf: worn and lush areas, then tufts that lean with the wind.
@@ -938,7 +975,7 @@ void main(){
  // right shoulder. High beam adds a narrow central lobe beyond the cutoff.
  float range=car.y-pc.action.w;
  vec3 mist=vec3(0.);
- if(range>0.&&range<142.&&abs(car.x)<18.&&pos.y<7.&&mat!=3u){
+ if(range>0.&&range<142.&&abs(car.x)<18.&&(real?pos.y-pc.climate.w<6.2:pos.y<7.)&&mat!=3u){
   float high=pc.params.z,spacing=pc.params.w;
   float fall=pos.y-pc.climate.w;
   float width=.27+range*.196;

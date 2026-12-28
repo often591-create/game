@@ -184,7 +184,7 @@ struct Renderer {
  int weather=0;
  Tour tour;
  bool touring=false,restoreCity=false,lastPreview=false;
- int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
+ int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;float realPitch=0;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
  // The look of the player's car: parts, paint and the lights below it.
  uint32_t paint=0,underglow=0;uint32_t stockPaint[16]{};
  float sinceSaved=0;bool wasMeasured=false;
@@ -621,6 +621,14 @@ struct Renderer {
    CK(vkCreatePipelineLayout(dev,&li,nullptr,i?&screenLayout:&layout));
   }
  }
+ // The real city is only read when somebody goes there.
+ bool openCity(){
+  if(Real::city().ready)return true;
+  AAsset* data=AAssetManager_open(files,"yuzhong.bin",AASSET_MODE_BUFFER);if(!data)return false;
+  std::vector<uint8_t> bytes(size_t(AAsset_getLength(data)));
+  const bool ok=AAsset_read(data,bytes.data(),bytes.size())==int(bytes.size());AAsset_close(data);
+  return ok&&Real::city().load(bytes.data(),bytes.size());
+ }
  void init(ANativeWindow* w,AAssetManager* am,bool tryRT){
   window=w;files=am;sim.reset();
   VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};app.pApplicationName="NeonDrive";
@@ -944,14 +952,21 @@ struct Renderer {
   struct Gateway {float x,z,yaw,hour;};
   static constexpr Gateway stops[]={
    {2,-1280,0,19.5f},{1002,-566,0,14.f},{2,5308,0,8.f},
-   {2,6590,0,11.f},{2,7810,0,15.5f},{-2860,6252,-Quarter,17.55f}
+   {2,6590,0,11.f},{2,7810,0,15.5f},{-2860,6252,-Quarter,17.55f},
+   {-60,-95,.6f,19.2f} // The real Chongqing.
   };
-  const int gateway=command-tw_neondrive_Main_DESTINATION;
-  const bool exploring=gateway>=0&&gateway<int(std::size(stops));
+  const int gateway=command==tw_neondrive_Main_CHONGQING?6:command-tw_neondrive_Main_DESTINATION;
+  const bool exploring=gateway>=0&&(gateway<6||command==tw_neondrive_Main_CHONGQING);
   if(touring&&(exploring||visiting||command==34||travel||command==5||command==2||command==6))leaveRoute();
   if(exploring){
    const auto& dest=stops[gateway];
-   bench=0;sim.cruise=true;sim.teleport(dest.x,dest.z,dest.yaw,0,0);
+   bench=0;sim.cruise=true;
+   const bool city=gateway==6&&openCity();
+   float px=dest.x,pz=dest.z,pa=dest.yaw;
+#ifdef HOST_VIEW
+   if(const char* at=getenv("AT"))sscanf(at,"%f,%f,%f",&px,&pz,&pa);
+#endif
+   if(gateway!=6||city)sim.teleport(px,pz,pa,city?Real::Region:0,0);
    sim.setTime(dest.hour,true);
    __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Drive stop %d at %.1f %.1f heading %.2f hour %.2f",gateway,sim.x,sim.z,sim.angle,sim.hour);
   }
@@ -1245,6 +1260,8 @@ struct Renderer {
    else if(sim.launchTest)duel.track(objects);
    emit(objects,vertices);
   }
+  const bool real=!preview&&!touring&&sim.real();
+  if(real)for(auto& v:vertices)v.y+=view.lift;
   const size_t playerFirst=vertices.size();
   // A shift at high revs spits a short flame, in the colour of unburnt fuel.
   const bool backfire=!preview&&!view.boosting&&view.gearbox.flame>0;
@@ -1274,6 +1291,7 @@ struct Renderer {
   float a=view.angle+(orbit?yaw:camera==2?view.slip:view.look),sa=sinf(a),ca=cosf(a);
   float dxCam=sa,dzCam=ca;
   int traffic=0;glows.clear();glows.insert(glows.end(),jets.begin(),jets.end());
+  if(real)for(auto& v:glows)v.y+=view.lift;
   // Tests always start on the same road surface.
   // Leaving the event's city by any other way ends it.
   if(race.state!=Race::Idle&&(touring||powerRun||sim.launchTest||stage.id>=0||bench||travel||exploring||visiting||!sim.cruise)){
@@ -1286,6 +1304,16 @@ struct Renderer {
    at(-1,-1);at(1,-1);at(1,1);at(1,1);at(-1,1);at(-1,-1);
   }
   const bool measured=bench||powerRun||stage.id>=0||sim.launchTest;
+  // Marks, smoke and spray are made for level ground. Set them on the hills.
+  auto settle=[&](size_t from){
+   if(!real)return;
+   const auto& c=Real::city();float y=0;
+   for(size_t i=from;i<glows.size();i++){
+    auto& v=glows[i];const bool flat=v.kind==93||v.kind==85||v.kind==19;
+    if(flat||(i-from)%3==0){y=c.ground(v.x,v.z,view.lift+.6f,2.5f).y;if(std::abs(y-view.lift)>9.f)y=view.lift;}
+    v.y+=y;
+   }
+  };
   if(!wetness.ready||(measured&&!wasMeasured))wetness.settle(weather,skyTime,TrafficClock::daylight(sim.hour));
   else if(!paused)wetness.tick(std::min(elapsed,.12f),Wetness::rainfall(weather,skyTime),Weather::coverage(weather,skyTime),TrafficClock::daylight(sim.hour));
   wasMeasured=measured;
@@ -1300,8 +1328,10 @@ struct Renderer {
    // Written now and then, and always when the game goes to the background.
    if(paused?sinceSaved>2.f:sinceSaved>150.f){sinceSaved=0;rubber.save(memoryPath());}
    if(!touring&&stage.id<0&&!sim.launchTest){
+    const size_t from=glows.size();
     trails.draw(glows,view.x-8.f*sa,3.2f,view.z-8.f*ca);
     if(sim.loose)TyreTrails::sparks(glows,view,view.x-8.f*sa,3.2f,view.z-8.f*ca);
+    settle(from);
    }
   }
   float previous=-1;
@@ -1366,15 +1396,24 @@ struct Renderer {
    auto item=visible[k];
    const auto& e=view.cars[item.id];
    int lod=k<12?0:k<38?1:2;
+   const size_t body=vertices.size(),glow=glows.size();
    trafficCar(e,item.id,vertices,view.clock,lod);
    carStarts[k+1]=uint32_t(vertices.size());
    if(item.depth<63.f)trafficGlow(e,sat((63.f-item.depth)/21.f),glows);
+   if(real){
+    const float s=sinf(e.dir),c=cosf(e.dir);
+    auto lift=[&](V& v){v.y+=e.y+e.grade*((v.x-e.x)*s+(v.z-e.z)*c);};
+    for(size_t i=body;i<vertices.size();i++)lift(vertices[i]);
+    for(size_t i=glow;i<glows.size();i++)lift(glows[i]);
+   }
   }
-  if(!preview&&!touring&&!measured)rubber.draw(glows,sim.regionX,sim.regionZ,view.x,view.z);
+  const size_t loose=glows.size();
+  if(!preview&&!touring&&!measured&&!real)rubber.draw(glows,sim.regionX,sim.regionZ,view.x,view.z);
   if(!preview&&!touring){
    const size_t used=vertices.size()+glows.size()+3;
    if(used<size_t(Stream::dynamicSlots))spray.draw(glows,size_t(Stream::dynamicSlots)-used,view.x-8.f*sa,3.2f,view.z-8.f*ca);
   }
+  settle(loose);
   int queued=sim.queuedCount(),targetCount=touring?tour.target(sim):sim.targetCars();
   const int axisNS=TrafficClock::aspect(sim.signalHour(),false);
   const int axisEW=TrafficClock::aspect(sim.signalHour(),true);
@@ -1422,7 +1461,19 @@ struct Renderer {
   }else if(camera==2){
    follow=-1.04f;eyeY=carId==8||carId==9?1.68f:1.24f;shift=-.073f;focal=1.77f-.2f*pace;
   }
-  if(!preview)eyeY+=view.lift*(camera==2?1.f:.7f);
+  if(real){
+   const auto& c=Real::city();
+   realPitch+=(sim.gradeNow-realPitch)*std::min(1.f,elapsed*4.f);
+   if(camera!=2||orbit){
+    // Behind a wall the camera moves closer instead of looking through it.
+    const float free_=c.sight(view.x,view.z,view.x-(follow+.6f)*sa,view.z-(follow+.6f)*ca,view.lift+1.9f);
+    follow=std::max(3.2f,free_<1.f?free_*(follow+.6f)-.5f:follow);
+   }
+   const float forward=orbit?std::cos(yaw):1.f;
+   eyeY+=view.lift-(camera==2?0.f:.75f*realPitch*follow*forward);
+   eyeY=std::max(eyeY,c.ground(view.x-follow*sa,view.z-follow*ca,view.lift+1.f,1.8f).y+1.15f);
+   shift-=.72f*realPitch*focal*forward;
+  }else if(!preview)eyeY+=view.lift*(camera==2?1.f:.7f);
   float Z=view.z-oz-follow*ca,X=view.x-ox-follow*sa;
   // Frame both cars together at the line and follow the player as they separate.
   if(paired&&camera<2)X-=2.f*sat((24.f-std::abs(duel.opponent.z-view.z))/20.f);
@@ -1496,7 +1547,7 @@ struct Renderer {
     constants.base[0]=sky.valid?.5f*slot:0.f;
     // Whole part: earlier sky pass available. Fraction: street lamps nearby,
     // eased so that driving out of a city does not switch them off.
-    const float lit=touring?(theme==0?1.f:0.f):
+    const float lit=touring?(theme==0?1.f:0.f):real?1.f:
       WorldDetail::region(sim.x,sim.z,sim.regionX,sim.regionZ)<=WorldDetail::NorthernCity?1.f:0.f;
     streetGlow=travel?lit:streetGlow+(lit-streetGlow)*std::min(1.f,elapsed*.7f);
     constants.base[1]=(early?1.f:0.f)+.9f*streetGlow;
@@ -1504,6 +1555,7 @@ struct Renderer {
     constants.params[2]=lamps.high;
     constants.params[3]=carId>=12?.398f*shape.width:.75f;
     constants.climate[3]=carId>=12?.52f*shape.height:carId==8||carId==9?.89f:.66f;
+    if(real)constants.climate[3]+=view.lift;
     constants.action[3]=carId>=12?.5f*shape.length-.11f:1.9f;
     if(recorded[slot])probeFrame=constants;
    }else{

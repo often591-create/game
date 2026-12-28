@@ -26,6 +26,8 @@ struct Entity {
  float kx=0,kz=0,spin=0,wreck=0,home=0;
  // Extra braking when the player stops short in front.
  float urgent=0;
+ // In the real city: height, slope, and the place on its road.
+ float y=0,grade=0,along=0;int edge=-1;bool back=false;
 };
 struct Spark { float x,y,z,vx,vy,vz,life;uint32_t tint; };
 // Arcade handling settings. Speed in m/s, acceleration and braking in m/s².
@@ -142,8 +144,10 @@ struct Game {
  float checkAfter=0;
  // Keep one 100 km coordinate frame for rendering and physics. The integer
  // indices preserve the trip across seams without accumulating float error.
+ bool real()const{return Real::here(regionX,regionZ);}
  void rebase(){
   x=float(sx);z=float(sz);
+  if(real())return;
   if(inWorld(x,z))return;
   int64_t rx=int64_t(std::floor((double(x)+50000.)/100000.));
   int64_t rz=int64_t(std::floor((double(z)+50000.)/100000.));
@@ -173,7 +177,8 @@ struct Game {
  }
  float signalHour()const{return float(phase);}
  void density(bool immediate,bool rebuild=false){
-  int demand=targetCars();
+  int demand=real()?std::min(44,TrafficClock::demand(trafficLevel,hour,2,-1280,0,0)):targetCars();
+  if(real()){realDensity(demand,rebuild);return;}
   if(rebuild){for(auto& e:cars)e=Entity{};slots=0;}
   while(slots<demand){
    int i=slots++;
@@ -265,6 +270,7 @@ struct Game {
   int selected=model;const Parts fitted=parts;
   *this=Game{};model=selected;parts=fitted;cruise=quiet;trafficLevel=level;regionX=rx;regionZ=rz;
   hour=h;autoTime=automatic;phase=t;
+  if(real()){realPlace(X,Z,heading);return;}
   sx=X;sz=Z;rebase();X=x;Z=z;
   const float ring=WorldDetail::ring;
   onRing=std::abs(X-ring)<=3.f&&std::abs(Z+ring)<=3.f;
@@ -681,6 +687,7 @@ struct Game {
  // Height of the ground under a point of the straightened world.
  float height(float X,float Z,bool* wet=nullptr)const{
   if(wet)*wet=false;
+  if(real())return Real::city().ground(X,Z,alt+.25f).y;
   float off,road,half;roadAt(X,Z,off,road,half,regionX,regionZ);
   if(std::abs(off)<10.05f)return 0;
   if(!Wild::country(X,Z,regionX,regionZ))return WorldDetail::paving(X,Z,regionX,regionZ);
@@ -825,6 +832,7 @@ struct Game {
   knock(std::min(6.5f,2.f+pace*.16f),f,g);
  }
  float kerbTime=0,kerbSide=0,quiet=0,pushing=0,pinned=0;
+#include "RealDrive.h"
  void freeStep(float dt,float steer,bool gas,bool brake,bool hand){
   const float asked=steer;const bool pedal=gas;
   const auto& car=profile();
@@ -839,7 +847,7 @@ struct Game {
   float thrust=0,stop=0;
   retry=std::max(0.f,retry-dt);
   // Nose against a tree with the throttle held: roll back and turn away.
-  if(backing>0&&(!gas||brake||std::abs(offset)<9.f))backing=0;
+  if(backing>0&&(!gas||brake||(std::abs(offset)<9.f&&!real())))backing=0;
   if(backing>0){
    backing-=dt;gas=false;steer=-escape;
    if(body.u>-4.2f)thrust=-9.f;
@@ -884,6 +892,7 @@ struct Game {
    if(std::abs(astray)<.24f)heading+=sat(astray*1.5f,-.16f,.16f)*dt;
   }
   heading=rad(heading+body.r*dt);
+  if(real()){realStep(dt,steer,asked,pedal,brake);return;}
   // Velocity over the ground, then into the straightened road coordinates.
   float vX=body.u*std::sin(heading)+body.w*std::cos(heading);
   float vZ=body.u*std::cos(heading)-body.w*std::sin(heading);
@@ -1007,6 +1016,7 @@ struct Game {
  // Moves a traffic car aside. Its lane position goes along with it, so the
  // driver steers back to the lane afterwards.
  void shove(Entity& e,float X,float Z){
+  if(real()){e.x+=X;e.z+=Z;return;}
   float nx,nz;
   e.x+=X;e.z+=Z;
   const float over=overKerb(e.x,e.z,e.dir,nx,nz);
@@ -1172,7 +1182,7 @@ struct Game {
   const bool cornering=radius>0;
   const float before=speed;
   ++frame;advanceTime(dt);
-  if(loose)freeStep(dt,steer,gas,brake,fire);
+  if(loose||real()){loose=true;freeStep(dt,steer,gas,brake,fire);}
   else{rolling=false;forwardStep(dt,steer,gas,brake);}
   rebase();
   if(cornering&&radius<=0)regroup();
@@ -1187,6 +1197,7 @@ struct Game {
   float dx=std::sin(track),dz=std::cos(track);
   int target=-1;
   float closest=160;
+  if(real()){realTraffic(dt);if(cruise)nearMiss.tick(dt);return;}
   neighbours();
   for(int i=0;i<activeCount();i++){
    auto& e=cars[i];

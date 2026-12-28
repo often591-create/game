@@ -1,0 +1,180 @@
+#pragma once
+#include "WorldTypes.h"
+#include <array>
+#include <cstring>
+#include <memory>
+#include <string>
+
+// A real city, made by Tests/Tools/real_city.py from open map data. It is a
+// region of its own: roads bend and cross over each other, and the ground has
+// height. Everything asks this file where things are; nothing here draws.
+namespace ND { namespace Real {
+constexpr int64_t Region=7000000; // regionX of the city, regionZ is 0.
+inline bool here(int64_t rx,int64_t rz){return rx==Region&&rz==0;}
+constexpr float Kerb=1.9f,KerbRise=.14f,DeckDepth=1.3f,Clear=4.6f;
+
+struct P3 {float x,y,z;};
+struct Edge {int first;uint16_t count;uint8_t kind,flags;float width;int16_t name;int16_t pad;
+ bool oneway()const{return flags&1;}bool bridge()const{return flags&2;}bool tunnel()const{return flags&4;}bool link()const{return flags&8;}};
+struct Building {int corner,tri;uint16_t corners,tris;float base,top,front;uint32_t seed;bool known()const{return seed&1;}};
+static_assert(sizeof(Edge)==16&&sizeof(Building)==28,"file layout");
+struct Seg {int edge,k;};          // Points k and k+1 of an edge.
+struct Wall {float x0,z0,x1,z1,low,high;}; // Solid from low to high.
+struct Arm {int edge;bool out;};   // An edge at a node, leaving along it or not.
+
+struct Ground {float y=0,nx=0,ny=1,nz=0;int edge=-1,k=0;float t=0,lateral=0;bool wet=false;};
+
+struct City {
+ bool ready=false;
+ int nx=0,nz=0;float x0=0,z0=0,cell=5,level=0;
+ std::vector<int16_t> heights;std::vector<uint8_t> cover;
+ std::vector<P3> points;std::vector<Edge> edges;std::vector<int> ids;
+ std::vector<Building> buildings;std::vector<std::array<float,2>> corners;std::vector<uint16_t> tris;
+ std::vector<std::string> names;
+ std::vector<std::vector<Arm>> arms;   // By point; only junctions have any.
+ // Buckets of 25 m for driving, tiles of 250 m for drawing.
+ static constexpr float Bucket=25.f;int bx=0,bz=0;
+ std::vector<std::vector<Seg>> segs;std::vector<std::vector<Wall>> walls;
+
+ const P3& at(const Edge& e,int k)const{return points[ids[e.first+k]];}
+ float X1()const{return x0+(nx-1)*cell;}float Z1()const{return z0+(nz-1)*cell;}
+ bool load(const uint8_t* p,size_t size){
+  auto take=[&](void* to,size_t n){if(size<n)return false;std::memcpy(to,p,n);p+=n;size-=n;return true;};
+  char magic[4];int h[11];float f[4];
+  if(!take(magic,4)||std::memcmp(magic,"NDRC",4)||!take(h,44)||!take(f,16)||h[0]!=1)return false;
+  nx=h[1];nz=h[2];x0=f[0];z0=f[1];cell=f[2];level=f[3];
+  auto fill=[&](auto& v,size_t n){v.resize(n);return take(v.data(),n*sizeof(v[0]));};
+  std::vector<char> text;
+  if(nx<2||nz<2||nx>4000||nz>4000||!fill(heights,size_t(nx)*nz)||!fill(cover,size_t(nx)*nz)||!fill(points,h[3])||!fill(edges,h[4])||!fill(ids,h[5])||
+     !fill(buildings,h[6])||!fill(corners,h[7])||!fill(tris,h[8])||!fill(text,h[10]))return false;
+  names.clear();for(size_t i=0;i<text.size();){names.emplace_back(&text[i]);i+=names.back().size()+1;}
+  arms.assign(points.size(),{});
+  for(size_t i=0;i<edges.size();i++){const auto& e=edges[i];arms[ids[e.first]].push_back({int(i),true});arms[ids[e.first+e.count-1]].push_back({int(i),false});}
+  index();
+  return ready=true;
+ }
+ int bucket(float x,float z)const{
+  const int i=std::clamp(int((x-x0)/Bucket),0,bx-1),j=std::clamp(int((z-z0)/Bucket),0,bz-1);return j*bx+i;
+ }
+ template<class T> void spread(std::vector<std::vector<T>>& to,const T& v,float ax,float az,float cx,float cz,float r){
+  const int i0=std::clamp(int((std::min(ax,cx)-r-x0)/Bucket),0,bx-1),i1=std::clamp(int((std::max(ax,cx)+r-x0)/Bucket),0,bx-1);
+  const int j0=std::clamp(int((std::min(az,cz)-r-z0)/Bucket),0,bz-1),j1=std::clamp(int((std::max(az,cz)+r-z0)/Bucket),0,bz-1);
+  for(int j=j0;j<=j1;j++)for(int i=i0;i<=i1;i++)to[j*bx+i].push_back(v);
+ }
+ // The verge or footway beside a road, up to the parapet of a bridge.
+ static float verge(const Edge& e){return e.bridge()||e.tunnel()?.75f:e.kind==5||e.link()?.9f:Kerb;}
+ // Whether another road leaves here, so that a parapet must stay open.
+ bool opens(int edge,float x,float y,float z,float reach)const{
+  for(const auto& s:segs[bucket(x,z)]){
+   if(s.edge==edge)continue;
+   const auto& e=edges[s.edge];const auto& a=at(e,s.k);const auto& b=at(e,s.k+1);
+   const float vx=b.x-a.x,vz=b.z-a.z,t=sat(((x-a.x)*vx+(z-a.z)*vz)/std::max(1e-4f,vx*vx+vz*vz));
+   if(std::abs(a.y+t*(b.y-a.y)-y)<1.5f&&std::hypot(x-a.x-t*vx,z-a.z-t*vz)<e.width*.5f+reach)return true;
+  }
+  return false;
+ }
+ void index(){
+  bx=int((X1()-x0)/Bucket)+1;bz=int((Z1()-z0)/Bucket)+1;
+  segs.assign(size_t(bx)*bz,{});walls.assign(size_t(bx)*bz,{});
+  for(size_t i=0;i<edges.size();i++)for(int k=0;k+1<edges[i].count;k++){
+   const auto& a=at(edges[i],k);const auto& b=at(edges[i],k+1);
+   spread(segs,Seg{int(i),k},a.x,a.z,b.x,b.z,edges[i].width*.5f+verge(edges[i])+1.f);
+  }
+  for(const auto& b:buildings)for(int k=0;k<b.corners;k++){
+   const auto& p=corners[b.corner+k];const auto& q=corners[b.corner+(k+1)%b.corners];
+   spread(walls,Wall{p[0],p[1],q[0],q[1],b.base,b.top},p[0],p[1],q[0],q[1],2.f);
+  }
+  for(size_t i=0;i<edges.size();i++){
+   const auto& e=edges[i];if(!e.bridge()&&!e.tunnel())continue;
+   for(int k=0;k+1<e.count;k++)for(int side:{-1,1}){
+    P3 a,b;if(!parapet(int(i),k,side,a,b))continue;
+    const float up=e.tunnel()?5.f:1.1f;
+    spread(walls,Wall{a.x,a.z,b.x,b.z,std::min(a.y,b.y)-.6f,std::max(a.y,b.y)+up},a.x,a.z,b.x,b.z,2.f);
+   }
+  }
+ }
+ // Direction across an edge at one of its points, averaged over the bend.
+ void across(const Edge& e,int k,float& rx,float& rz)const{
+  const auto& a=at(e,std::max(0,k-1));const auto& b=at(e,std::min(e.count-1,k+1));
+  const float dx=b.x-a.x,dz=b.z-a.z,l=1.f/std::max(1e-4f,std::hypot(dx,dz));rx=dz*l;rz=-dx*l;
+ }
+ // A piece of bridge railing or tunnel wall, unless a road joins there or the
+ // deck has come down to the ground.
+ bool parapet(int edge,int k,int side,P3& a,P3& b)const{
+  const auto& e=edges[edge];const float w=side*(e.width*.5f+verge(e));float rx,rz;
+  a=at(e,k);b=at(e,k+1);across(e,k,rx,rz);a.x+=rx*w;a.z+=rz*w;across(e,k+1,rx,rz);b.x+=rx*w;b.z+=rz*w;
+  const float mx=.5f*(a.x+b.x),my=.5f*(a.y+b.y),mz=.5f*(a.z+b.z);
+  if(opens(edge,mx,my,mz,.4f)||opens(edge,a.x,a.y,a.z,-.2f)||opens(edge,b.x,b.y,b.z,-.2f))return false;
+  const float g=terrain(mx,mz);
+  return e.tunnel()?g>my+1.2f:g<my-1.0f;
+ }
+ float sample(int i,int j)const{return heights[size_t(std::clamp(j,0,nz-1))*nx+std::clamp(i,0,nx-1)]*.02f;}
+ float terrain(float x,float z,float* gx=nullptr,float* gz=nullptr)const{
+  const float u=sat((x-x0)/cell,0.f,nx-1.001f),v=sat((z-z0)/cell,0.f,nz-1.001f);const int i=int(u),j=int(v);const float s=u-i,t=v-j;
+  const float a=sample(i,j),b=sample(i+1,j),c=sample(i,j+1),d=sample(i+1,j+1);
+  // The same two triangles that are drawn.
+  float y,px,pz;
+  if(s>=t){px=b-a;pz=d-b;y=a+s*px+t*pz;}else{px=d-c;pz=c-a;y=a+s*px+t*pz;}
+  if(gx)*gx=px/cell;if(gz)*gz=pz/cell;
+  return y;
+ }
+ uint8_t covered(float x,float z)const{return cover[size_t(std::clamp(int((z-z0)/cell+.5f),0,nz-1))*nx+std::clamp(int((x-x0)/cell+.5f),0,nx-1)];}
+ // What a wheel at height y stands on: the highest surface that is not over
+ // the car. That decides between a street and the bridge above it.
+ Ground ground(float x,float z,float y,float climb=1.3f)const{
+  Ground g;float gx,gz;const float earth=terrain(x,z,&gx,&gz);
+  g.y=earth;g.wet=covered(x,z)==2&&earth<-1.f;
+  float inside=1e9f;bool road=false,under=false;
+  for(const auto& s:segs[bucket(x,z)]){
+   const auto& e=edges[s.edge];const auto& a=at(e,s.k);const auto& b=at(e,s.k+1);
+   const float vx=b.x-a.x,vz=b.z-a.z,l2=std::max(1e-4f,vx*vx+vz*vz),raw=((x-a.x)*vx+(z-a.z)*vz)/l2,t=sat(raw);
+   const float d=std::hypot(x-a.x-t*vx,z-a.z-t*vz),half=e.width*.5f,out=d-half;
+   if(out>verge(e))continue;
+   const float h=a.y+t*(b.y-a.y);
+   if(h>y+climb)continue;
+   if(e.tunnel()&&h>y-3.f)under=true;
+   if(e.tunnel()&&earth>h&&earth<=y+climb&&!(earth<h+5.f&&y<h+2.f))continue;
+   // The highest wins; of roads that share a surface, the one we are on most.
+   if(road&&h<g.y-.6f)continue;
+   if(road&&h<g.y+.6f&&out>=inside)continue;
+   road=true;inside=out;g.y=h;g.edge=s.edge;g.k=s.k;g.t=t;
+   const float l=std::sqrt(l2);g.lateral=((x-a.x)*vz-(z-a.z)*vx)/l;gx=vx/l*(b.y-a.y)/l;gz=vz/l*(b.y-a.y)/l;
+  }
+  if(road){
+   g.wet=false;
+   if(inside>0&&!edges[g.edge].link()&&edges[g.edge].kind<5&&!edges[g.edge].tunnel())g.y+=KerbRise;
+   if(!under&&earth>g.y&&earth<=y+climb&&inside>.5f){g.y=earth;terrain(x,z,&gx,&gz);}
+  }
+  const float n=1.f/std::sqrt(1.f+gx*gx+gz*gz);g.nx=-gx*n;g.ny=n;g.nz=-gz*n;
+  return g;
+ }
+ // The road nearest to a point, preferring the level it is on.
+ bool nearest(float x,float y,float z,int& edge,int& k,float& t,float reach=60.f)const{
+  float best=1e9f;const int r=int(std::ceil(reach/Bucket));
+  const int ci=int((x-x0)/Bucket),cj=int((z-z0)/Bucket);
+  for(int j=std::max(0,cj-r);j<=std::min(bz-1,cj+r);j++)for(int i=std::max(0,ci-r);i<=std::min(bx-1,ci+r);i++)for(const auto& s:segs[j*bx+i]){
+   const auto& a=at(edges[s.edge],s.k);const auto& b=at(edges[s.edge],s.k+1);
+   const float vx=b.x-a.x,vz=b.z-a.z,u=sat(((x-a.x)*vx+(z-a.z)*vz)/std::max(1e-4f,vx*vx+vz*vz));
+   const float d=std::hypot(x-a.x-u*vx,z-a.z-u*vz)+2.2f*std::abs(a.y+u*(b.y-a.y)-y);
+   if(d<best){best=d;edge=s.edge;k=s.k;t=u;}
+  }
+  return best<1e8f;
+ }
+ // How much of the way from the car to the camera is free of walls.
+ float sight(float ax,float az,float bx_,float bz_,float y)const{
+  float best=1;const float dx=bx_-ax,dz=bz_-az;const int steps=4;
+  for(int i=0;i<=steps;i++)for(const auto& w:walls[bucket(ax+dx*i/steps,az+dz*i/steps)]){
+   if(w.low>y||w.high<y)continue;
+   const float ux=w.x1-w.x0,uz=w.z1-w.z0,det=dx*uz-dz*ux;if(std::abs(det)<1e-5f)continue;
+   const float px=w.x0-ax,pz=w.z0-az,t=(px*uz-pz*ux)/det,s=(px*dz-pz*dx)/det;
+   if(t>0&&t<best&&s>=0&&s<=1)best=t;
+  }
+  return best;
+ }
+ P3 along(int edge,int k,float t)const{
+  const auto& a=at(edges[edge],k);const auto& b=at(edges[edge],k+1);return {a.x+t*(b.x-a.x),a.y+t*(b.y-a.y),a.z+t*(b.z-a.z)};
+ }
+ float heading(int edge,int k)const{const auto& a=at(edges[edge],k);const auto& b=at(edges[edge],k+1);return std::atan2(b.x-a.x,b.z-a.z);}
+};
+inline City& city(){static City c;return c;}
+}}

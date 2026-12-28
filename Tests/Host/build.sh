@@ -6,9 +6,9 @@ mkdir -p "$out/gen/build/jni" "$out/assets"
 python3 "$here/gen_h.py" "$tree" "$out/gen/build/jni/tw_neondrive_Main.h"
 sed '/^static Renderer::Session session/,$d; /^extern "C" JNIEXPORT/,$d; s/using Time=std::chrono::steady_clock/using Time=FakeClock/' "$tree/Preview/renderer.cpp" > "$out/gen/renderer_cut.cpp"
 extra=; grep -q 'struct Session' "$tree/Preview/renderer.cpp" && extra=-DRESUME
-grep -q 'int renderHeight' "$tree/Preview/renderer.cpp" && extra="$extra -DSCALE"
+grep -q 'int renderHeight' "$tree/Preview/renderer.cpp" && extra="$extra -DSCALE -DHOST_VIEW"
 g++ -std=c++17 -O2 -w $extra -I"$out/gen" -I"$here/inc" -I"$tree/Preview" -I"$tree/Source/NeonDrive" "$here/main.cpp" -o "$out/host" -lvulkan -lpthread
-cp "$tree/Preview/assets/clouds.bin" "$out/assets/"
+cp "$tree/Preview/assets/clouds.bin" "$out/assets/"; cp "$tree/Preview/assets/yuzhong.bin" "$out/assets/" 2>/dev/null || true
 cd "$tree/Preview"
 for f in post.vert post.frag street.vert street.frag traffic.frag city.comp light.comp skycopy.frag; do [ -f $f ] && glslc -O $f -o "$out/assets/$f.spv"; done
 v() { glslc -O "${@:2}" street.frag -o "$out/assets/$1.spv"; }

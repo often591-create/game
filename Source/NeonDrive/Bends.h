@@ -1,5 +1,6 @@
 #pragma once
 #include "World.h"
+#include "RealCity.h"
 
 // Connected roads use a smooth lateral displacement between two junctions.
 // Its value and derivative vanish on the straight approaches. Coordinates
@@ -14,7 +15,7 @@ struct Sample {
  }
 };
 inline int amplitude(int x,int z,bool east,int64_t rx,int64_t rz){
- if((!rx&&!rz)||x>=30000||x< -50000||x>=50000||z< -50000||z>=50000)return 0;
+ if((!rx&&!rz)||Real::here(rx,rz)||x>=30000||x< -50000||x>=50000||z< -50000||z>=50000)return 0;
  int road=east?z:x;
  if(road==-50000||std::abs(road)==43750)return 0;
  const auto& plan=WorldDetail::planFor(rx,rz);
@@ -31,6 +32,7 @@ inline int amplitude(int x,int z,bool east,int64_t rx,int64_t rz){
 }
 inline Sample sample(float x,float z,int64_t rx,int64_t rz){
  Sample out;
+ if(Real::here(rx,rz))return out;
  WorldDetail::resolve(x,rx);WorldDetail::resolve(z,rz);
  if(!rx&&!rz)return out;
  auto shift=[&](float along,float across,bool east,float& disp,float& gradient){

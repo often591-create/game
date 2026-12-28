@@ -1,0 +1,260 @@
+# Turns open map data into Preview/assets/yuzhong.bin, the real city.
+#   python3 real_city.py <folder with Overture parquet files and dem.tif> <out.bin>
+# Roads, buildings, water: Overture Maps, (c) OpenStreetMap contributors, ODbL.
+# Terrain: Copernicus DEM GLO-30, (c) DLR/Airbus, provided by the EU and ESA.
+import sys,struct,hashlib,collections,numpy as np,shapely,tifffile,mapbox_earcut as earcut
+import pyarrow.parquet as pq,scipy.ndimage as nd,scipy.sparse as sp,scipy.sparse.linalg as sl
+from shapely import STRtree
+import shapely.ops
+src,out=sys.argv[1],sys.argv[2]
+LON,LAT=106.5772,29.5575                    # The monument in Jiefangbei.
+KX,KZ=111320*np.cos(np.radians(LAT)),110860
+X0,X1,Z0,Z1=-3500,2500,-2000,2250            # Metres around it.
+CELL=5
+P=lambda n:pq.read_table(f'{src}/{n}.parquet').to_pylist()
+def local(g):return shapely.transform(shapely.from_wkb(g),lambda c:np.stack([(c[:,0]-LON)*KX,(c[:,1]-LAT)*KZ],1))
+box=shapely.box(X0,Z0,X1,Z1)
+def rnd(k):return int(hashlib.md5(str(k).encode()).hexdigest()[:8],16)/2**32
+# --- ground: the satellite saw roofs, so take what lies between them
+d=tifffile.TiffFile(f'{src}/dem.tif').pages[0].asarray()
+nx,nz=int((X1-X0)/CELL)+1,int((Z1-Z0)/CELL)+1
+gx,gz=X0+np.arange(nx)*CELL,Z0+np.arange(nz)*CELL
+pad=12;r1=int((30-(LAT+Z1/KZ))*3600)-pad;r2=int((30-(LAT+Z0/KZ))*3600)+pad;c1=int((LON+X0/KX-106)*3600)-pad;c2=int((LON+X1/KX-106)*3600)+pad
+raw=d[r1:r2,c1:c2].astype(float)
+low=nd.grey_opening(nd.median_filter(raw,3),size=(6,6));low=nd.gaussian_filter(low,1.1)
+R,C=(30-(LAT+gz/KZ))*3600-r1-.5,(LON+gx/KX-106)*3600-c1-.5
+H=nd.map_coordinates(low,np.meshgrid(R,C,indexing='ij'),order=1)
+water=shapely.union_all([shapely.make_valid(local(w['geometry'])) for w in P('water') if w['subtype'] in('river','lake','water','reservoir') or w['class'] in('river','lake')])
+water=shapely.intersection(shapely.union_all([g for g in getattr(water,'geoms',[water]) if g.geom_type=='Polygon' and g.area>20000]),box)
+def raster(poly):
+    import cv2
+    m=np.zeros((nz,nx),np.uint8)
+    for g in getattr(poly,'geoms',[poly]):
+        if g.geom_type!='Polygon':continue
+        f=lambda r:np.round((np.array(r.coords)[:,:2]-[X0,Z0])/CELL*16).astype(np.int32)
+        cv2.fillPoly(m,[f(g.exterior)]+[f(r) for r in g.interiors],1,shift=4)
+    return m.astype(bool)
+wet=raster(water);LEVEL=float(np.percentile(H[wet],30));print('water level',LEVEL)
+H-=LEVEL;dist=nd.distance_transform_edt(~wet)*CELL
+H=np.where(wet,-4.,np.maximum(H,np.minimum(1.2+dist*.16,7)))
+H=nd.gaussian_filter(H,1.2)
+def ground(x,z):return nd.map_coordinates(H,[(np.asarray(z)-Z0)/CELL,(np.asarray(x)-X0)/CELL],order=1,mode='nearest')
+# --- roads: cut at connectors and wherever a flag changes, points every 8 m
+KIND={'motorway':0,'trunk':0,'primary':1,'secondary':2,'tertiary':3,'unclassified':4,'residential':4,'living_street':4,'service':5}
+nodes={};pts=[];edges=[]
+def node(k,xy):
+    if k not in nodes:nodes[k]=len(pts);pts.append(xy)
+    return nodes[k]
+for s in P('segment'):
+    if s['subtype']!='road' or s['class'] not in KIND:continue
+    g=local(s['geometry'])
+    if not g.intersects(box):continue
+    L=g.length
+    if L<2:continue
+    acc=s['access_restrictions'] or []
+    oneway=any(a['access_type']=='denied' and (a['when'] or {}).get('heading')=='backward' for a in acc)
+    flags=s['road_flags'] or [];kind=KIND[s['class']];link=any('is_link' in f['values'] for f in flags)
+    if any('is_under_construction' in f['values'] or 'is_indoor' in f['values'] for f in flags):continue
+    has=lambda n,t:any(n in f['values'] and (not f['between'] or f['between'][0]<=t<=f['between'][1]) for f in flags)
+    lev=lambda t:next((v['value'] for v in s['level_rules'] or [] if not v['between'] or v['between'][0]<=t<=v['between'][1]),0)
+    cuts={0.,1.};names={}
+    for c in s['connectors']:cuts.add(round(c['at'],6));names[round(c['at'],6)]=c['connector_id']
+    for f in flags+(s['level_rules'] or []):
+        for v in f['between'] or []:cuts.add(round(v,6))
+    cuts=sorted(cuts);w=[14,13,11,8.6,7,5.2][kind]
+    if oneway:w=[11,10.4,7.6,6.4,5.2,4.4][kind]
+    if link:w=6.2 if oneway else 8
+    name=(s['names'] or {}).get('primary') or ''
+    for a,b in zip(cuts,cuts[1:]):
+        if (b-a)*L<.6:
+            # Too short to be a road: weld its two ends.
+            pa=np.array(g.interpolate(a*L).coords[0]);ka,kb=names.get(a,(s['id'],a)),names.get(b,(s['id'],b))
+            if ka in nodes and kb not in nodes:nodes[kb]=nodes[ka]
+            elif kb in nodes and ka not in nodes:nodes[ka]=nodes[kb]
+            elif ka not in nodes:nodes[ka]=nodes[kb]=node(ka,pa)
+            continue
+        t=(a+b)/2;br,tu=has('is_bridge',t),has('is_tunnel',t)
+        part=shapely.ops.substring(g,a*L,b*L) if hasattr(shapely,'ops') else None
+        c=np.array(part.coords);seg=np.hypot(*np.diff(c,axis=0).T);u=np.r_[0,np.cumsum(seg)]
+        n=max(1,int(np.ceil(u[-1]/8)));q=np.linspace(0,u[-1],n+1);c=np.stack([np.interp(q,u,c[:,0]),np.interp(q,u,c[:,1])],1)
+        i0,i1=node(names.get(a,(s['id'],a)),c[0]),node(names.get(b,(s['id'],b)),c[-1])
+        mid=[]
+        for m in c[1:-1]:mid.append(len(pts));pts.append(m)
+        edges.append(dict(ids=[i0]+mid+[i1],w=w,kind=kind,one=oneway,br=br,tu=tu,lev=lev(t),name=name,link=link))
+pts=np.array(pts);print('edges',len(edges),'points',len(pts))
+inside=(pts[:,0]>X0+40)&(pts[:,0]<X1-40)&(pts[:,1]>Z0+40)&(pts[:,1]<Z1-40)
+edges=[e for e in edges if inside[e['ids']].all()]
+# Keep the largest connected net, so every road leads somewhere.
+par=list(range(len(pts)))
+def find(i):
+    while par[i]!=i:par[i]=par[par[i]];i=par[i]
+    return i
+for e in edges:
+    for a,b in zip(e['ids'],e['ids'][1:]):par[find(a)]=find(b)
+size=collections.Counter()
+for e in edges:size[find(e['ids'][0])]+=len(e['ids'])
+print('nets',size.most_common(4));best=size.most_common(1)[0][0];edges=[e for e in edges if find(e['ids'][0])==best]
+use=sorted({i for e in edges for i in e['ids']});re={v:k for k,v in enumerate(use)};pts=pts[use]
+for e in edges:e['ids']=[re[i] for i in e['ids']]
+N=len(pts);G=ground(pts[:,0],pts[:,1])
+# --- heights: follow the ground, keep slopes smooth, pass over what is below
+free=np.ones(N,bool);wide=np.zeros(N);lv=np.full(N,-99);deg=collections.Counter()
+for e in edges:
+    deg[e['ids'][0]]+=1;deg[e['ids'][-1]]+=1
+    for i in e['ids']:
+        wide[i]=max(wide[i],e['w'])
+    if not(e['br'] or e['tu']):
+        for i in e['ids']:free[i]=False
+I=[];J=[];V=[];B=[];rows=0
+def eq(cs,b,w):
+    global rows
+    for j,v in cs:I.append(rows);J.append(j);V.append(v*w)
+    B.append(b*w);rows+=1
+overwater=wet[np.clip(np.round((pts[:,1]-Z0)/CELL).astype(int),0,nz-1),np.clip(np.round((pts[:,0]-X0)/CELL).astype(int),0,nx-1)]
+for i in range(N):
+    if not free[i]:eq([(i,1)],max(G[i],3.),.55)
+    else:eq([(i,1)],G[i],.35 if deg[i]==1 else .004)
+for e in edges:
+    q=e['ids']
+    for a,b in zip(q,q[1:]):
+        l=max(1.,np.hypot(*(pts[a]-pts[b])));eq([(a,1),(b,-1)],0,2.2/l**.5*(.62 if not e['br'] else .8))
+    for a,b,c in zip(q,q[1:],q[2:]):eq([(a,1),(b,-2),(c,1)],0,5)
+# Smooth through junctions too, for the pair that runs straightest on.
+ends=collections.defaultdict(list)
+for e in edges:
+    q=e['ids'];ends[q[0]].append(q[1]);ends[q[-1]].append(q[-2])
+for n,o in ends.items():
+    for a in range(len(o)):
+        for b in range(a):
+            u,v=pts[o[a]]-pts[n],pts[o[b]]-pts[n];lu,lvv=np.hypot(*u)+.1,np.hypot(*v)+.1
+            if u@v/(lu*lvv)<-.8:eq([(o[a],1/lu),(n,-1/lu-1/lvv),(o[b],1/lvv)],0,22)
+# Where roads of different level lie over each other.
+seg=[(e,a,b) for e in edges for a,b in zip(e['ids'],e['ids'][1:])]
+lines=shapely.linestrings(np.array([[pts[a],pts[b]] for _,a,b in seg]))
+tree=STRtree(lines);wd=np.array([e['w'] for e,_,_ in seg])
+A,Bb=tree.query(shapely.buffer(lines,wd/2+1.0,cap_style='flat'),predicate='intersects')
+over={}
+rank=lambda e:e['lev'] if e['lev'] else (1 if e['br'] else -1 if e['tu'] else 0)
+for a,b in zip(A,Bb):
+    ea,eb=seg[a],seg[b]
+    if a==b or {ea[1],ea[2]}&{eb[1],eb[2]}:continue
+    ra,rb=rank(ea[0]),rank(eb[0])
+    if ra<=rb:continue
+    # Neighbours a few metres from their fork are still one road.
+    if shapely.distance(lines[a],lines[b])>(wd[a]+wd[b])/2-.6:continue
+    over[(a,b)]=1
+fork=set(n for n,k in deg.items() if k>=3)
+def near_fork(i,r):return any(np.hypot(*(pts[i]-pts[f]))<r for f in list(fork)[:0])
+base=(list(I),list(J),list(V),list(B),rows);y=None;active={}
+for it in range(14):
+    I,J,V,B,rows=list(base[0]),list(base[1]),list(base[2]),list(base[3]),base[4]
+    for (a,b),(need,w) in active.items():
+        eq([(seg[a][1],.5),(seg[a][2],.5),(seg[b][1],-.5),(seg[b][2],-.5)],need,w)
+    for i,w in list(active_w.items()) if it else []:eq([(i,1)],i_need[i],w)
+    M=sp.csr_matrix((V,(I,J)),shape=(rows,N));y=sl.spsolve((M.T@M).tocsc(),M.T@np.array(B))
+    if not it:active_w={};i_need={}
+    bad=0
+    for (a,b) in over:
+        gap=(y[seg[a][1]]+y[seg[a][2]]-y[seg[b][1]]-y[seg[b][2]])/2
+        cross=shapely.intersects(lines[a],lines[b])
+        need=6.2 if cross else 5.8
+        if gap<need-.25:bad+=1;active[(a,b)]=(need+.3,min(6.,active.get((a,b),(0,.45))[1]*1.5))
+    for e in edges:
+        for i in e['ids']:
+            if e['br'] and overwater[i] and y[i]<13:active_w[i]=min(3,active_w.get(i,.2)*1.5);i_need[i]=15
+            if e['br'] and not overwater[i] and y[i]<G[i]-.4 and not e['lev']<0:active_w[i]=min(2,active_w.get(i,.2)*1.5);i_need[i]=G[i]+.8
+            if e['tu'] and e['ids'][0]!=i!=e['ids'][-1] and y[i]>G[i]+.3:active_w[i]=min(2,active_w.get(i,.1)*1.5);i_need[i]=G[i]-1
+    print('pass',it,'too low',bad,'of',len(over))
+    if bad<len(over)*.01:break
+slope=np.array([abs(y[a]-y[b])/max(1,np.hypot(*(pts[a]-pts[b]))) for _,a,b in seg]);print('slope pct 50/95/99/max',np.round(100*np.percentile(slope,[50,95,99,100]),1))
+gd=~free;print('ground road vs terrain: 50/95/max',np.round(np.percentile(abs(y-G)[gd],[50,95,100]),1))
+# --- the ground meets the roads that run on it
+W=np.zeros_like(H);T=np.zeros_like(H);near=np.full(H.shape,1e9)
+for e in edges:
+    for a,b in zip(e['ids'],e['ids'][1:]):
+        if e['br'] and not(abs(y[a]-G[a])<1.2 and abs(y[b]-G[b])<1.2):continue
+        if e['tu']:
+            # Only the cutting before the portal is open to the sky.
+            if max(abs(G[a]-y[a]),abs(G[b]-y[b]))>5.5:continue
+        p,q=pts[a],pts[b];r=e['w']/2+14
+        i0,i1=max(0,int((min(p[0],q[0])-r-X0)/CELL)),min(nx,int((max(p[0],q[0])+r-X0)/CELL)+2)
+        j0,j1=max(0,int((min(p[1],q[1])-r-Z0)/CELL)),min(nz,int((max(p[1],q[1])+r-Z0)/CELL)+2)
+        xx,zz=np.meshgrid(gx[i0:i1],gz[j0:j1]);v=q-p;l=max(1e-3,v@v);t=np.clip(((xx-p[0])*v[0]+(zz-p[1])*v[1])/l,0,1)
+        dd=np.hypot(xx-p[0]-t*v[0],zz-p[1]-t*v[1])-e['w']/2;h=y[a]+t*(y[b]-y[a])
+        s=near[j0:j1,i0:i1];m=dd<s;s[m]=dd[m];T[j0:j1,i0:i1][m]=h[m]
+k=np.clip((near-4.5)/9,0,1);k=k*k*(3-2*k);H2=np.where(near<13.5,(T-.12)*(1-k)+H*k,H);H2[wet&(near>4)]=-4
+m=abs(H2-H);print('terrain moved by up to',np.round(m.max(),1),'pct 99.9',np.round(np.percentile(m,99.9),1));H=H2
+# --- buildings
+road_flat=shapely.union_all([shapely.buffer(shapely.linestrings(pts[e['ids']]),e['w']/2+1.6,cap_style='flat',quad_segs=2) for e in edges if not e['br'] and not e['tu']])
+shapely.prepare(road_flat)
+deck=[(shapely.buffer(shapely.linestrings(pts[[a,b]]),e['w']/2+1.2,cap_style='flat'),min(y[a],y[b]),e['br']) for e,a,b in seg if (e['br'] or e['tu'])]
+dtree=STRtree([q[0] for q in deck]);bl=[];parts=collections.defaultdict(list)
+rows_=P('building');bp=P('building_part')
+def add(g,h,key,known,fl):
+    if g.is_empty:return
+    for q in getattr(g,'geoms',[g]):
+        if q.geom_type!='Polygon':continue
+        q=shapely.simplify(q,.9);
+        if q.geom_type!='Polygon' or q.area<22:continue
+        q=shapely.Polygon(q.exterior)
+        c=np.array(q.exterior.coords)[:-1];
+        if len(c)<3:continue
+        if shapely.is_ccw(q.exterior):c=c[::-1]
+        gy=ground(c[:,0],c[:,1]);b=float(gy.min())-1.0;front=float(gy.max());hh=h
+        for i in dtree.query(q,predicate='intersects'):
+            if q.intersection(deck[i][0]).area<3:continue
+            yy=deck[i][1]
+            if deck[i][2]:
+                if yy>front+3.5:hh=min(hh,yy-1.6-float(gy.mean()))
+                else:return
+            elif yy+6>b:return
+        if hh<2.6:continue
+        bl.append((c,b,float(gy.mean())+hh,front,rnd(key),known,q.area))
+for x in rows_:
+    g=shapely.make_valid(local(x['geometry']))
+    if not g.intersects(box) or not box.contains(g.centroid) or x['is_underground']:continue
+    if x['has_parts'] and any(shapely.intersects(local(p['geometry']),g) for p in bp):continue
+    if g.intersects(road_flat):g=g.difference(road_flat)
+    if g.is_empty or g.intersects(water) and g.intersection(water).area>.5*g.area:continue
+    a=g.area;c=g.centroid;k=x['id'];h=x['height'];known=h is not None
+    if h is None and x['num_floors']:h=x['num_floors']*3.15+1.5;known=True
+    if h is None:
+        core=np.hypot(c.x,c.y);u=rnd(k+'h');mbr=shapely.minimum_rotated_rectangle(g).area;fat=a/max(1,mbr)
+        if a<130:h=6+u*13
+        elif a<260:h=12+u*22+(22 if u>.82 else 0)
+        elif a<1500:h=(24+70*u**1.3) if core<1300 else (18+62*u**1.6)
+        elif a<5000:h=16+34*u if core<1300 else 10+20*u
+        else:h=9+12*u
+    add(g,h,k,known,x['num_floors'])
+for x in bp:
+    g=shapely.make_valid(local(x['geometry']))
+    if box.contains(g.centroid):add(g,x['height'] or (x['num_floors'] or 6)*3.2,x['id'],True,0)
+bl.sort(key=lambda b:-b[6]);print('buildings',len(bl),'known height',sum(b[5] for b in bl),'corners',sum(len(b[0]) for b in bl))
+# --- parks
+green=[]
+for x in P('land_use'):
+    if x['class'] in('park','grass','forest','garden','wood','recreation_ground','village_green') or x['subtype'] in('park',):
+        g=shapely.intersection(shapely.make_valid(local(x['geometry'])),box)
+        if not g.is_empty:green.append(g)
+veg=raster(shapely.union_all(green)) if green else wet*0
+# --- write
+f=open(out,'wb');names=[];ni={}
+for e in edges:
+    if e['name'] not in ni:ni[e['name']]=len(names);names.append(e['name'].encode())
+ne=sum(len(e['ids']) for e in edges);nc=sum(len(b[0]) for b in bl);tri=[]
+for b in bl:tri.append(earcut.triangulate_float32(b[0].astype(np.float32),np.array([len(b[0])],np.uint32)).astype(np.uint16))
+nt=sum(len(t) for t in tri)
+f.write(struct.pack('<4s11i4f',b'NDRC',1,nx,nz,N,len(edges),ne,len(bl),nc,nt,len(names),sum(len(n)+1 for n in names),X0,Z0,CELL,LEVEL))
+f.write(np.clip(np.round(H*50),-32000,32000).astype('<i2').tobytes())
+surf=np.where(wet,2,np.where(veg,1,0)).astype(np.uint8);f.write(surf.tobytes())
+f.write(np.stack([pts[:,0],y,pts[:,1]],1).astype('<f4').tobytes())
+first=0
+for e in edges:
+    f.write(struct.pack('<iHBBfh2x',first,len(e['ids']),e['kind'],e['one']|e['br']<<1|e['tu']<<2|e['link']<<3,e['w'],ni[e['name']]));first+=len(e['ids'])
+f.write(np.concatenate([e['ids'] for e in edges]).astype('<i4').tobytes())
+fc=ft=0
+for b,t in zip(bl,tri):
+    f.write(struct.pack('<iiHH3fI',fc,ft,len(b[0]),len(t),b[1],b[2],b[3],int(b[4]*2**31)<<1|b[5]));fc+=len(b[0]);ft+=len(t)
+f.write(np.concatenate([b[0] for b in bl]).astype('<f4').tobytes());f.write(np.concatenate(tri).tobytes())
+f.write(b''.join(n+b'\0' for n in names));f.close()
+import os;print('bytes',os.path.getsize(out))

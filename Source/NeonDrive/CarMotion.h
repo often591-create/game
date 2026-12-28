@@ -9,7 +9,7 @@ struct CarMotion {
  float yaw=0,yawRate=0,view=0,viewRate=0;
  float lean=0,leanRate=0,dive=0,diveRate=0,wheels=0;
  float track=0,speed=0,vx=0,x=0,z=0;
- float lift=0,liftRate=0,rock=0,rockRate=0,nod=0,nodRate=0;
+ float alt=0,lift=0,liftRate=0,rock=0,rockRate=0,nod=0,nodRate=0;
  bool ready=false,wasArc=false,free=false;
  int seen=0;
 
@@ -44,8 +44,12 @@ struct CarMotion {
   float h4[4];const float fs=std::sin(g.angle),fc=std::cos(g.angle);
   for(int k=0;k<4;k++){const float i=k<2?1.32f:-1.32f,j=k&1?.80f:-.80f;h4[k]=g.height(g.x+fs*i+fc*j,g.z+fc*i-fs*j)+shake(g,k);}
   const float up=.25f*(h4[0]+h4[1]+h4[2]+h4[3]),right=(h4[1]+h4[3]-h4[0]-h4[2])/3.2f,front=(h4[0]+h4[1]-h4[2]-h4[3])/5.28f;
-  for(int i=0;i<steps;i++){
-   liftRate+=h*(-420.f*(lift-up)-24.f*liftRate);lift+=h*liftRate;
+  // On a hill the springs follow the slope, not every millimetre of it.
+  const float climb=dt>0&&g.real()?sat((g.alt-alt)/dt,-28.f,28.f):0.f;alt=g.alt;
+  if(std::abs(lift-up)>2.5f){lift=up;liftRate=0;}
+  if(g.airborne){lift+=g.alt+h4[0]*0.f-lift;liftRate=g.fall;}
+  for(int i=0;i<steps&&!g.airborne;i++){
+   liftRate+=h*(-420.f*(lift-up)-24.f*(liftRate-climb));lift+=h*liftRate;
    rockRate+=h*(-380.f*(rock-right)-22.f*rockRate);rock+=h*rockRate;
    nodRate+=h*(-380.f*(nod-front)-22.f*nodRate);nod+=h*nodRate;
   }

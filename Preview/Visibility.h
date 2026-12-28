@@ -24,7 +24,7 @@ struct Visibility {
  enum Material : uint8_t { Mixed, Solid, Road };
  static Material material(unsigned kind){
   switch(kind){
-   case 2:case 10:case 11:return Road;
+   case 2:case 10:case 11:case 31:return Road;
    case 4:case 5:case 7:case 12:return Mixed;
    default:return Solid;
   }

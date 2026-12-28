@@ -3,6 +3,7 @@
 #include "DriveVertex.h"
 #include "Stream.h"
 #include "Bends.h"
+#include "RealMesh.h"
 namespace ND {
 
 // Foliage, seeded by its position. Kind 9 is a broadleaf crown, kind 19 a
@@ -180,6 +181,7 @@ static void emit(const Batch& batch,std::vector<V>& out,int detail=1){
 }
 
 static void generateMesh(const Stream::TileRef& ref,std::vector<V>& out){
+ if(Real::here(ref.rx,ref.rz)){Real::mesh(ref,out);return;}
  Batch b; b.reserve(Stream::boxes[ref.lod]);
  generateTile(b,ref.x,ref.z,ref.lod,ref.rx,ref.rz);
  for(auto& v:b)if((v.kind==2||v.kind==10||v.kind==11)&&WorldDetail::district(v.x,v.z,ref.rx,ref.rz)>=0)

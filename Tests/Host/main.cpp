@@ -55,7 +55,7 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
  // Look at the running game from any camera: SEQ frames written one by one.
  if(getenv("SEQ")){float st[tw_neondrive_Main_METRICS];int d=0,h=-1,w=0;sscanf(v[7],"%d:%d:%d",&d,&h,&w);const int n=atoi(getenv("SEQ")),skip=getenv("SKIP")?atoi(getenv("SKIP")):0,every=getenv("EVERY")?atoi(getenv("EVERY")):1;
   const float yaw=getenv("YAW")?atof(getenv("YAW")):0,pitch=getenv("PITCH")?atof(getenv("PITCH")):0,zoom=getenv("ZOOM")?atof(getenv("ZOOM")):1,steer=getenv("STEER")?atof(getenv("STEER")):0;
-  R->render(0,extra,tw_neondrive_Main_DESTINATION+d,st,0,0,0,2.2f,1);if(h>=0)R->render(0,extra,10+h,st,0,0,0,2.2f,1);R->weather=w;R->wetness.settle(w,R->skyTime,ND::TrafficClock::daylight(R->sim.hour));
+  R->render(0,extra,d==6?tw_neondrive_Main_CHONGQING:tw_neondrive_Main_DESTINATION+d,st,0,0,0,2.2f,1);if(h>=0)R->render(0,extra,10+h,st,0,0,0,2.2f,1);fprintf(stderr,"after arrive %.1f %.1f reg %lld alt %.1f\n",R->sim.x,R->sim.z,(long long)R->sim.regionX,R->sim.alt);R->weather=w;R->wetness.settle(w,R->skyTime,ND::TrafficClock::daylight(R->sim.hour));
   if(getenv("SOAK"))R->wetness.soak=atof(getenv("SOAK"));if(getenv("FILL"))R->wetness.fill=atof(getenv("FILL"));
   const long long tick=getenv("TICK")?atoll(getenv("TICK")):16666667;
   // SCRIPT=frames:steer:keys,... drives by a list, the last entry holds.
@@ -80,7 +80,7 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
  float st[tw_neondrive_Main_METRICS];
  for(int i=7;i<c;i++){ // scene: dest[:hour[:weather]]
   int d=0,h=-1,w=0;sscanf(v[i],"%d:%d:%d",&d,&h,&w);double ms=0;
-  R->render(0,extra,tw_neondrive_Main_DESTINATION+d,st,0,0,0,2.2f,1);FakeClock::t+=33333333;
+  R->render(0,extra,d==6?tw_neondrive_Main_CHONGQING:tw_neondrive_Main_DESTINATION+d,st,0,0,0,2.2f,1);FakeClock::t+=33333333;
   if(h>=0){R->render(0,extra,10+h,st,0,0,0,2.2f,1);FakeClock::t+=33333333;}
   R->weather=w;
   for(int k=0;k<warm;k++){grab=k==warm-1;auto a=std::chrono::steady_clock::now();

@@ -42,7 +42,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
  final CoDriver passenger=new CoDriver();final CityMemory city=new CityMemory();final Diary diary=new Diary();
  long lookedAt,savedAt,leftAt;final CoDriver.Sight sight=new CoDriver.Sight();
  volatile int lampMode;
- static final int NEXT_LIGHT=43,STAGE_START=44,DESTINATION=47,VISIT=64,PLAN_SITES=425,PLAN_SIZE=PLAN_SITES+16;
+ static final int NEXT_LIGHT=43,STAGE_START=44,DESTINATION=47,VISIT=64,CHONGQING=98,PLAN_SITES=425,PLAN_SIZE=PLAN_SITES+16;
  static final int[] CAPS={0,60,45,40,30,90,120};
  volatile int capIndex;
  // Scene height before upscaling to the screen; 0 renders natively. The HUD is always native.

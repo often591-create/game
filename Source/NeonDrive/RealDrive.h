@@ -1,0 +1,237 @@
+// Part of Game: driving and traffic in the real city (RealCity.h). Included
+// inside the struct, because it works on the same car as the rest of the game.
+
+ float alt=0,fall=0,gradeNow=0,tiltNow=0,sinking=0;bool airborne=false;int roadEdge=-1;
+
+ void realPlace(float X,float Z,float face){
+  const auto& c=Real::city();
+  sx=X;sz=Z;x=X;z=Z;alt=c.ready?c.terrain(X,Z)+.2f:0.f;loose=true;rolling=false;
+  int e=-1,k=0;float t=0;
+  if(c.ready&&c.nearest(X,alt,Z,e,k,t,220.f)){
+   const auto p=c.along(e,k,t);float a=c.heading(e,k);
+   if(!c.edges[e].oneway()&&std::cos(a-face)<0)a=rad(a+RoadPi);
+   const float side=c.edges[e].oneway()?0.f:c.edges[e].width*.25f;
+   sx=p.x+std::cos(a)*side;sz=p.z-std::sin(a)*side;x=float(sx);z=float(sz);alt=p.y+.1f;track=angle=heading=a;offset=side;roadEdge=e;
+  }
+  fall=0;airborne=false;sinking=0;speed=0;junction=-1;distanceToCrossing=-1;
+  density(true,true);
+ }
+ void realRescue(){
+  const auto& c=Real::city();int e=-1,k=0;float t=0;
+  if(!c.nearest(x,alt,z,e,k,t,400.f))return;
+  const auto p=c.along(e,k,t);float a=c.heading(e,k);if(!c.edges[e].oneway()&&std::cos(a-heading)<0)a=rad(a+RoadPi);
+  const float side=c.edges[e].oneway()?0.f:c.edges[e].width*.25f;
+  sx=p.x+std::cos(a)*side;sz=p.z-std::sin(a)*side;x=float(sx);z=float(sz);alt=p.y+.1f;heading=angle=track=a;
+  body.u=1.5f;body.w=body.r=0;fall=0;airborne=false;sinking=0;backing=retry=pinned=0;attempts=0;rescued++;
+ }
+ void realStep(float dt,float steer,float asked,bool gas,bool brake){
+  const auto& c=Real::city();if(!c.ready)return;
+  float f=std::sin(heading),g=std::cos(heading);
+  // What the four wheels stand on.
+  auto wheels=[&](double X,double Z,float& mean,float& grade,float& tilt){
+   float h[4];bool onRoad=false;soaked=false;
+   for(int k=0;k<4;k++){
+    const float i=k<2?1.32f:-1.32f,j=k&1?.80f:-.80f;
+    const auto q=c.ground(float(X)+f*i+g*j,float(Z)+g*i-f*j,alt+.25f);h[k]=q.y;onRoad|=q.edge>=0;soaked|=q.wet;
+   }
+   mean=.25f*(h[0]+h[1]+h[2]+h[3]);grade=(h[0]+h[1]-h[2]-h[3])/5.28f;tilt=(h[1]+h[3]-h[0]-h[2])/3.2f;return onRoad;
+  };
+  if(!airborne){
+   // The hill pulls. A car standing on its brakes stays.
+   const float pull=9.81f*gradeNow/std::sqrt(1.f+gradeNow*gradeNow);
+   if(!(body.pace()<.5f&&!gas))body.u-=sat(pull,-4.5f,4.5f)*dt;
+   else body.u=body.w=0;
+   if(body.pace()>1.f)body.w-=sat(9.81f*tiltNow,-2.5f,2.5f)*dt;
+  }
+  const float vX=body.u*f+body.w*g,vZ=body.u*g-body.w*f;
+  double X=sx+vX*dt,Z=sz+vZ*dt;scraping=false;bool touching=false;
+  for(int round=0;round<2;round++){
+   float mx=0,mz=0;
+   for(int i=-1;i<=1;i++){
+    const float px=float(X)+f*1.22f*i,pz=float(Z)+g*1.22f*i;
+    for(const auto& w:c.walls[c.bucket(px,pz)]){
+     if(w.low>alt+1.f||w.high<alt+.30f)continue;
+     const float ux=w.x1-w.x0,uz=w.z1-w.z0,t=sat(((px+mx-w.x0)*ux+(pz+mz-w.z0)*uz)/std::max(1e-4f,ux*ux+uz*uz));
+     float nx=px+mx-w.x0-t*ux,nz=pz+mz-w.z0-t*uz;const float d=std::hypot(nx,nz);
+     if(d>=.98f)continue;
+     if(d<1e-3f){nx=-f;nz=-g;}else{nx/=d;nz/=d;}
+     mx+=nx*(.98f-d);mz+=nz*(.98f-d);touching=true;
+     const float into=-((body.u*f+body.w*g)*nx+(body.u*g-body.w*f)*nz);
+     if(into>0){
+      const float ax=body.u*f+body.w*g+nx*into*1.06f,az=body.u*g-body.w*f+nz*into*1.06f,rub=1.f-.10f*std::min(1.f,into/8.f);
+      body.u=(ax*f+az*g)*rub;body.w=(ax*g-az*f)*rub*.7f;
+      const float side=nx*g-nz*f;body.r=body.r*.5f+sat(side*1.22f*i*into*.10f,-1.1f,1.1f);
+      // Along a railing the nose is brought parallel, so one can drive on.
+      if(std::abs(side)>.55f&&body.pace()>1.f)heading=rad(heading+sat(-(nx*f+nz*g)*side*-1.f*2.2f,-1.6f,1.6f)*dt);
+      escape=side<0?-1.f:side>0?1.f:escape;
+      if(into>1.8f)knock(into,-nx,-nz);else if(body.pace()>4.f)scraping=true;
+     }
+    }
+   }
+   X+=mx;Z+=mz;if(mx==0&&mz==0)break;
+  }
+  f=std::sin(heading);g=std::cos(heading);
+  // The edge of the map is open water, or simply the end.
+  const float mapX=sat(float(X),c.x0+30,c.X1()-30),mapZ=sat(float(Z),c.z0+30,c.Z1()-30);
+  if(mapX!=float(X)||mapZ!=float(Z)){X=mapX;Z=mapZ;body.u*=.9f;}
+  float mean,grade,tilt;const bool onRoad=wheels(X,Z,mean,grade,tilt);
+  if(!airborne&&mean-alt>.42f&&body.pace()*dt<.6f){
+   // A bank too steep to climb is as good as a wall.
+   if(body.pace()>3.f)knock(body.pace()*.7f,f,g);
+   X=sx;Z=sz;body.u*=-.12f;body.w=0;touching=true;wheels(X,Z,mean,grade,tilt);
+  }
+  if(airborne){
+   fall-=9.81f*dt;alt+=fall*dt;
+   if(alt<=mean){
+    if(fall<-3.f){hops++;hop=std::min(1.f,-fall/9.f);}
+    if(fall<-9.f)knock(std::min(12.f,-fall*.6f),0,0);
+    alt=mean;airborne=false;fall=0;
+   }
+  }else{
+   const float free_=alt+fall*dt-4.905f*dt*dt;
+   // Over a crest the road can fall away faster than the car does.
+   if(mean<free_-.012f&&body.pace()>7.f&&alt-mean>.004f&&fall>-20.f&&(fall-(mean-alt)/dt)>4.f*dt*9.81f){airborne=true;fall-=9.81f*dt;alt+=fall*dt;}
+   else if(alt-mean>.30f){airborne=true;fall=std::min(0.f,fall);}
+   else{
+    if(std::abs(mean-raised)>.05f&&std::abs((mean-alt)-gradeNow*body.u*dt)>.03f){hops++;hop=std::min(1.f,.2f+body.pace()/50.f);}
+    fall=sat((mean-alt)/dt,-24.f,24.f)*.25f+.75f*fall;alt=mean;
+   }
+  }
+  raised=mean;gradeNow=airborne?gradeNow:grade;tiltNow=airborne?0.f:tilt;
+  dirt+=((onRoad||airborne||c.covered(float(X),float(Z))!=1?0.f:1.f)-dirt)*std::min(1.f,dt*6.f);
+  if(dirt>.01f)body.u-=std::copysign(std::min(std::abs(body.u),std::min(8.5f,.0021f*body.u*body.u)*dirt*dt),body.u);
+  if(soaked){sinking+=dt;body.u*=std::exp(-2.2f*dt);}else sinking=0;
+  sx=X;sz=Z;x=float(sx);z=float(sz);angle=heading;
+  // Held against something with the throttle: back out, as elsewhere.
+  if(gas&&!brake&&backing<=0){
+   pinned=body.pace()<.8f?pinned+dt:std::max(0.f,pinned-dt*2.f);
+   if(pinned>.65f){
+    const bool again=retry>0;
+    if(again)escape=-escape;else if(std::abs(asked)>.25f)escape=std::copysign(1.f,asked);
+    backing=again?1.7f:1.05f;retry=6.f;pinned=0;attempts=again?attempts+1:0;
+    if(attempts>=3)realRescue();
+   }
+  }
+  if(sinking>1.6f)realRescue();
+  speed=body.u;(void)touching;(void)steer;
+  if(frame%4==0||roadEdge<0){
+   int e=-1,k=0;float t=0;
+   if(c.nearest(x,alt,z,e,k,t)){
+    const auto p=c.along(e,k,t);float a=c.heading(e,k);if(std::cos(a-heading)<0)a=rad(a+RoadPi);
+    track=a;offset=(x-p.x)*std::cos(a)-(z-p.z)*std::sin(a);roadEdge=e;
+   }
+  }
+  const float slip=std::abs(body.angle()),pace=body.pace();
+  if(slip>.20f&&pace>9.f&&!scraping&&impact<=0&&!airborne){driftTime+=dt;driftGap=0;driftScore+=dt*pace*std::min(slip,.8f)*11.f;}
+  else if(driftTime>0){driftGap+=dt;if(driftGap>.55f){if(driftTime>.55f&&cruise)nearMiss.slide(driftScore);driftTime=driftScore=driftGap=0;}}
+  impact=std::max(0.f,impact-dt);
+ }
+ // --- traffic on the real streets
+ static float realPace(const Real::Edge& e){constexpr float v[]={19.f,15.f,13.f,11.f,8.5f,5.5f};return v[std::min<int>(5,e.kind)]*(e.link()?.7f:1.f);}
+ float realLane(const Real::Edge& e,float lane)const{
+  // Metres right of the middle, looking the way the car goes.
+  const float half=e.width*.5f;
+  if(e.oneway()){const int n=std::max(1,int(e.width/3.35f+.35f));const float w=e.width/n;return -half+w*(.5f+std::floor(sat(lane)*(n-.01f)));}
+  const int n=std::max(1,int(half/3.35f+.35f));const float w=half/n;return w*(.5f+std::floor(sat(lane)*(n-.01f)));
+ }
+ void realPut(Entity& e){
+  const auto& c=Real::city();const auto& r=c.edges[e.edge];
+  float s=e.back?1e9f:0.f;(void)s;
+  // Walk to the point along the road, in the car's own direction.
+  float left=e.along;int k=e.back?r.count-2:0;Real::P3 a,b;float l=1;
+  for(;;){a=c.at(r,e.back?k+1:k);b=c.at(r,e.back?k:k+1);l=std::max(.01f,std::hypot(b.x-a.x,b.z-a.z));
+   if(left<=l||(e.back?k==0:k==r.count-2))break;left-=l;k+=e.back?-1:1;}
+  const float t=sat(left/l),dir=std::atan2(b.x-a.x,b.z-a.z);
+  e.home=e.wreck>0?e.home:dir;
+  if(e.type!=0||e.hp==0){e.dir=dir;e.hp=1;}
+  e.dir=rad(e.dir+sat(rad(dir-e.dir),-.09f,.09f));
+  const float w=e.lane;
+  e.x=a.x+t*(b.x-a.x)+std::cos(e.dir)*w;e.z=a.z+t*(b.z-a.z)-std::sin(e.dir)*w;
+  e.y=a.y+t*(b.y-a.y);e.grade=(b.y-a.y)/l;
+ }
+ float realLength(int edge)const{const auto& c=Real::city();const auto& r=c.edges[edge];float l=0;for(int k=0;k+1<r.count;k++)l+=std::hypot(c.at(r,k+1).x-c.at(r,k).x,c.at(r,k+1).z-c.at(r,k).z);return l;}
+ bool realSpawn(Entity& e,float near,float far){
+  const auto& c=Real::city();
+  for(int tries=0;tries<40;tries++){
+   const float a=rng.next()*6.2831853f,d=near+(far-near)*rng.next();const float X=x+std::sin(a)*d,Z=z+std::cos(a)*d;
+   if(X<c.x0+60||Z<c.z0+60||X>c.X1()-60||Z>c.Z1()-60)continue;
+   const auto& bucket=c.segs[c.bucket(X,Z)];if(bucket.empty())continue;
+   const auto s=bucket[size_t(rng.next()*bucket.size())%bucket.size()];const auto& r=c.edges[s.edge];
+   if(r.kind==5&&rng.next()<.8f)continue;
+   Entity n;n.type=0;n.edge=s.edge;n.back=!r.oneway()&&rng.next()<.5f;n.pace=.82f+.36f*rng.next();n.target=rng.next();
+   const auto p=c.at(r,s.k);float run=0;for(int k=0;k<s.k;k++)run+=std::hypot(c.at(r,k+1).x-c.at(r,k).x,c.at(r,k+1).z-c.at(r,k).z);
+   n.along=n.back?realLength(s.edge)-run:run;n.lane=realLane(r,n.target);n.speed=realPace(r)*n.pace;(void)p;
+   realPut(n);
+   if(std::hypot(n.x-x,n.z-z)<near*.8f)continue;
+   bool clear=true;for(int i=0;i<slots;i++)if(&cars[i]!=&e&&!cars[i].type&&std::abs(cars[i].y-n.y)<3&&std::hypot(cars[i].x-n.x,cars[i].z-n.z)<9)clear=false;
+   if(!clear)continue;
+   e=n;return true;
+  }
+  e=Entity{};return false;
+ }
+ void realDensity(int demand,bool rebuild){
+  if(!Real::city().ready)return;
+  if(rebuild){for(auto& e:cars)e=Entity{};slots=0;}
+  while(slots<demand){auto& e=cars[slots++];realSpawn(e,rebuild?22.f:150.f,rebuild?230.f:270.f);if(!rebuild)break;}
+  if(slots>demand){int cut=-1;float far=0;for(int i=0;i<slots;i++){const float d=cars[i].type?1e6f:std::hypot(cars[i].x-x,cars[i].z-z);if(d>far){far=d;cut=i;}}
+   if(cut>=0&&far>120.f){--slots;cars[cut]=cars[slots];cars[slots]=Entity{};}}
+ }
+ void realTraffic(float dt){
+  const auto& c=Real::city();if(!c.ready)return;
+  if(frame%30==0)density(false);
+  for(int i=0;i<slots;i++){
+   auto& e=cars[i];
+   const float dx=e.x-x,dz=e.z-z,far=dx*dx+dz*dz;
+   if(e.type!=0||e.edge<0||far>84100.f){realSpawn(e,150.f,270.f);continue;}
+   if(e.wreck>0){
+    wrecked(e,dt);
+    if(e.wreck<=0){
+     // Back to its road, from where it came to rest.
+     int k=0,edge=e.edge;float t=0;
+     if(c.nearest(e.x,e.y,e.z,edge,k,t,30.f)){
+      const auto& r=c.edges[edge];e.edge=edge;const float a=c.heading(edge,k);e.back=!r.oneway()&&std::cos(a-e.home)<0;
+      float run=0;for(int q=0;q<k;q++)run+=std::hypot(c.at(r,q+1).x-c.at(r,q).x,c.at(r,q+1).z-c.at(r,q).z);
+      run+=t*std::hypot(c.at(r,k+1).x-c.at(r,k).x,c.at(r,k+1).z-c.at(r,k).z);e.along=e.back?realLength(edge)-run:run;
+      const auto p=c.along(edge,k,t);const float h=e.back?rad(a+RoadPi):a;e.lane=(e.x-p.x)*std::cos(h)-(e.z-p.z)*std::sin(h);
+     }
+    }
+    if(far<30.f&&std::abs(e.y-alt)<2.f)collide(e);
+    continue;
+   }
+   if((frame+i)%6==0){
+    // Look ahead for whatever is in the way: cars, and the player.
+    const float u=std::sin(e.dir),v=std::cos(e.dir);float limit=realPace(c.edges[e.edge])*e.pace;
+    auto see=[&](float X,float Y,float Z,float sp,float dir,bool player){
+     const float rx=X-e.x,rz=Z-e.z,on=rx*u+rz*v,side=std::abs(rx*v-rz*u);
+     if(on<.5f||on>38.f||std::abs(Y-e.y)>3.f||side>(player?1.9f:1.7f)+on*.02f)return;
+     const float with=sp*std::cos(dir-e.dir);if(with<-2.f&&side>1.3f)return;
+     limit=std::min(limit,std::max(0.f,with)+std::max(0.f,on-7.2f)*.55f);
+    };
+    for(int j=0;j<slots;j++)if(j!=i&&!cars[j].type)see(cars[j].x,cars[j].y,cars[j].z,cars[j].speed,cars[j].dir,false);
+    see(x,alt,z,body.pace(),heading,true);
+    // Slow down for the bend that comes.
+    Entity probe=e;probe.along+=4.f+e.speed*.9f;probe.hp=0;realPut(probe);
+    limit=std::min(limit,16.f/(1.f+7.f*std::abs(rad(probe.dir-e.dir))));
+    e.desired=limit;
+   }
+   const float before=e.speed;e.speed=advance(e.speed,e.desired,(e.desired<e.speed?6.5f:2.2f)*dt);e.braking=e.speed<before-.01f*dt||e.speed<.4f;
+   e.along+=e.speed*dt;
+   const float len=realLength(e.edge);
+   if(e.along>len){
+    const auto& r=c.edges[e.edge];const int node=c.ids[e.back?r.first:r.first+r.count-1];
+    // Straight on most often, never back, never the wrong way.
+    float best=-9;Real::Arm pick{-1,true};
+    for(const auto& arm:c.arms[node]){
+     const auto& o=c.edges[arm.edge];if(arm.edge==e.edge||(!arm.out&&o.oneway()))continue;
+     const auto& p=c.at(o,arm.out?0:o.count-1);const auto& q=c.at(o,arm.out?1:o.count-2);
+     const float turn=std::cos(std::atan2(q.x-p.x,q.z-p.z)-e.dir);if(turn<-.6f)continue;
+     const float score=turn+1.5f*rng.next()-(o.kind==5?1.2f:0.f);if(score>best){best=score;pick=arm;}
+    }
+    if(pick.edge<0){if(far>3600.f)realSpawn(e,150.f,270.f);else{e.along=len;e.speed=0;e.home+=0;if(!r.oneway()){e.back=!e.back;e.along=0;}}continue;}
+    e.along-=len;e.edge=pick.edge;e.back=!pick.out;
+   }
+   e.lane=advance(e.lane,realLane(c.edges[e.edge],e.target),1.6f*dt*std::min(1.f,.2f+e.speed*.2f));
+   realPut(e);
+   if(far<30.f&&std::abs(e.y-alt)<2.f)collide(e);
+  }
+ }

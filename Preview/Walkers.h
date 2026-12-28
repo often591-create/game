@@ -19,7 +19,7 @@ struct Walkers {
  }
  // g: the drive, in straight road coordinates. sa, ca: where the camera looks.
  static int gather(const ND::Game& g,const ND::Game& view,double clock,float rain,float light,float sa,float ca,Person* out,int room){
-  if(ND::WorldDetail::district(g.x,g.z,g.regionX,g.regionZ)<0||room<=0)return 0;
+  if(g.real()||ND::WorldDetail::district(g.x,g.z,g.regionX,g.regionZ)<0||room<=0)return 0;
   const float busy=crowd(g.hour,rain);int n=0;
   constexpr int slots=30;
   const int ci=int(std::round(g.x/Block)),cj=int(std::round(g.z/Block));
