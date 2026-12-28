@@ -297,10 +297,12 @@ struct Game {
  // tarmac. Tiny corrections between simulation ticks do not accumulate.
  // Turn in 15 m before the crossing. From the kerb lane a right turn starts
  // later, so that the car does not cut across the pavement.
- float arcStart()const{return 15.f-(turn>0?std::max(0.f,offset-5.f)*.8f:0.f);}
- static float cornerSpeed(float r){return std::sqrt(36.f*r);}
+ float arcStart()const{return 15.f-(turn>0?std::max(0.f,offset-5.f)*.37f:0.f);}
+ // Left and right turns run at the same 80 km/h, although a right turn is
+ // tighter. Only a late, cramped turn is slower.
+ static float cornerSpeed(float r){return std::min(22.2f,std::sqrt(41.5f*r));}
  void beginArc(){
-  float lane=3;
+  float lane=2;
   radius=sat(distanceToCrossing-turn*lane,2.f,18.f);
   centerX=x+turn*radius*std::cos(track);
   centerZ=z-turn*radius*std::sin(track);
@@ -382,7 +384,7 @@ struct Game {
   }
   if(turn&&junction>0){
    // Start braking soon enough for the compact city turn.
-   const float begin=arcStart(),limit=cornerSpeed(begin-turn*3.f);
+   const float begin=arcStart(),limit=cornerSpeed(begin-turn*2.f);
    float cap=std::sqrt(limit*limit+(car.production()?2.f*car.braking:72.f)*std::max(0.f,junction-begin));
    speed=std::min(speed,cap);
   }
