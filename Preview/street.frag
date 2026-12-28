@@ -819,7 +819,7 @@ void main(){
  }else if(mat==1u){
   ao=mix(.62,1.,smoothstep(0.,5.,world.y));
   vec3 lit=ambientLight(N,up,sunE)*ao+sunE*facing+vec3(1.,.72,.46)*(.030+.17*exp(-max(world.y,0.)*.16))*lamps;
-#ifdef RAYS
+#if defined(RAYS) && !defined(REFLECTION_CONTROL)
   // The street, its cars and its neon in the glass across the pavement.
   if(pc.params.x>.5&&d<72.&&world.y<17.){
    vec3 seen;bool glass;
