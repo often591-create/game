@@ -369,6 +369,25 @@ vec3 pane(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
  vec3 skin=c*c*mix(.95,.72,id2*fine);
  if(!curtain)skin=mix(skin,vec3(.36,.33,.29),.38);
  float slab=(1.-smoothstep(.02,.05+soft.y,abs(q.y-.5)-.44))*fine;
+ if(REAL&&!curtain&&!shop){
+  // Old Chongqing flats: small wall tiles, rain streaks under the sills, and
+  // an air conditioner beside most windows.
+  float near_=1.-smoothstep(.010,.05,width);
+  vec2 small_=abs(fract(wall/vec2(.24,.075))-.5);
+  skin*=1.-.16*near_*max(smoothstep(.44,.49,small_.x),smoothstep(.38,.47,small_.y));
+  skin*=.94+.12*noise(floor(wall/vec2(.24,.075)))*near_;
+  float streak=noise(vec2(floor(wall.x*5.),tile.y*3.+block*50.));
+  skin*=1.-.34*smoothstep(.45,.95,streak)*smoothstep(.95,.1,q.y)*fine;
+  skin*=1.-.22*(1.-smoothstep(3.,14.,p.y))*fb(wall*vec2(.7,.3));
+  vec2 m=vec2((q.x-.34-.32*step(.5,id2))*2.7,(q.y-.105)*3.3);
+  float unit=step(.30,id)*(1.-smoothstep(.41,.43+soft.x*2.7,abs(m.x)))*(1.-smoothstep(.27,.29+soft.y*3.3,abs(m.y)));
+  float drop=step(.30,id)*(1.-smoothstep(.40,.47,abs(m.x-.10)))*(1.-smoothstep(.27,.42,abs(m.y+.09)));
+  skin*=1.-.45*drop*fine;
+  float r=length((m-vec2(-.11,0.))*vec2(1.,1.04)),fan=smoothstep(.245,.225,r);
+  vec3 box_=mix(vec3(.56,.55,.51),vec3(.44,.43,.40),noise(tile*1.3+9.))*(.86+.24*smoothstep(-.27,.27,m.y));
+  box_=mix(box_,vec3(.10,.105,.11)+.10*step(.5,fract(r*22.))*near_,fan);
+  skin=mix(skin,box_*box_*1.15,unit*fine);
+ }
  vec3 wallColor=skin*lit*(1.-.32*slab);
  // Glass: the sky it faces, darkened at steep angles, over a dim interior.
  vec3 r=reflect(v,normal);
@@ -406,6 +425,11 @@ vec3 pane(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
   glass*=mix(1.,step(abs(q.x-.5),.30)*step(q.y,.62)*smoothstep(.010,.020,abs(q.x-.5))*step(.14,q.y),door*fine);
  }
  vec3 window=room*(1.-f)+mirror*mix(.22,1.,f)*(curtain?1.:.7);
+ if(REAL&&!curtain&&!shop&&fract(id*7.3+block*3.)>.52){
+  // Bars in front of the glass, thrown out a little so they shade it.
+  float bars=max(1.-smoothstep(.10,.16+width*3.,abs(fract(wall.x/.13)-.5)*.5),step(abs(q.y-.50),.012)+step(abs(q.y-.26),.014))*step(q.y,.51);
+  window=mix(window,vec3(.20,.21,.22)*lit*.55,bars*fine*(1.-smoothstep(.03,.12,width)));
+ }
  return mix(wallColor,window,glass);
 }
 #ifdef RAYS
