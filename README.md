@@ -2,7 +2,13 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.29（開發中，尚未發布）
+## 原生 Vulkan 0.30（開發中，尚未發布）
+
+- 路口過彎速度提高到 110 km/h，左右相同。以巡航速度進彎不減速。車會先靠外側再切彎，弧線加大。
+- 玩家準備轉彎時，路口外的車停下禮讓，前方與出口的車加速讓開。彎中與其他車接觸不再扣速度。擁擠的路口仍可能短暫重疊。
+- 前 12 台車改為路口前約 95 公尺即可打方向轉彎，原為約 60 公尺。
+
+## 原生 Vulkan 0.29
 
 - 檔位改由原生變速箱計算。點速度面板可在自排（D）與手排（M）之間切換，手排在右側顯示升檔、降檔鍵。
 - 手排時檔位影響加速、紅線與引擎煞車。會使引擎超轉的降檔不會執行。直線競速、計時關卡、道路巡遊與功耗測試固定用自排。

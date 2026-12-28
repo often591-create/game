@@ -13,7 +13,21 @@ static bool wrongWay(const Game& g,const Entity& e){
  if(std::abs(std::remainder(e.x,250.f))<14&&std::abs(std::remainder(e.z,250.f))<14)return false;
  return off<-.6f;
 }
+// With an ordinary approach at cruising speed, neither direction slows down.
+static void pace(){
+ for(int car=0;car<16;car++)for(int side:{-1,1})for(float lane:{2.f,6.f}){
+  Game g;g.model=car;g.reset();g.setTraffic(0);g.teleport(1000+lane,-745,0);
+  for(auto& e:g.cars)e.type=3,e.hp=-1e6f;
+  g.speed=110/3.6f;float slowest=999;bool turned=false;
+  for(int i=0;i<120*20&&!(turned&&g.radius<=0);i++){
+   g.step(1/120.f,g.junction>0&&g.junction<92?float(side):0.f,false,false,false);
+   slowest=std::min(slowest,g.speed*3.6f);turned|=g.radius>0;
+  }
+  assert(turned&&slowest>108.f);
+ }
+}
 int main(){
+ pace();
  long seen=0;int corners=0;float nose=0,view=0,roll=0,rate=0;
  for(int level=0;level<4;level++)for(int seed=0;seed<4;seed++){
   Game g;g.cruise=true;g.trafficLevel=level;g.hour=8.f+seed*4;
