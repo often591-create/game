@@ -1654,6 +1654,15 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    }
    c.restore();
   }
+  final Wheel wheel=new Wheel();
+  // The pads reach the screen edges. Without this the system takes a thumb
+  // near the edge for a back gesture and the car stops answering.
+  @Override protected void onLayout(boolean changed,int l,int t,int r,int b){
+   super.onLayout(changed,l,t,r,b);
+   if(Build.VERSION.SDK_INT<29)return;
+   int side=Math.min(r-l,b-t)/5,top=Math.max(0,b-t-(b-t)/2);
+   setSystemGestureExclusionRects(Arrays.asList(new Rect(0,top,side,b-t),new Rect(r-l-side,top,r-l,b-t)));
+  }
   @Override public boolean onTouchEvent(MotionEvent ev){
    if(visitSlot>=0)return true;
    if(events.open&&k>0){
@@ -1695,6 +1704,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    }
 
    int action=ev.getActionMasked();
+   if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_CANCEL)wheel.reset();
    if(action==MotionEvent.ACTION_CANCEL){
     buttons=0;steering=0;consumed=true;spinning=false;downX=-1;return true;
    }
@@ -1785,22 +1795,26 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     else if(x<=138&&y<=114&&s[14]==0){if(touring()){hold();RouteDialog.show(Main.this,Main.this::startTrip);}else openMap();return true;}
     consumed=false;
    }
+   // A finger resting on a button of the display must not block the others.
+   if(action==MotionEvent.ACTION_POINTER_DOWN&&!paused&&s[STAGE]<0&&s[RUN]<=0&&!pickingStage&&!clockOpen)consumed=false;
    if(consumed||paused||s[FINISH]>0||s[ST_RESULT]>0||s[8]!=0||s[14]!=0)return true;
-   int keys=0;float turn=0;boolean free=s[7]>0;
+   int keys=0;boolean free=s[7]>0;
    int ignore=action==MotionEvent.ACTION_POINTER_UP||action==MotionEvent.ACTION_UP?ev.getActionIndex():-1;
+   do{
+    wheel.begin();keys=0;
    for(int i=0;i<ev.getPointerCount();i++){
     if(i==ignore)continue;
     float px=(ev.getX(i)-offsetX)/k,py=(ev.getY(i)-offsetY)/k;
+    if(wheel.finger(ev.getPointerId(i),px,py,H,s[LOOSE]>0))continue;
     if(py<(px>W-110&&!gearButtons()?H-165:H-131)||gearButtons()&&px>=W-132&&py<H-132)continue;
-    // Free steering uses the whole width of the pad, finer near the middle.
-    if(s[LOOSE]>0&&px<225){float t=clamp((px-106)/58,-1,1);turn=Math.signum(t)*(float)Math.pow(Math.abs(t),1.25);}
-    else if(px<208)turn=clamp((px-106)/37,-1,1);
-    else if(!free&&px>=W-103)keys|=4;
+    if(px<208)continue;
+    if(!free&&px>=W-103)keys|=4;
     else if(s[LOOSE]>0&&px>=W-248&&px<W-183)keys|=4;
     else if(px>=W-179+(free?74:0))keys|=1;
     else if(px>=W-262+(free?74:0))keys|=2;
    }
-   steering=turn;buttons=keys;return true;
+   }while(wheel.end());
+   steering=wheel.turn();buttons=keys;return true;
   }
  }
 }

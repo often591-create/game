@@ -2,7 +2,13 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.38（開發中，尚未發布）
+## 原生 Vulkan 0.39（開發中，尚未發布）
+
+- 方向鍵以最後按下的手指為準。手指滑出按鍵範圍仍持續轉向，直到放開。
+- 按鍵貼近螢幕邊緣時，系統返回手勢不再中斷操作。
+- 箭頭內側的轉向力道加大。
+
+## 原生 Vulkan 0.38
 
 - 市區人行道有行人：依時段增減，早晚尖峰最多、深夜最少。會走路、停下看街、滑手機，下雨時撐傘。
 - 大雨時有閃電，雷聲依距離延後。雷聲取自真實錄音，來源見 [第三方內容](docs/THIRD-PARTY.md)。

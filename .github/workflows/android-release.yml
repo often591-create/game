@@ -53,8 +53,10 @@ jobs:
           java -ea -cp Preview/build/report-tests tw.neondrive.DiaryTest
           if($LASTEXITCODE){throw 'Diary tests'}
           javac -encoding UTF-8 -d Preview/build/report-tests Preview/src/Wallet.java Tests/WalletTest.java
+          javac -encoding UTF-8 -d Preview/build/report-tests Preview/src/Wheel.java Tests/WheelTest.java
           if($LASTEXITCODE){throw 'Wallet compile'}
           java -ea -cp Preview/build/report-tests tw.neondrive.WalletTest
+          java -ea -cp Preview/build/report-tests tw.neondrive.WheelTest
           if($LASTEXITCODE){throw 'Wallet tests'}
       - name: Restore the signing key
         env:
