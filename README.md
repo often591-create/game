@@ -2,7 +2,12 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.34（開發中，尚未發布）
+## 原生 Vulkan 0.35（開發中，尚未發布）
+
+- 被別的車追撞或從側面撞上，不再扣掉連擊分數與甩尾分數。只有玩家自己撞上去才扣。
+- 修正後車憑空出現：原本會在玩家背後十幾公尺以時速 150 公里生成。改在七十公尺外、以接近玩家的速度出現，並會用力煞車。
+
+## 原生 Vulkan 0.34
 
 - 水聲全部改用真實錄音製作：車過水坑（四種輪流）、濕路胎噪、雨聲。0.33 的合成水聲已移除。
 - 一個水坑只響一次，音量與厚度依水深和車速變化。錄音來源與授權見 [第三方內容](docs/THIRD-PARTY.md)。

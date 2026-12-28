@@ -1506,7 +1506,7 @@ struct Renderer {
    float(sim.gearbox.gear),sim.gearbox.rpm(),float(sim.gearbox.ups),float(sim.gearbox.downs),float(sim.gearbox.refused),
    float(sim.gearbox.limiter),float(sim.gearbox.manual),
    float(sim.loose),sim.loose?tyreNoise():0.f,sim.loose?sim.body.angle()*57.29578f:0.f,sim.driftScore*(sim.driftTime>.3f),
-   float(sim.impacts),sim.impactPower,float(sim.loose&&sim.scraping),preview?0.f:spray.force,preview?0.f:spray.hiss,wetness.soak,wetness.fill};
+   float(sim.impacts),sim.impactPower,float(sim.loose&&sim.scraping),preview?0.f:spray.force,preview?0.f:spray.hiss,wetness.soak,wetness.fill,float(sim.faults)};
   static_assert(sizeof(data)==tw_neondrive_Main_METRICS*sizeof(float));
   memcpy(stats,data,sizeof(data));
  }

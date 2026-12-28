@@ -8,14 +8,14 @@ final class CoDriver {
  // What one look at the road contains.
  static final class Sight {
   float kmh,metres,light,rain,soak,fill,splash,angle;
-  int impacts;boolean loose;
+  int impacts,struck;boolean loose;
  }
- private static final int RAIN=0,CLEARED=1,DRYING=2,DRY=3,SPLASH=4,SLIDE=5,KNOCKS=6,CLEAN=7,DUSK=8,DAWN=9,REST=10,FAST=11,LONG=12,COUNT=13;
+ private static final int RAIN=0,CLEARED=1,DRYING=2,DRY=3,SPLASH=4,SLIDE=5,KNOCKS=6,CLEAN=7,DUSK=8,DAWN=9,REST=10,FAST=11,LONG=12,STRUCK=13,COUNT=14;
  private final long[] said=new long[COUNT];
  private final java.util.ArrayDeque<Long> knocks=new java.util.ArrayDeque<>();
  private long last,started,rainEnd,still,calm;
  private boolean known,raining,wasWet,dark,sliding,slideHit;
- private int impacts;
+ private int impacts,struck;
  private float cleanFrom,most,seenMetres;
  CoDriver(){java.util.Arrays.fill(said,Long.MIN_VALUE/2);}
 
@@ -29,7 +29,7 @@ final class CoDriver {
   if(!known||v.metres<seenMetres-1){
    // A new place or a new drive. Nothing to compare with yet.
    if(!known){started=now;last=now-GAP+9000;}
-   known=true;raining=v.rain>.25f;wasWet=v.soak>.3f;dark=v.light<.3f;impacts=v.impacts;
+   known=true;raining=v.rain>.25f;wasWet=v.soak>.3f;dark=v.light<.3f;impacts=v.impacts;struck=v.struck;
    cleanFrom=v.metres;seenMetres=v.metres;still=now;sliding=false;knocks.clear();
    return null;
   }
@@ -38,6 +38,10 @@ final class CoDriver {
   if(v.impacts!=impacts){
    for(int i=impacts;i<v.impacts&&i<impacts+5;i++)knocks.add(now);
    impacts=v.impacts;cleanFrom=v.metres;slideHit=true;
+  }
+  if(v.struck!=struck){
+   boolean hit=v.struck>struck;struck=v.struck;
+   if(hit&&(line=say(STRUCK,now,4*minute,"這下是他撞你，不是你撞他。不扣分。"))!=null)return line;
   }
   while(!knocks.isEmpty()&&now-knocks.peek()>22000)knocks.poll();
   if(knocks.size()>=3){

@@ -32,7 +32,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   ST_NEXT=64,ST_LANE=65,ST_OFFSET=66,ST_GHOST=67,BENCH_MS=68,BEAM=69,WAIT_MS=70,
   CHAIN=WAIT_MS+26,POWERING=CHAIN+8,
   GEAR=CHAIN+9,GEAR_REFUSED=GEAR+4,GEAR_LIMIT=GEAR+5,GEAR_MANUAL=GEAR+6,
-  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,METRICS=LOOSE+11,DAYLIGHT=26,RAINING=27;
+  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,FAULTS=LOOSE+11,METRICS=LOOSE+12,DAYLIGHT=26,RAINING=27;
  // From GEAR: gear, rpm, upshifts, downshifts, refused requests, limiter, manual.
  // From CHAIN: pending score, multiplier, time left, passes, grade, gain, ended chains, settled score.
  static final int HIDE_GHOST=1<<17,LAMP_SHIFT=18,PANORAMA=1<<20,REFERENCE_TEST=1<<21;
@@ -1273,7 +1273,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    if(driving&&coDriver){
     sight.kmh=Math.abs(s[2]);sight.metres=s[5];sight.light=s[DAYLIGHT];sight.rain=s[RAINING];
     sight.soak=s[SOAK];sight.fill=s[FILL];sight.splash=s[SPLASH];sight.angle=s[DRIFT_ANGLE];
-    sight.impacts=(int)s[IMPACTS];sight.loose=s[LOOSE]>0;
+    sight.impacts=(int)s[FAULTS];sight.struck=(int)s[IMPACTS]-(int)s[FAULTS];sight.loose=s[LOOSE]>0;
     if(noticeEnd<now&&hintEnd<now){
      String line=passenger.look(sight,now);
      if(line!=null){remark=line;remarkEnd=now+CoDriver.SHOWN;}

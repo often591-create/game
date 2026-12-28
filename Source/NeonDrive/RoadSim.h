@@ -22,6 +22,8 @@ struct Entity {
  // Hit by the player: velocity, wobble around its own heading and the time
  // until the driver carries on.
  float kx=0,kz=0,spin=0,wreck=0,home=0;
+ // Extra braking when the player stops short in front.
+ float urgent=0;
 };
 struct Spark { float x,y,z,vx,vy,vz,life;uint32_t tint; };
 // Arcade handling settings. Speed in m/s, acceleration and braking in m/s².
@@ -104,7 +106,7 @@ struct Game {
  bool loose=false,rolling=false,scraping=false;
  Chassis body;
  float heading=0,driftTime=0,driftScore=0,driftGap=0,impact=0;
- int impacts=0;
+ int impacts=0,faults=0;
  float impactPower=0;
  int kills=0,turn=0;
  float junction=-1;
@@ -548,7 +550,8 @@ struct Game {
     return;
    }
   }
-  if(!type&&i%10==2&&speed<42)d=-16.f-(i%25);
+  // A car from behind. With free steering, solid cars need room to brake.
+  if(!type&&i%10==2&&speed<42)d=loose?-72.f-(i%15):-16.f-(i%25);
   if(!type&&!initial&&d>0)d=246.f+54.f*rng.next();
   for(int tries=0;tries<12;tries++){
    float lane=std::floor(rng.next()*4)*4.f-6;
@@ -560,12 +563,13 @@ struct Game {
     e.x=X;e.z=Z;e.dir=track;e.type=type;
     e.hp=type==1?3.f:1.f;
     e.lane=e.target=lane;e.previous=d;
-    e.desired=trafficLevel==3?9.f+8.f*rng.next():d<0?43.f:13.f+18.f*rng.next();
+    e.desired=trafficLevel==3?9.f+8.f*rng.next():d<0?loose?21.f+9.f*rng.next():43.f:13.f+18.f*rng.next();
     e.pace=e.desired;
     e.speed=type==2?0.f:(type==1?18.f:sign*e.desired);
+    if(loose&&d<0)e.speed=std::min(e.desired,std::max(12.f,speed+7.f));
     return;
    }
-   d=(!type&&!initial)?246.f+54.f*rng.next():tries<3?d+10.f:25.f+rng.next()*132.f;
+   d=(!type&&!initial)?loose&&d<0&&tries<4?d-4.f:246.f+54.f*rng.next():tries<3?d+10.f:25.f+rng.next()*132.f;
   }
   e.hp=-.47f;
  }
@@ -758,12 +762,13 @@ struct Game {
   impact=std::max(0.f,impact-dt);
  }
  // Something was hit at this closing speed, in the given direction.
- void knock(float closing,float nx,float nz){
+ // Only a crash the player drove into costs points. Being hit does not.
+ void knock(float closing,float nx,float nz,bool fault=true){
   // One crash is one knock, not a rattle.
   if(quiet>0&&closing<impactPower*1.25f)return;
-  quiet=.35f;impacts++;impactPower=closing;
+  quiet=.35f;impacts++;faults+=fault;impactPower=closing;
   if(closing>4.f)burst(x+nx*1.2f,.5f,z+nz*1.2f,sun,std::min(24,int(closing*1.4f)));
-  if(closing>7.f){
+  if(closing>7.f&&fault){
    flash=.22f;impact=.5f;driftTime=driftScore=driftGap=0;
    if(cruise)nearMiss.crash();
   }
@@ -818,7 +823,9 @@ struct Game {
   e.kz+=on*std::cos(e.home)-side*std::sin(e.home);
   e.spin=sat(e.spin-lateral*ea*J*.10f,-1.9f,1.9f);
   e.wreck=std::max(e.wreck,1.1f+std::min(.9f,closing*.03f));
-  knock(closing,nx,nz);
+  // Whose speed closed the gap? A hit from behind or from the side is not
+  // the player's doing.
+  knock(closing,nx,nz,ahead>-.3f&&vX*nx+vZ*nz>.45f*closing);
  }
  // A car that was hit rolls out, wobbles, and then drives on.
  bool wrecked(Entity& e,float dt){
@@ -847,6 +854,7 @@ struct Game {
    float pace=std::min(e.desired,std::sqrt(9.f*stop));
    float next=sign*(std::abs(e.target)>4?2.f:6.f);
    bool blocked=false,room=true;
+   e.urgent=0;
    for(int j=0;j<activeCount();j++){
     const auto& other=cars[j];if(j==i||other.type!=0)continue;
     float X=other.x-e.x,Z=other.z-e.z;
@@ -877,13 +885,19 @@ struct Game {
     const float wide=1.75f+1.2f*std::abs(std::sin(angle-e.dir));
     if(rel>0&&rel<62.f&&std::abs(lat)<wide){
      const float pull=(body.u*std::cos(angle-e.dir)-body.w*std::sin(angle-e.dir))*sign;
-     pace=std::min(pace,follow(rel,std::max(0.f,pull),speedNow));
+     const float lead=std::max(0.f,pull);
+     pace=std::min(pace,follow(rel,lead,speedNow));
+     // Brake as hard as it takes to stop short of the player, not more.
+     if(speedNow>lead){
+      const float need=(speedNow*speedNow-lead*lead)*.5f/std::max(.8f,rel-5.4f);
+      if(need>6.f){e.urgent=std::min(42.f,need*1.35f);pace=std::min(pace,lead);}
+     }
     }
    }
    e.pace=makeWay(e,u,v,sign,pace,speedNow,blocked);
   }
   e.braking=e.pace<speedNow-.5f||e.pace<1.f;
-  speedNow=advance(speedNow,e.pace,dt*(speedNow>e.pace?trafficLevel==3?8.f:15.f:committed()?11.f:4.f));
+  speedNow=advance(speedNow,e.pace,dt*(speedNow>e.pace?std::max(e.urgent,trafficLevel==3?8.f:15.f):committed()?11.f:4.f));
   if(trafficLevel==3){
    float red=stopLine(e.x,e.z,u*sign,v*sign);
    if(red<1.5f&&speedNow>red*1.6f){speedNow=red*1.6f;e.braking=true;}
@@ -960,7 +974,7 @@ struct Game {
    float forward=rx*dx+rz*dz,side=rx*dz-rz*dx;
    // In a corner the view sweeps over both streets. Keep their cars.
    const bool gone=radius>0?rx*rx+rz*rz>96100.f:
-    forward< -45.f||forward>310.f||std::abs(side)>(e.crossing?loose?170.f:90.f:24.f);
+    forward<(loose?-96.f:-45.f)||forward>310.f||std::abs(side)>(e.crossing?loose?170.f:90.f:24.f);
    if(gone||(!(loose&&rx*rx+rz*rz<3600.f)&&!drivable(e.x,e.z,regionX,regionZ))){
     spawn(i,195.f+75.f*rng.next());continue;
    }

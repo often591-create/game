@@ -115,6 +115,20 @@ int main(){
   CHECK(slow<at-4.f);CHECK(slow>=-.01f);CHECK(worst<1.f);CHECK(turn<.10f);CHECK(std::abs(g.x-x)<1.f);
  }
  CHECK(crashes>=25);
+ // Being hit costs nothing: the open chain and its points stay.
+ for(int k=0;k<24;k++){
+  Game g;g.reset();g.cruise=true;g.trafficLevel=0;g.teleport(2,-1280,0);g.model=k%16;g.loose=true;g.step(H,0,true,false,false);
+  for(auto& e:g.cars){e.type=3;e.hp=-999;}
+  const bool rear=k%2;const float back=rear?-1.f:1.f;
+  g.body=Chassis{};g.body.car=g.model;g.body.u=g.speed=rear?4.f:32.f;
+  g.nearMiss.pass(2.f,20.f,30.f,false);const float held=g.nearMiss.pending;CHECK(held>0);
+  auto& e=g.cars[0];e=Entity{};e.type=0;e.x=g.x+(k%3-1)*.4f;e.z=g.z+back*5.2f;e.speed=rear?30.f:3.f;e.lane=e.target=2;e.wreck=1;e.kz=e.speed;
+  const int was=g.impacts,own=g.faults;
+  for(int i=0;i<40;i++)g.step(H,0,false,false,false);
+  CHECK(g.impacts>was);
+  if(rear){CHECK(g.faults==own);CHECK(g.nearMiss.pending>=held);}
+  else{CHECK(g.faults>own);CHECK(g.nearMiss.pending==0);}
+ }
  // Without the handbrake no car slides, whatever the steering and throttle.
  bool sound=true;
  for(int car=0;car<16;car++)for(float v:{20.f,30.f,45.f,60.f})for(int gas=0;gas<2;gas++){
