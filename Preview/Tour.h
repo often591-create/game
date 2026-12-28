@@ -352,7 +352,7 @@ public:
   int level=g.trafficLevel;
   float hour=g.hour;bool autoClock=g.autoTime;
   int selected=g.model;
-  g=Game{};g.model=selected;g.trafficLevel=std::clamp(level,0,3);
+  Game fresh;g=fresh;g.model=selected;g.trafficLevel=std::clamp(level,0,3);
   g.hour=hour;g.autoTime=autoClock;g.phase=hour;
   count=0;position=at=0;side=2;finished=path.empty();
   random.s=78393;nextSpawn=0;

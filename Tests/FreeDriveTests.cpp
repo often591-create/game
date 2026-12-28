@@ -55,6 +55,56 @@ int main(){
  }
  std::printf("%.0f km of random driving, %d knocks, best drift %.0f\n",metres/1000,hits,drift);
  CHECK(metres>12000&&hits>0&&drift>0);
+ // From any standstill, however the car got there, the throttle drives off.
+ int starts=0;
+ for(int seed=0;seed<96;seed++){
+  Game g;g.reset();g.cruise=true;g.trafficLevel=seed%4;g.teleport(2,-1280,0);
+  g.gearbox.car=g.model=seed%16;g.gearbox.manual=seed%3==0;g.loose=true;Rng r{uint32_t(seed*977+5)};
+  auto step=[&](float s,bool gas,bool brake,bool hand){g.step(H,s,gas,brake,hand);g.gearbox.tick(g.model,H,g.speed,gas);CHECK(sane(g));};
+  for(int k=0;k<10;k++){
+   float s=0;bool gas=true,brake=false,hand=false;
+   for(int i=0;i<60*12;i++){
+    if(i%22==0){s=r.next()*2-1;if(r.next()<.5f)s*=.15f;gas=r.next()<.85f;brake=r.next()<.1f;hand=r.next()<.1f;}
+    step(s,gas,brake,hand);
+   }
+   for(int i=0;i<120;i++)step(0,false,g.body.u>.5f,false);
+   // Sometimes back up first, for any length of time.
+   if(k%2)for(int i=int(r.next()*150);i>0;i--)step(0,false,true,false);
+   const float held=r.next()<.4f?0.f:r.next()*2-1;float went=0;
+   for(int i=0;i<60*5;i++){const float x=g.x,z=g.z;step(held,true,false,false);const float d=std::hypot(g.x-x,g.z-z);if(d<4)went+=d;}
+   if(went<9)std::printf("stuck: seed %d.%d went %.1f u %.2f steer %.2f\n",seed,k,went,g.body.u,held);
+   CHECK(went>=9);starts++;
+  }
+ }
+ std::printf("%d starts, none stuck\n",starts);
+ // A crash takes speed. It does not throw the car sideways or round.
+ int crashes=0;
+ for(int k=0;k<60;k++){
+  Game g;g.reset();g.cruise=true;g.trafficLevel=0;g.teleport(2,-1280,0);g.model=k%16;g.loose=true;g.step(H,0,true,false,false);
+  for(auto& e:g.cars){e.type=3;e.hp=-999;}
+  auto& e=g.cars[0];e=Entity{};e.type=0;e.dir=0;e.lane=e.target=2;e.x=g.x+(k%5-2)*.5f;e.z=g.z+22;e.desired=e.pace=8;e.speed=k%2?8.f:-14.f;
+  g.body=Chassis{};g.body.car=g.model;g.body.u=g.speed=30;
+  const float before=g.heading,x=g.x;const int was=g.impacts;float worst=0,turn=0,slow=99,at=0;
+  for(int i=0;i<150;i++){
+   if(g.impacts==was)at=g.body.u;
+   g.step(H,0,k%3==0,false,false);
+   if(g.impacts>was){worst=std::max(worst,std::abs(g.body.w));turn=std::max(turn,std::abs(rad(g.heading-before)));slow=std::min(slow,g.body.u);}
+  }
+  // Traffic may swerve out of the way in time.
+  if(g.impacts==was)continue;
+  crashes++;
+  CHECK(slow<at-4.f);CHECK(slow>=-.01f);CHECK(worst<1.f);CHECK(turn<.10f);CHECK(std::abs(g.x-x)<1.f);
+ }
+ CHECK(crashes>=25);
+ // Without the handbrake no car slides, whatever the steering and throttle.
+ bool sound=true;
+ for(int car=0;car<16;car++)for(float v:{20.f,30.f,45.f,60.f})for(int gas=0;gas<2;gas++){
+  Chassis b;b.car=car;b.u=v;float most=0;
+  for(int i=0;i<240;i++){b.tick(H,(i/40)%2?1.f:-1.f,gas?7.f:0.f,0,false);most=std::max(most,std::abs(b.angle()));}
+  if(most>(v<25.f?.30f:.15f))std::printf("car %d at %.0f slid %.2f\n",car,v,most);
+  sound=sound&&most<=(v<25.f?.30f:.15f);
+ }
+ CHECK(sound);
  // Switching between both ways of steering at any time is harmless.
  {
   Game g;g.reset();g.cruise=true;CarMotion m;

@@ -2,7 +2,15 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.31（開發中，尚未發布）
+## 原生 Vulkan 0.32（開發中，尚未發布）
+
+- 修正自由駕駛起步卡住：倒車後低速踩油門開不動，以及車頭頂住路緣或別的車時無法前進。
+- 撞車改為減速，不再把車往旁邊甩或打轉。被撞的車晃一下後回到車道繼續開。
+- 撞路緣時損失車速並轉回與道路平行。
+- 抓地力提高約 10%，後輪更穩。不拉手煞車就不會甩尾，晴雨天抓地力相同。
+- 右側加速鍵的觸控範圍往上加大。
+
+## 原生 Vulkan 0.31
 
 - 新增「自由駕駛」並設為預設：方向、油門、煞車與手煞車都由玩家控制，路口自己開過去。暫停選單可切回原本會自動轉彎的輔助模式。
 - 車身改用前後軸輪胎模型計算抓地力。16 台車依驅動方式與抓地力有不同反應，後驅可用油門維持甩尾。

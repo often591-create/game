@@ -15,6 +15,7 @@ struct Chassis {
  float u=0,w=0,r=0;
  float input=0,lock=0;
  // For the sound, smoke and display: how far each axle is past its grip.
+ bool sliding=false;float calm=0;
  float slipFront=0,slipRear=0,ax=0,ay=0,spinning=0;
 
  float pace()const{return std::hypot(u,w);}
@@ -29,7 +30,7 @@ struct Chassis {
  static float limit(float v,float lo,float hi){return v<lo?lo:v>hi?hi:v;}
  // Largest useful steering angle: what the grip can turn at this speed plus
  // the slip at which the front tyres peak. More would only scrub.
- float travel()const{return std::min(.56f,.115f+base*grip()/std::max(1.f,u*u));}
+ float travel()const{return std::min(.56f,.115f+base*1.1f*grip()/std::max(1.f,u*u));}
 
  // thrust: engine acceleration at the wheels. brake: demanded deceleration.
  void tick(float dt,float steer,float thrust,float brake,bool hand){
@@ -39,7 +40,7 @@ struct Chassis {
  }
 private:
  void advance(float h,float steer,float thrust,float brake,bool hand){
-  const float A=grip(),v=std::abs(u);
+  const float A=grip()*1.1f,v=std::abs(u);
   // Hands take a moment to turn the wheel, more so at speed.
   const bool easing=std::abs(steer)<std::abs(input)||steer*input<0;
   const float hands=(easing?9.f:6.2f)-2.2f*std::min(1.f,v/70.f);
@@ -47,10 +48,16 @@ private:
   const float beta=angle();
   // In a slide the front wheels are let go towards the direction of travel,
   // as a driver would. The input then sets how deep the slide is.
-  const float slide=limit((std::abs(beta)-.05f)/.12f,0.f,1.f);
+  const float slide=sliding?limit((std::abs(beta)-.05f)/.12f,0.f,1.f):0.f;
   lock=limit(input*travel()*(1.f-.25f*slide)+beta*.86f*slide,-.62f,.62f);
+  // Only the handbrake starts a slide. Without it the rear tyres hold.
+  if(hand&&u>6.f&&std::abs(input)>.12f){sliding=true;calm=0;}
+  else if(sliding){
+   calm=std::abs(beta)<.07f||u<4.f?calm+h:0.f;
+   if(calm>.2f)sliding=false;
+  }
   const float share=drive[std::clamp(car,0,15)];
-  const float moving=u>.4f?1.f:u<-.4f?-1.f:0.f;
+  const float moving=limit(u*5.f,-1.f,1.f);
   float along=thrust-moving*(brake+(hand?5.5f:0.f));
   const float shift=limit(ax*.0065f,-.13f,.13f);
   const float loadF=.50f-shift,loadR=.50f+shift;
@@ -62,7 +69,7 @@ private:
   const float engine=hand?0.f:thrust;
   // Wheels already spinning in a slide keep spinning while the throttle is
   // open, so a drift is held with the pedal and ended by lifting off.
-  const float held=1.f-hold*share*slide*(engine>.5f?std::abs(input):0.f);
+  const float held=!sliding?1.32f:1.f-hold*share*slide*(engine>.5f?std::abs(input):0.f);
   const float gripF=A*loadF*left(engine*(1.f-share)+brake*.60f,loadF);
   const float gripR=A*loadR*(hand?.34f:1.f)*left(engine*share*(1.f-.65f*slide*(1.f-std::abs(input)))+brake*.36f,loadR)*1.045f*held;
   const float forward=std::max(v,3.f);
@@ -74,8 +81,9 @@ private:
   ax=along-F*sl;ay=F*cl+R;
   float turn=(front*F*cl-rear*R)/inertia;
   // Damping. It grows with the slide, and a wall of it stops a full spin.
-  turn-=r*(.9f+1.5f*slide);
+  turn-=r*(sliding?.9f+1.5f*slide:1.8f);
   if(std::abs(beta)>.80f)turn+=(std::abs(beta)-.80f)*std::copysign(26.f,beta);
+  if(!sliding&&std::abs(beta)>.11f&&v>8.f)turn+=(std::abs(beta)-.11f)*std::copysign(60.f,beta);
   const float before=u;
   u+=h*(ax+w*r);w+=h*(ay-before*r);r+=h*turn;
   if(!thrust&&before*u<0&&(brake>0||hand))u=0;

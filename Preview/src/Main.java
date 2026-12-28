@@ -1621,7 +1621,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    for(int i=0;i<ev.getPointerCount();i++){
     if(i==ignore)continue;
     float px=(ev.getX(i)-offsetX)/k,py=(ev.getY(i)-offsetY)/k;
-    if(py<H-131||gearButtons()&&px>=W-132&&py<H-132)continue;
+    if(py<(px>W-110&&!gearButtons()?H-165:H-131)||gearButtons()&&px>=W-132&&py<H-132)continue;
     // Free steering uses the whole width of the pad, finer near the middle.
     if(s[LOOSE]>0&&px<225){float t=clamp((px-106)/58,-1,1);turn=Math.signum(t)*(float)Math.pow(Math.abs(t),1.25);}
     else if(px<208)turn=clamp((px-106)/37,-1,1);
