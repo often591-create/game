@@ -403,7 +403,8 @@ bool bounce(vec3 start,vec3 dir,out vec3 result){
  Vertex v=verts[index];float t=rayQueryGetIntersectionTEXT(rq,true);
  vec3 c=vec3(v.color>>16,(v.color>>8)&255u,v.color&255u)/255.;
  float street_=0.;
- if(v.kind==31u)v.n=vec3(0.,1.,0.);
+ if(v.kind==36u&&v.n.x>.5)c=vec3(.235,.335,.175);
+ if(v.kind==31u||v.kind==36u)v.n=vec3(0.,1.,0.);
  if(v.kind==35u){street_=v.n.y*1024.-64.;v.n.y=0.;}
  vec3 hitN=v.kind==28u||v.kind==29u||v.kind==30u?vec3(0.):faceforward(v.n,dir,v.n);
  vec3 sunE=sunLight(),lit=ambientLight(hitN,skyLight(),sunE)+sunE*max(dot(hitN,sunDir),0.);
@@ -605,7 +606,13 @@ void main(){
  bool road=mat==2u||mat==10u||mat==11u||mat==31u;
 #endif
  if(mat==35u)mat=1u;
- if(mat==36u)mat=0u;
+ vec3 tint_=col;
+ if(mat==36u){
+  // Turf, gravel at the water's edge, and stone where people walk.
+  mat=0u;float edge=n.x+.55*(fb(world.xz*.42)-.5)+.22*(fb(world.xz*2.3)-.5);
+  tint_=mix(col*(.92+.16*fb(world.xz*.09)),vec3(.235,.335,.175)*(.8+.5*fb(world.xz*.035)),smoothstep(.36,.52,edge));
+  if(n.y>.01)tint_=mix(tint_,vec3(.42,.39,.34),n.y*.8);
+ }
  // Beyond the end of the fog ramp the entire material term has zero
  // weight. Keep the original reflection mask and every in-range ray.
  float aux=.36+.56*min(1.,pc.eye.y*pc.lens.x*gl_FragCoord.w);
@@ -615,10 +622,12 @@ void main(){
   return;
  }
  vec3 N=road?vec3(0,1,0):normalize(real&&mat==1u?vec3(n.x,0.,n.z):n);
+ const bool soil=material==36u;
+ if(soil){N=normalize(cross(dFdx(pos),dFdy(pos)));N*=N.y<0.?-1.:1.;}
  // Streets that climb: the true slope of the asphalt.
  const bool sloped=road&&real;
  if(sloped){N=normalize(cross(dFdx(pos),dFdy(pos)));N*=N.y<0.?-1.:1.;}
- vec3 c=col,ray=reflect(v,N);
+ vec3 c=tint_,ray=reflect(v,N);
  float highlight=max(dot(sunDir,N),0.);
 #if !defined(ROAD_ONLY)
  // Bodywork is lit with smoothed normals but traced as flat faces. Fade the
@@ -828,6 +837,11 @@ void main(){
    float line=abs(abs(x)-9.9);
    extra+=mix(vec3(.10,.62,.80),vec3(.85,.07,.26),step(0.,x))*(exp(-line*.95)*1.5+exp(-line*.30)*.42)*lamps*mask;
   }
+  if(sloped&&n.z<400.){
+   float form=mod(n.z,100.),along=abs(mod(z,31.25)-7.8125);along=min(along,31.25-along);
+   float side=abs(abs(x)-form+1.8);
+   extra+=vec3(1.,.80,.60)*(.20+1.45/(1.+.030*along*along+.05*side*side))*lamps*mask;
+  }
   // The junction itself is lit by the lamps on its four corners.
   if(mat==11u&&urban)extra+=vec3(1.,.80,.62)*.62*lamps;
   if(urban){
@@ -933,7 +947,7 @@ void main(){
  if(mat==0u||mat==14u){
   // Tile ridges, plaster, paving and crop rows stay locked to the world.
   vec2 facade=vec2(abs(N.x)>.5?world.z:world.x,world.y);
-  bool plant=col.g>col.r*1.02&&col.g>col.b*1.16;
+  bool plant=c.g>c.r*1.02&&c.g>c.b*1.16;
   if(!real&&N.y>.58&&N.y<.99&&world.y>2.){
    vec2 roof=vec2(abs(N.x)>abs(N.z)?world.z:world.x,world.y)*vec2(3.1,5.6);
    float course=fract(roof.y),detail=1.-smoothstep(30.,95.,d);

@@ -16,7 +16,7 @@ constexpr float Kerb=1.9f,KerbRise=.14f,DeckDepth=1.3f,Clear=4.6f;
 struct P3 {float x,y,z;};
 struct Edge {int first;uint16_t count;uint8_t kind,flags;float width;int16_t name;int16_t pad;
  bool oneway()const{return flags&1;}bool bridge()const{return flags&2;}bool tunnel()const{return flags&4;}bool link()const{return flags&8;}};
-struct Building {int corner,tri;uint16_t corners,tris;float base,top,front;uint32_t seed;bool known()const{return seed&1;}};
+struct Building {int corner,tri;uint16_t corners,tris;float base,top,front;uint32_t seed;bool known()const{return seed&1;}int style()const{return seed>>1&7;}};
 static_assert(sizeof(Edge)==16&&sizeof(Building)==28,"file layout");
 struct Seg {int edge,k;};          // Points k and k+1 of an edge.
 struct Wall {float x0,z0,x1,z1,low,high;}; // Solid from low to high.

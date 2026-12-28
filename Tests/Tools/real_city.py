@@ -190,7 +190,9 @@ shapely.prepare(road_flat)
 deck=[(shapely.buffer(shapely.linestrings(pts[[a,b]]),e['w']/2+1.2,cap_style='flat'),min(y[a],y[b]),e['br']) for e,a,b in seg if (e['br'] or e['tu'])]
 dtree=STRtree([q[0] for q in deck]);bl=[];parts=collections.defaultdict(list)
 rows_=P('building');bp=P('building_part')
-def add(g,h,key,known,fl):
+# Landmarks: height above the lower street, and a style for the painter.
+MARKS={'洪崖洞':(66,1),'重庆市人民大礼堂':(52,2),'重庆国泰艺术中心':(38,3),'重庆来福士广场':(34,4),'重庆大剧院':(58,4),'抗战胜利纪功碑暨人民解放纪念碑':(27.5,5),'水晶连廊':(276.5,6)}
+def add(g,h,key,known,fl,style=0,foot=0):
     if g.is_empty:return
     for q in getattr(g,'geoms',[g]):
         if q.geom_type!='Polygon':continue
@@ -209,7 +211,10 @@ def add(g,h,key,known,fl):
                 else:return
             elif yy+6>b:return
         if hh<2.6:continue
-        bl.append((c,b,float(gy.mean())+hh,front,rnd(key),known,q.area))
+        top=float(gy.mean())+hh
+        if style==1:top=b+1+h
+        if foot:b=float(gy.mean())+foot
+        bl.append((c,b,top,front,rnd(key),known,q.area,style))
 for x in rows_:
     g=shapely.make_valid(local(x['geometry']))
     if not g.intersects(box) or not box.contains(g.centroid) or x['is_underground']:continue
@@ -217,6 +222,8 @@ for x in rows_:
     if g.intersects(road_flat):g=g.difference(road_flat)
     if g.is_empty or g.intersects(water) and g.intersection(water).area>.5*g.area:continue
     a=g.area;c=g.centroid;k=x['id'];h=x['height'];known=h is not None
+    nm=(x['names'] or {}).get('primary') or '';style=0
+    if nm in MARKS:h,style=MARKS[nm];known=True
     if h is None and x['num_floors']:h=x['num_floors']*3.15+1.5;known=True
     if h is None:
         core=np.hypot(c.x,c.y);u=rnd(k+'h');mbr=shapely.minimum_rotated_rectangle(g).area;fat=a/max(1,mbr)
@@ -225,10 +232,25 @@ for x in rows_:
         elif a<1500:h=(24+70*u**1.3) if core<1300 else (18+62*u**1.6)
         elif a<5000:h=16+34*u if core<1300 else 10+20*u
         else:h=9+12*u
-    add(g,h,k,known,x['num_floors'])
+    add(g,h,k,known,x['num_floors'],style,(x['min_height'] or (250 if style==6 else 0)))
 for x in bp:
     g=shapely.make_valid(local(x['geometry']))
     if box.contains(g.centroid):add(g,x['height'] or (x['num_floors'] or 6)*3.2,x['id'],True,0)
+# A street through a building gets its passage.
+def cut(b):
+    q=shapely.Polygon(b[0]);hit=[]
+    for i in tree.query(q,predicate='intersects'):
+        e,p,r=seg[i];yy=(y[p]+y[r])/2
+        if b[1]<yy+4.4 and b[2]>yy+.3:hit.append(shapely.buffer(lines[i],e['w']/2+1.2,cap_style='square'))
+    if not hit:return [b]
+    g=q.difference(shapely.union_all(hit));o=[]
+    for k in getattr(g,'geoms',[g]):
+        if k.geom_type!='Polygon' or k.area<22:continue
+        c=np.array(shapely.simplify(k,.5).exterior.coords)[:-1]
+        if shapely.is_ccw(shapely.Polygon(c).exterior):c=c[::-1]
+        if len(c)>=3:o.append((c,)+b[1:6]+(k.area,)+b[7:])
+    return o
+before=len(bl);bl=[k for b in bl for k in cut(b)];print('passages cut',len(bl)-before)
 bl.sort(key=lambda b:-b[6]);print('buildings',len(bl),'known height',sum(b[5] for b in bl),'corners',sum(len(b[0]) for b in bl))
 # --- parks
 green=[]
@@ -254,7 +276,7 @@ for e in edges:
 f.write(np.concatenate([e['ids'] for e in edges]).astype('<i4').tobytes())
 fc=ft=0
 for b,t in zip(bl,tri):
-    f.write(struct.pack('<iiHH3fI',fc,ft,len(b[0]),len(t),b[1],b[2],b[3],int(b[4]*2**31)<<1|b[5]));fc+=len(b[0]);ft+=len(t)
+    f.write(struct.pack('<iiHH3fI',fc,ft,len(b[0]),len(t),b[1],b[2],b[3],(int(b[4]*2**27)<<4|b[7]<<1|b[5])&0xffffffff));fc+=len(b[0]);ft+=len(t)
 f.write(np.concatenate([b[0] for b in bl]).astype('<f4').tobytes());f.write(np.concatenate(tri).tobytes())
 f.write(b''.join(n+b'\0' for n in names));f.close()
 import os;print('bytes',os.path.getsize(out))
