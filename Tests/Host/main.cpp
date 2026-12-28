@@ -42,7 +42,14 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
  try{R->init(&win,&am,rt);}catch(std::exception&e){printf("init fail %s\n",e.what());return 1;}
  if(getenv("MODES")){float st[tw_neondrive_Main_METRICS];auto run=[&](const char*n,int cmd,int keys,int k){for(int i=0;i<k;i++){grab=i==k-1;R->render(.1f,keys,i?0:cmd,st,0,0,.6f,2.2f,1);FakeClock::t+=33333333;}save(std::string(v[2])+"_"+n+".final",shot,0,0);save(std::string(v[2])+"_"+n+".scene",sceneShot,0,0);};
   run("drive",tw_neondrive_Main_DESTINATION+4,1,3);run("rtoff",4,1,3);run("rton",4,1,3);run("garage",0,16|(13<<5),3);run("back",0,1,2);run("photo",0,8|(3<<9),3);run("photowide",0,8|(3<<9)|(1<<16),3);run("hood",0,1|(2<<9),3);run("panorama",0,1|(int)tw_neondrive_Main_PANORAMA,3);run("dawn",16,1,3);run("night",11,1,3);
-  std::vector<float> xy;for(int i=0;i<40;i++){xy.push_back(i*60);xy.push_back(20*sinf(i*.3f));}R->loadRoute(xy,1);run("tour",0,1,4);run("race",tw_neondrive_Main_STAGE_START+1,1,4);puts("modes done");delete R;return 0;}
+  std::vector<float> xy;for(int i=0;i<40;i++){xy.push_back(i*60);xy.push_back(20*sinf(i*.3f));}R->loadRoute(xy,1);run("tour",0,1,4);run("race",tw_neondrive_Main_STAGE_START+1,1,4);
+  // In and out of the real city by every door there is.
+  auto city=[&](const char*n){run(n,tw_neondrive_Main_CHONGQING+1,1,3);printf("%s real=%d street=%.0f alt=%.1f\n",n,R->sim.real(),st[tw_neondrive_Main_STREET],st[tw_neondrive_Main_STREET+1]);};
+  auto away=[&](const char*n,int cmd,int back){run(n,cmd,1,3);const bool out=R->sim.real();if(back)run(n,back,1,3);printf("%s inside=%d after=%d\n",n,out,R->sim.real());};
+  city("city1");away("sprint",tw_neondrive_Main_RUN_SOLO,tw_neondrive_Main_RUN_BACK);city("city2");away("stage",tw_neondrive_Main_STAGE_START,tw_neondrive_Main_RUN_BACK);
+  city("city3");away("visit",tw_neondrive_Main_VISIT+3,0);city("city4");away("power",tw_neondrive_Main_POWER_RUN,tw_neondrive_Main_POWER_END);
+  city("city5");printf("event %d\n",R->startRace(1,1,0,0,19,0));away("event",0,0);R->endRace();away("left",0,0);
+  city("city6");printf("route %d\n",R->loadRoute(xy,1));away("route",0,34);city("city7");away("mode",2,0);city("city8");away("bench",5,6);city("city9");away("garage2",0,0);away("dest",tw_neondrive_Main_DESTINATION,0);puts("modes done");delete R;return 0;}
  if(getenv("BENCH")){float st[tw_neondrive_Main_METRICS];int n=atoi(getenv("BENCH"));for(int k=0;k<=n;k++){grab=k==n;R->render(0,extra,k?0:5,st,0,0,0,2.2f,1);FakeClock::t+=33333333;}save(std::string(v[2])+"_bench.final",shot,0,0);save(std::string(v[2])+"_bench.scene",sceneShot,0,0);printf("bench=%d z=%.1f\n",R->bench,R->sim.z);delete R;return 0;}
 #ifdef tw_neondrive_Main_POWER_RUN
  if(getenv("POWER")){float st[tw_neondrive_Main_METRICS];auto run=[&](int n,int cmd,int keys){for(int i=0;i<n;i++){grab=i==n-1;R->render(0,keys,i?0:cmd,st,0,0,0,2.2f,1);FakeClock::t+=33333333;}};
@@ -55,7 +62,7 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
  // Look at the running game from any camera: SEQ frames written one by one.
  if(getenv("SEQ")){float st[tw_neondrive_Main_METRICS];int d=0,h=-1,w=0;sscanf(v[7],"%d:%d:%d",&d,&h,&w);const int n=atoi(getenv("SEQ")),skip=getenv("SKIP")?atoi(getenv("SKIP")):0,every=getenv("EVERY")?atoi(getenv("EVERY")):1;
   const float yaw=getenv("YAW")?atof(getenv("YAW")):0,pitch=getenv("PITCH")?atof(getenv("PITCH")):0,zoom=getenv("ZOOM")?atof(getenv("ZOOM")):1,steer=getenv("STEER")?atof(getenv("STEER")):0;
-  R->render(0,extra,d==6?tw_neondrive_Main_CHONGQING:tw_neondrive_Main_DESTINATION+d,st,0,0,0,2.2f,1);if(h>=0)R->render(0,extra,10+h,st,0,0,0,2.2f,1);fprintf(stderr,"after arrive %.1f %.1f reg %lld alt %.1f\n",R->sim.x,R->sim.z,(long long)R->sim.regionX,R->sim.alt);R->weather=w;R->wetness.settle(w,R->skyTime,ND::TrafficClock::daylight(R->sim.hour));
+  R->render(0,extra,d==6?tw_neondrive_Main_CHONGQING:tw_neondrive_Main_DESTINATION+d,st,0,0,0,2.2f,1);if(h>=0)R->render(0,extra,10+h,st,0,0,0,2.2f,1);R->weather=w;R->wetness.settle(w,R->skyTime,ND::TrafficClock::daylight(R->sim.hour));
   if(getenv("SOAK"))R->wetness.soak=atof(getenv("SOAK"));if(getenv("FILL"))R->wetness.fill=atof(getenv("FILL"));
   const long long tick=getenv("TICK")?atoll(getenv("TICK")):16666667;
   // SCRIPT=frames:steer:keys,... drives by a list, the last entry holds.

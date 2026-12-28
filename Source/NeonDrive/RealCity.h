@@ -24,6 +24,11 @@ struct Arm {int edge;bool out;};   // An edge at a node, leaving along it or not
 
 struct Ground {float y=0,nx=0,ny=1,nz=0;int edge=-1,k=0;float t=0,lateral=0;bool wet=false;};
 
+// Where one can start: x, z, heading and hour. Same order as RealMap.PLACE.
+inline constexpr float Places[][4]={
+ {-323,834,1.36f,20.f},{-254,1324,2.77f,19.6f},{-325,385,-2.92f,19.2f},{789,960,0,18.2f},{1240,275,-1.28f,19.3f},
+ {-89,1753,-2.58f,20.f},{-2634,582,1.79f,10.f},{763,742,0,17.5f},{-1363,1427,.11f,16.f},{-854,114,-2.66f,21.f}
+};
 struct City {
  bool ready=false;
  int nx=0,nz=0;float x0=0,z0=0,cell=5,level=0;

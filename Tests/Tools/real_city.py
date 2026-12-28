@@ -286,3 +286,16 @@ for b,t in zip(bl,tri):
 f.write(np.concatenate([b[0] for b in bl]).astype('<f4').tobytes());f.write(np.concatenate(tri).tobytes())
 f.write(b''.join(n+b'\0' for n in names));f.close()
 import os;print('bytes',os.path.getsize(out))
+# --- the paper map for the display: names, streets, water, parks
+def ring(g):
+    c=np.array(shapely.simplify(g,2.5).exterior.coords)[:-1];return np.clip(np.round(c*4),-32000,32000).astype('>i2').tobytes(),len(c)
+with open(out.replace('.bin','-map.bin'),'wb') as f:
+    f.write(struct.pack('>hf4h',len(names),LEVEL,X0,X1,Z0,Z1))
+    for n in names:f.write(struct.pack('>H',len(n))+n)
+    for poly in(water,shapely.union_all(green) if green else shapely.Polygon()):
+        gs=[g for g in getattr(poly,'geoms',[poly]) if g.geom_type=='Polygon' and g.area>400];f.write(struct.pack('>h',len(gs)))
+        for g in gs:b,n=ring(g);f.write(struct.pack('>h',n)+b)
+    f.write(struct.pack('>h',len(edges)))
+    for e in sorted(edges,key=lambda e:(-e['kind'],e['br'])):
+        c=np.array(shapely.simplify(shapely.linestrings(pts[e['ids']]),1.2).coords);f.write(struct.pack('>BBh',e['kind'],e['br']<<1|e['tu']<<2,len(c))+np.clip(np.round(c*4),-32000,32000).astype('>i2').tobytes())
+print('map bytes',os.path.getsize(out.replace('.bin','-map.bin')))

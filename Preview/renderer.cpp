@@ -974,17 +974,17 @@ struct Renderer {
   sim.model=parkedCity.model=carId;
   const int stamp=command-tw_neondrive_Main_VISIT;
   const bool visiting=stamp>=0&&stamp<Scenic::slots;
+  const int spot=command-tw_neondrive_Main_CHONGQING;const bool downtown=spot>=0&&spot<int(std::size(Real::Places));
   struct Gateway {float x,z,yaw,hour;};
   static constexpr Gateway stops[]={
    {2,-1280,0,19.5f},{1002,-566,0,14.f},{2,5308,0,8.f},
-   {2,6590,0,11.f},{2,7810,0,15.5f},{-2860,6252,-Quarter,17.55f},
-   {-60,-95,.6f,19.2f} // The real Chongqing.
+   {2,6590,0,11.f},{2,7810,0,15.5f},{-2860,6252,-Quarter,17.55f}
   };
-  const int gateway=command==tw_neondrive_Main_CHONGQING?6:command-tw_neondrive_Main_DESTINATION;
-  const bool exploring=gateway>=0&&(gateway<6||command==tw_neondrive_Main_CHONGQING);
+  const int gateway=downtown?6:command-tw_neondrive_Main_DESTINATION;
+  const bool exploring=gateway>=0&&(gateway<6||downtown);
   if(touring&&(exploring||visiting||command==34||travel||command==5||command==2||command==6))leaveRoute();
   if(exploring){
-   const auto& dest=stops[gateway];
+   const Gateway dest=downtown?Gateway{Real::Places[spot][0],Real::Places[spot][1],Real::Places[spot][2],Real::Places[spot][3]}:stops[gateway];
    bench=0;sim.cruise=true;
    const bool city=gateway==6&&openCity();
    float px=dest.x,pz=dest.z,pa=dest.yaw;
@@ -999,6 +999,7 @@ struct Renderer {
    __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Drive stop %d at %.1f %.1f heading %.2f hour %.2f",gateway,sim.x,sim.z,sim.angle,sim.hour);
   }
   if(visiting){
+   if(sim.real())sim.teleport(2,-1280,0,0,0);
    Scenic::visit(sim,stamp);bench=0;
    __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Scenic visit=%d reached=%d at %.1f %.1f hour %.2f",stamp,Scenic::slot(sim),sim.x,sim.z,sim.hour);
   }
@@ -1049,7 +1050,8 @@ struct Renderer {
    else{
     bool loop=sim.onRing;
     sim.cruise=!sim.cruise;
-    sim.teleport(sim.x,sim.z,sim.angle,sim.regionX,sim.regionZ);
+    if(sim.real())sim.teleport(2,-1280,0,0,0); // Drones only fly over Neon Bay.
+    else sim.teleport(sim.x,sim.z,sim.angle,sim.regionX,sim.regionZ);
     sim.onRing=loop;
    }
   }
@@ -1780,7 +1782,8 @@ struct Renderer {
    float(race.state),float(race.kind),race.count,race.clock,race.limit,race.score,float(race.next),float(race.gates),
    race.routed()&&race.active()?std::max(0.f,race.gate[race.next].at-race.progress):0.f,raceTurn(),raceBearing(),
    float(race.place),float(race.rivals+1),race.cargo,float(race.medal),race.length>0?race.progress/race.length:0.f,
-   race.bronze,race.silver,race.gold,race.finish};
+   race.bronze,race.silver,race.gold,race.finish,
+   real?float(sim.around.street):-1.f,sim.alt,float(sim.around.under),float(sim.around.over)};
   static_assert(sizeof(data)==tw_neondrive_Main_METRICS*sizeof(float));
   memcpy(stats,data,sizeof(data));
  }
@@ -1845,6 +1848,7 @@ struct Renderer {
    for(auto i:{target[0],target[1],depth,clouds,beam,erosion,lightField,testColor,testDepth,skyImage}){vkDestroyImageView(dev,i.view,nullptr);vkDestroyImage(dev,i.im,nullptr);vkFreeMemory(dev,i.mem,nullptr);}
    if(tlas.h)destroyAS(dev,tlas.h,nullptr);drop(tlas.storage);
    if(vehicles.h)destroyAS(dev,vehicles.h,nullptr);drop(vehicles.storage);
+   for(auto& a:distant){if(a.h)destroyAS(dev,a.h,nullptr);drop(a.storage);}
    for(auto& a:blas){if(a.h)destroyAS(dev,a.h,nullptr);drop(a.storage);}
    destroyDrawBatch();drop(town);drop(instances);drop(scratch);
    for(auto x:sent)vkDestroySemaphore(dev,x,nullptr);for(auto& f:flight){vkDestroySemaphore(dev,f.acquired,nullptr);vkDestroyFence(dev,f.done,nullptr);}
@@ -1910,6 +1914,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_tw_neondrive_Main_create(JNIEnv* e,jclas
     r->rubber.load(r->rubberPath);
    }
    r->resume(session);
+   if(r->sim.real()&&!r->openCity())r->sim.reset();
    return (jlong)r;
   }catch(const std::exception& ex){
    __android_log_print(ANDROID_LOG_ERROR,"NeonDrive","%s",ex.what());bool retry=r->rt;

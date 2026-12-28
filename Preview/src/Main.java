@@ -32,7 +32,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   ST_NEXT=64,ST_LANE=65,ST_OFFSET=66,ST_GHOST=67,BENCH_MS=68,BEAM=69,WAIT_MS=70,
   CHAIN=WAIT_MS+26,POWERING=CHAIN+8,
   GEAR=CHAIN+9,GEAR_REFUSED=GEAR+4,GEAR_LIMIT=GEAR+5,GEAR_MANUAL=GEAR+6,
-  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,FAULTS=LOOSE+11,MARKS=LOOSE+12,STRIKES=LOOSE+13,STRIKE_FAR=LOOSE+14,HOPS=LOOSE+15,HOP=LOOSE+16,EVENT=LOOSE+17,METRICS=EVENT+20,DAYLIGHT=26,RAINING=27;
+  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,FAULTS=LOOSE+11,MARKS=LOOSE+12,STRIKES=LOOSE+13,STRIKE_FAR=LOOSE+14,HOPS=LOOSE+15,HOP=LOOSE+16,EVENT=LOOSE+17,STREET=EVENT+20,METRICS=STREET+4,DAYLIGHT=26,RAINING=27;
  // From GEAR: gear, rpm, upshifts, downshifts, refused requests, limiter, manual.
  // From CHAIN: pending score, multiplier, time left, passes, grade, gain, ended chains, settled score.
  static final int HIDE_GHOST=1<<17,LAMP_SHIFT=18,PANORAMA=1<<20,REFERENCE_TEST=1<<21;
@@ -351,7 +351,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
  static final String[] PERIOD={"深夜","日出","早尖峰","上午","午後","晚尖峰","日落","夜晚"};
  static final String[] HIGHLIGHT={"","","深夜","","","","日出","","早尖峰","","","","正午","","","","","晚尖峰","日落","","","夜晚","",""};
  static final String[] ATLAS={"西","北","南","東","原點"};
- static String regionLabel(long x,long z){return "分區  "+x+"  /  "+z;}
+ static String regionLabel(long x,long z){return x==RealMap.REGION?"重慶  ·  渝中半島":"分區  "+x+"  /  "+z;}
  static final String[] PERIODS_PHOTO={"晨曦","白晝","夕照","深夜"};
  static final String[] SITES={"霓虹中心","東岸碼頭","山城","北境城","跨海大橋","髮夾彎","赤沙公路","環線東南角"};
  static final String[] WEATHER={"自動","晴朗","陰天","降雨"};
@@ -601,6 +601,22 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   }
   RegionPlan current=layoutFor(0,0),atlas=current;
   String district=regionLabel(0,0);
+  final RealMap paper=new RealMap();
+  // In the real Chongqing the streets have their own names.
+  boolean real(){return rx==RealMap.REGION;}
+  String zone(){return real()?paper.street((int)s[STREET]).isEmpty()?"渝中半島":paper.street((int)s[STREET]):current.zone(s[21],s[22]);}
+  String layers(){
+   int under=(int)s[STREET+2],over=(int)s[STREET+3];
+   return "海拔 "+Math.round(paper.level+s[STREET+1])+" m"+(under+over==0?"":"  ·  "+(under>0?"腳下還有 "+under+" 層路":"")+(under>0&&over>0?"，":"")+(over>0?"頭頂還有 "+over+" 層":""));
+  }
+  void openPaper(){hold();paper.load(getAssets());paper.open=true;consumed=true;}
+  void paperTap(float x,float y){
+   int pick=paper.touch(x,y,W,H);if(pick==-2)return;
+   paper.open=false;consumed=true;if(pick<0){if(fromDrive)paused=false;fromDrive=false;return;}
+   pickingStop=intro=navigating=fromDrive=false;buttons=0;steering=0;hintEnd=0;camera=camera==3?0:camera;noticeEnd=0;
+   if(!freeDrive){freeDrive=true;getSharedPreferences("drive",0).edit().putBoolean("freeDrive",true).apply();}
+   command.set(CHONGQING+pick);paused=false;message(RealMap.PLACE[pick]+"    ·    "+RealMap.NOTE[pick]);
+  }
   boolean navigating;
   int selected=0,pinned=-1;
   final float[] routeX=new float[24],routeZ=new float[24];
@@ -899,6 +915,15 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   }
   void miniMap(Canvas c){
    if(touring()){tripMap(c);return;}
+   if(real()){
+    paper.load(getAssets());RectF on=new RectF(16,14,134,110);
+    clip.rewind();clip.addRoundRect(on,11,11,Path.Direction.CW);c.save();c.clipPath(clip);
+    paper.draw(c,on,s[21],s[22],clamp(.17f-Math.abs(s[2])*.0005f,.095f,.17f));
+    circle(c,75,62,12,0x64152732);arrow(c,75,62,(float)Math.toDegrees(s[23]),8.5f);
+    circle(c,122,26,8,dark);text(c,"N",122,29,9,white,true,true);
+    rect(c,16,93,118,17,0xc4071124,0);text(c,zone(),22,105,9.5f,white,false,false);text(c,"© OSM",105,105,7.5f,gray,false,false);
+    c.restore();p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(.7f);p.setColor(0x88b9c9dc);c.drawPath(clip,p);return;
+   }
    final float cx=75,cy=62;
    float scale=clamp(.13f-Math.abs(s[2])*.000145f,.057f,.125f);
    clip.rewind();clip.addRoundRect(16,14,134,110,11,11,Path.Direction.CW);
@@ -924,6 +949,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    c.restore();p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(.7f);p.setColor(0x88b9c9dc);c.drawPath(clip,p);
   }
   void openMap(){
+   if(real()){fromDrive=!paused;openPaper();return;}
    fromDrive=!paused;hold();map=true;showStats=false;consumed=true;
    mx=mz=0;zoom=1;downX=-1;
    atlasX=rx;atlasZ=rz;atlas=current;
@@ -1177,7 +1203,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   void destinations(Canvas c){
    c.drawColor(0x93040810);
    c.save();c.translate(W/2-223,H/2-150);
-   rect(c,0,0,446,300,0xf3091423,16);
+   rect(c,0,0,446,304,0xf3091423,16);
    text(c,"城鄉選景",21,36,21,white,true,false);
    key(c,"返回",356,12,72,35,slate,cyan);
    text(c,"選擇出發地，時間將自動流動。保留目前車款、天氣和車流設定。",21,60,11,gray,false,false);
@@ -1189,12 +1215,15 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     text(c,STOPS[i],x+22,y+31,15,white,true,false);
     type(c,STOP_TIME[i],x+187,y+30,13,accent,bold,Paint.Align.RIGHT);
    }
-   text(c,"從紅瓦小鎮一路向北，穿過水田，再開進果園。",21,274,12,gold,false,false);
+   rect(c,18,250,410,42,0xff4a1f1a,10);rect(c,27,259,3,24,gold,1.5f);
+   text(c,"真實重慶  ·  渝中半島",40,276,15,white,true,false);
+   type(c,"公開地圖做的 1:1 立體城市  ›",416,275,11.5f,gold,face,Paint.Align.RIGHT);
    c.restore();
   }
   void pickStop(float x,float y){
    x-=W/2-223;y-=H/2-150;
-   if(y<55||y>300||x<0||x>446){pickingStop=false;return;}
+   if(y<55||y>304||x<0||x>446){pickingStop=false;return;}
+   if(y>=250){pickingStop=false;openPaper();return;}
    for(int i=0;i<STOPS.length;i++){
     float dx=x-18-(i%2)*209,dy=y-76-(i/2)*58;
     if(dx<0||dx>201||dy<0||dy>50)continue;
@@ -1216,7 +1245,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    type(c,title,16,64,intro?29:32,white,strong,Paint.Align.LEFT);
    String sub=touring()?activeLabel+"   ·   "+distance(s[40]):end?"擊落 "+(int)s[6]+" / 10     里程 "+distance(s[5]):
      intro?bestChain>0?"最高連擊  "+score(bestChain)+" 分   ·   全天候動態車流":"每區 10,000 km²   ·   全天候動態車流":
-     district+"    ·    "+(s[30]>0?"環線巡航":current.zone(s[21],s[22]))+"    ·    "+distance(s[5]);
+     district+"    ·    "+(s[30]>0?"環線巡航":zone())+"    ·    "+distance(s[5]);
    text(c,sub,18,91,12,gray,false,false);
    key(c,touring()&&s[41]>0?"再跑一次":end?"再次挑戰":intro?"自由駕駛":"繼續",17,114,128,44,cyan,dark);
    boolean busy=inEvent();
@@ -1360,7 +1389,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     if(!touring()){
      if(diary.now==null)diary.now=new Trip();
      passenger.trip=diary.now;
-     diary.now.sample(sight,sight.clock,lookedAt==0||now-lookedAt>500?0:(now-lookedAt)*.001f,current.zone(sight.x,sight.z));
+     diary.now.sample(sight,sight.clock,lookedAt==0||now-lookedAt>500?0:(now-lookedAt)*.001f,zone());
      if(now-savedAt>120000)remember();
     }
     lookedAt=now;
@@ -1509,7 +1538,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    rect(c,16,115,228,42,glass,8);
    text(c,touring()?"道路巡遊":district,24,130,10,cyan,false,false);
    type(c,"附近 AI "+(int)s[33]+" 輛   ·   超車 "+(int)s[32],235,130,10,white,face,Paint.Align.RIGHT);
-   text(c,TRAFFIC[trafficMode()]+"  ·  目標 "+(int)s[36]+" 輛    排隊 "+(int)s[37]+" 輛",24,148,10,s[37]>0?gold:gray,false,false);
+   if(real())text(c,layers(),24,148,10,gold,false,false);
+   else text(c,TRAFFIC[trafficMode()]+"  ·  目標 "+(int)s[36]+" 輛    排隊 "+(int)s[37]+" 輛",24,148,10,s[37]>0?gold:gray,false,false);
    if(s[39]>=0){
     boolean green=s[39]>0;
     circle(c,198,144,3.6f,green?cyan:red);
@@ -1535,7 +1565,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    String junction=s[28]!=0?(s[28]<0?"左轉":"右轉"):"前方路口";
    String turn=parked?"已停車  ·  點加速起步":s[2]<0?"倒車  ·  點加速前進":
      s[30]>0?"環線  "+distance(s[5]%350000f)+" / 350 km":
-     s[29]>=0?junction+"  "+distance(s[29]):current.zone(s[21],s[22]);
+     s[29]>=0?junction+"  "+distance(s[29]):zone();
    if(powerTest.active){
     int done=powerTest.seconds();double mean=powerTest.mean();
     rect(c,W/2-190,H-62,380,44,ink,10);
@@ -1599,7 +1629,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     rx=currentRegionX;rz=currentRegionZ;
    }
    if(oldX!=rx||oldZ!=rz){
-    current=layoutFor(rx,rz);
+    current=layoutFor(real()?0:rx,real()?0:rz);if(real())paper.load(getAssets());
     district=regionLabel(rx,rz);
     if(navigating){navigating=false;message("已跨區，原區導航結束");}
     else if(!paused&&noticeEnd<=SystemClock.elapsedRealtime())message("進入"+district);
@@ -1641,6 +1671,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    else if(eventPage)events.page(c,W,H,s,EVENT);
    else if(pickingStage||s[STAGE]>=0)stages.draw(c,W,H,s,drivingCar,paused);
    else if(s[RUN]>0)sprintOverlay(c);
+   else if(paper.open)paper.page(c,W,H,real(),s[21],s[22],s[23]);
    else if(map)worldMap(c);
    else if(s[14]==2)report(c);
    else if(powerTest.result!=null)powerResult(c,powerTest.result);
@@ -1738,6 +1769,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     }else if(action==MotionEvent.ACTION_UP)spinning=false;
     invalidate();return true;
    }
+   if(paper.open){if(action==MotionEvent.ACTION_DOWN){consumed=true;paperTap(x,y);}invalidate();return true;}
    if(map){mapInput(ev,x,y);invalidate();return true;}
    if(powerTest.result!=null||powerTest.active){
     if(action==MotionEvent.ACTION_DOWN){

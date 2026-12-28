@@ -24,8 +24,21 @@
   sx=p.x+std::cos(a)*side;sz=p.z-std::sin(a)*side;x=float(sx);z=float(sz);alt=p.y+.1f;heading=angle=track=a;
   body.u=1.5f;body.w=body.r=0;fall=0;airborne=false;sinking=0;backing=retry=pinned=0;attempts=0;rescued++;
  }
- void realStep(float dt,float steer,float asked,bool gas,bool brake){
+ // What the display tells about this spot.
+struct Around {int street=-1,under=0,over=0;};Around around;float aroundWait=0;
+void realLook(){
+ const auto& c=Real::city();around={};float best=1e9f;std::vector<float> levels;
+ for(const auto& s:c.segs[c.bucket(x,z)]){
+  const auto& e=c.edges[s.edge];const auto& a=c.at(e,s.k);const auto& b=c.at(e,s.k+1);const float vx=b.x-a.x,vz=b.z-a.z,t=sat(((x-a.x)*vx+(z-a.z)*vz)/std::max(1e-4f,vx*vx+vz*vz));
+  const float d=std::hypot(x-a.x-t*vx,z-a.z-t*vz)-e.width*.5f,h=a.y+t*(b.y-a.y)-alt;
+  if(std::abs(h)<2.5f&&d<9.f&&!c.names[e.name].empty()&&d<best){best=d;around.street=e.name;}
+  if(d<6.f&&std::abs(h)>3.5f)levels.push_back(h);
+ }
+ std::sort(levels.begin(),levels.end());float last=-1e9f;for(float h:levels)if(h>last+3.f){last=h;(h<0?around.under:around.over)++;}
+}
+void realStep(float dt,float steer,float asked,bool gas,bool brake){
   const auto& c=Real::city();if(!c.ready)return;
+ if((aroundWait-=dt)<=0){aroundWait=.25f;realLook();}
   float f=std::sin(heading),g=std::cos(heading);
   // What the four wheels stand on.
   auto wheels=[&](double X,double Z,float& mean,float& grade,float& tilt){
