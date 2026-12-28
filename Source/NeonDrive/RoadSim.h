@@ -3,6 +3,7 @@
 #include "World.h"
 #include "Bends.h"
 #include "Gearbox.h"
+#include "Chassis.h"
 #include "TrafficClock.h"
 
 namespace ND {
@@ -18,6 +19,8 @@ struct Entity {
  float lane=0,target=0,desired=0,pace=0,previous=0;
  float untilTurn=0,turnLeft=0;
  bool crossing=false,braking=false;
+ // Hit by the player: sliding velocity, spin and time until it is cleared.
+ float kx=0,kz=0,spin=0,wreck=0;
 };
 struct Spark { float x,y,z,vx,vy,vz,life;uint32_t tint; };
 // Arcade handling settings. Speed in m/s, acceleration and braking in m/s².
@@ -94,6 +97,14 @@ struct Game {
  // wheel lock and the camera heading, the yaws being relative to angle.
  float slip=0,lean=0,dive=0,wheels=0,look=0;
  Gearbox gearbox;
+ // Free steering: the car goes where it is driven instead of keeping a lane.
+ // `loose` is set by the caller. `heading` is the true direction on the map,
+ // which differs from `angle` on roads that are drawn curved.
+ bool loose=false,rolling=false,scraping=false;
+ Chassis body;
+ float heading=0,driftTime=0,driftScore=0,driftGap=0,impact=0;
+ int impacts=0;
+ float impactPower=0;
  int kills=0,turn=0;
  float junction=-1;
  bool onRing=false,cruise=true,over=false,won=false,boosting=false;
@@ -587,8 +598,204 @@ struct Game {
   if(now*now>30.f*std::max(0.f,gap)+20.f)return blocked?pace:std::max(pace,20.f);
   return std::min(pace,std::sqrt(22.f*std::max(0.f,gap)));
  }
+ // ---- Free steering ----------------------------------------------------
+ // The strongest claim any street has on this spot: how far the car is past
+ // the kerb (negative inside), and the direction out over that kerb.
+ float overKerb(float X,float Z,float a,float& nx,float& nz)const{
+  float off,road,half;roadAt(X,Z,off,road,half,regionX,regionZ);
+  auto past=[&](float lateral,float dir){
+   const float d=a-dir;
+   return std::abs(lateral)-(half+.2f-.97f*std::abs(std::cos(d))-2.08f*std::abs(std::sin(d)));
+  };
+  float p=past(off,road);
+  nx=std::cos(road);nz=-std::sin(road);
+  if(off<0){nx=-nx;nz=-nz;}
+  // Around a crossing the other street has a say too.
+  const float grid=WorldDetail::district(X,Z,regionX,regionZ)>=0?250.f:1250.f;
+  const float sideX=std::remainder(X,grid),sideZ=std::remainder(Z,grid);
+  if(std::abs(sideX)<half+3.f&&std::abs(sideZ)<half+3.f){
+   const float pz=past(sideX,0),px=past(-sideZ,Quarter);
+   if(pz<p){p=pz;nx=sideX<0?-1.f:1.f;nz=0;}
+   if(px<p){p=px;nx=0;nz=sideZ<0?-1.f:1.f;}
+  }
+  return p;
+ }
+ // Which street the car is on, for traffic, scoring and the display. At a
+ // crossing the old street is kept until the car has clearly turned away.
+ void follow(){
+  float off,road,half;roadAt(x,z,off,road,half,regionX,regionZ);
+  const float grid=WorldDetail::district(x,z,regionX,regionZ)>=0?250.f:1250.f;
+  if(std::abs(std::remainder(x,grid))<13.f&&std::abs(std::remainder(z,grid))<13.f){
+   const float old=std::round(track/Quarter)*Quarter;
+   road=std::abs(rad(angle-old))<.96f?old:std::round(angle/Quarter)*Quarter;
+   const float ax=std::round(std::sin(road)),az=std::round(std::cos(road));
+   off=std::remainder(x*az-z*ax,grid);
+  }else if(std::cos(angle-road)<0){road+=RoadPi;off=-off;}
+  const bool turned=std::abs(rad(road-track))>.7f;
+  track=rad(road);offset=off;
+  if(turned){checkAfter=0;regroup();}
+ }
+ void freeStep(float dt,float steer,bool gas,bool brake,bool hand){
+  const auto& car=profile();
+  if(!rolling){
+   rolling=true;turn=0;radius=0;vx=0;
+   body=Chassis{};body.u=speed;heading=Bends::sample(x,z,regionX,regionZ).heading(angle);
+   driftTime=driftScore=driftGap=0;
+  }
+  body.car=model;body.u=speed;
+  float thrust=0,stop=0;
+  if(brake&&body.u<=.4f&&!gas){
+   // Held at a standstill, the pedal selects reverse.
+   brakeTime+=dt;
+   if(body.u>-.05f&&brakeTime<.35f)body.u=0;
+   else thrust=body.u>-9.f?-5.5f:0.f;
+  }else{
+   if(!brake)brakeTime=0;
+   if(brake)stop=car.braking;
+   else if(gas&&body.u<-.3f)stop=car.braking;
+   else if(gas){
+    const float v=std::max(0.f,body.u);
+    float next=car.production()?car.throttle(v,dt,0):advance(v,boosting?car.boostedTop:car.top,dt*(boosting?car.boostAccel:car.accel));
+    if(gearbox.manual)next=gearbox.drive(v,next,dt,true);
+    thrust=(next-v)/dt;
+   }else{
+    const float v=std::abs(body.u);
+    stop=std::min(v/dt*.5f,.9f+.00045f*v*v);
+    if(gearbox.manual&&body.u>0)stop+=(body.u-gearbox.drive(body.u,body.u,dt,false))/dt;
+   }
+  }
+  body.tick(dt,steer,thrust,stop,hand);
+  if(body.pace()<.12f&&!gas&&(thrust==0)){body.u=body.w=body.r=0;}
+  parked=std::abs(body.u)<.12f&&!gas;
+  // With the wheel let go, a nearly straight car settles onto the road.
+  if(std::abs(steer)<.07f&&body.u>8.f&&std::abs(body.angle())<.08f){
+   const float astray=rad(track-angle);
+   if(std::abs(astray)<.24f)heading+=sat(astray*1.5f,-.16f,.16f)*dt;
+  }
+  heading=rad(heading+body.r*dt);
+  // Velocity over the ground, then into the straightened road coordinates.
+  float vX=body.u*std::sin(heading)+body.w*std::cos(heading);
+  float vZ=body.u*std::cos(heading)-body.w*std::sin(heading);
+  const auto bend=Bends::sample(x,z,regionX,regionZ);
+  const float det=1.f/std::max(.2f,1.f-bend.dx*bend.dz);
+  auto flat=[&](float a,float b,float& p,float& q){p=(a-bend.dx*b)*det;q=(b-bend.dz*a)*det;};
+  float p,q;flat(vX,vZ,p,q);
+  double X=sx+p*dt,Z=sz+q*dt;
+  float hx,hz;flat(std::sin(heading),std::cos(heading),hx,hz);
+  angle=std::atan2(hx,hz);
+  float nx,nz;
+  const float over=overKerb(float(X),float(Z),angle,nx,nz);
+  scraping=false;
+  if(over>4.f){
+   // The street ends here. Turn back rather than leave the map.
+   X=sx;Z=sz;body.u*=-.25f;body.w*=-.25f;knock(std::abs(body.u)*4.f,nx,nz);
+  }else if(over>0){
+   X-=nx*over;Z-=nz*over;
+   // The kerb's direction as drawn.
+   float gx=nx+bend.dx*nz,gz=nz+bend.dz*nx;
+   const float gl=1.f/std::max(.01f,std::hypot(gx,gz));gx*=gl;gz*=gl;
+   const float into=vX*gx+vZ*gz;
+   if(into>0){
+    float tx=-gz,tz=gx,along=vX*tx+vZ*tz;
+    const float rub=std::min(std::abs(along),.16f*into+2.4f*dt);
+    along-=std::copysign(rub,along);
+    vX=tx*along-gx*into*.16f;vZ=tz*along-gz*into*.16f;
+    const float f=std::sin(heading),g=std::cos(heading);
+    // Whichever end touched is pushed back, which lines the car up again.
+    const float nose=f*gx+g*gz,right=g*gx-f*gz;
+    body.u=vX*f+vZ*g;body.w=vX*g-vZ*f;
+    body.r-=std::copysign(std::min(1.7f,into*.13f)+.6f*dt,right*nose)*std::min(1.f,std::abs(nose)*4.f);
+    scraping=body.pace()>4.f;
+    if(scraping&&frame%7==0)burst(x+nx*1.1f,.35f,z+nz*1.1f,sun,2);
+    if(into>2.2f)knock(into,nx,nz);
+   }
+  }
+  sx=X;sz=Z;x=float(sx);z=float(sz);
+  speed=body.u;
+  follow();
+  if(checkAfter<=0){crossing();checkAfter=.067f;}
+  checkAfter-=dt;
+  if(junction>=0){
+   junction=distanceToCrossing=(exitX-x)*std::sin(track)+(exitZ-z)*std::cos(track);
+   if(junction<=0)crossing();
+  }
+  // Drifts earn points while the angle, the pace and the paint hold.
+  const float slip=std::abs(body.angle()),pace=body.pace();
+  if(slip>.20f&&pace>9.f&&!scraping&&impact<=0){
+   driftTime+=dt;driftGap=0;driftScore+=dt*pace*std::min(slip,.8f)*11.f;
+  }else if(driftTime>0){
+   driftGap+=dt;
+   if(driftGap>.55f){
+    if(driftTime>.55f&&cruise)nearMiss.slide(driftScore);
+    driftTime=driftScore=driftGap=0;
+   }
+  }
+  impact=std::max(0.f,impact-dt);
+ }
+ // Something was hit at this closing speed, in the given direction.
+ void knock(float closing,float nx,float nz){
+  impacts++;impactPower=closing;
+  if(closing>4.f)burst(x+nx*1.2f,.5f,z+nz*1.2f,sun,std::min(24,int(closing*1.4f)));
+  if(closing>7.f){
+   flash=.22f;impact=.5f;driftTime=driftScore=driftGap=0;
+   if(cruise)nearMiss.crash();
+  }
+ }
+ // Contact between the player and one traffic car: three discs along each
+ // body, an impulse at the touching point, and both cars turn with it.
+ void collide(Entity& e){
+  const float pf=std::sin(angle),pg=std::cos(angle),ef=std::sin(e.dir),eg=std::cos(e.dir);
+  float best=0,nx=0,nz=0,pa=0,ea=0;
+  for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+   const float a=i*1.28f,b=j*1.28f;
+   const float X=e.x+ef*b-x-pf*a,Z=e.z+eg*b-z-pg*a,d=std::hypot(X,Z);
+   const float deep=1.96f-d;
+   if(deep>best&&d>.01f){best=deep;nx=X/d;nz=Z/d;pa=a;ea=b;}
+  }
+  if(best<=0)return;
+  // Bring the traffic car's own motion to the same form as a wreck's.
+  if(e.wreck<=0){e.kx=ef*e.speed;e.kz=eg*e.speed;e.spin=0;}
+  // Points of contact relative to each centre.
+  const float px=pf*pa+nx*.95f,pz=pg*pa+nz*.95f,ex=ef*ea-nx*.95f,ez=eg*ea-nz*.95f;
+  const float vX=body.u*pf+body.w*pg,vZ=body.u*pg-body.w*pf;
+  // Clockwise rotation r moves a point (x,z) by r*(z,-x).
+  const float rel=(e.kx+e.spin*ez-vX-body.r*pz)*nx+(e.kz-e.spin*ex-vZ+body.r*px)*nz;
+  const float share=trafficLevel==3?.5f:.62f;
+  x-=nx*best*(1.f-share);z-=nz*best*(1.f-share);sx=x;sz=z;
+  e.x+=nx*best*share;e.z+=nz*best*share;
+  if(rel>=0)return;
+  const float tp=pz*nx-px*nz,te=ez*nx-ex*nz;
+  const float J=-1.24f*rel/(1.f+1.15f+tp*tp/1.9f+te*te/1.7f);
+  const float nX=vX-J*nx,nZ=vZ-J*nz;
+  body.u=nX*pf+nZ*pg;body.w=nX*pg-nZ*pf;body.r=sat(body.r-J*tp/1.9f*.55f,-2.6f,2.6f);
+  speed=body.u;
+  e.kx+=J*1.15f*nx;e.kz+=J*1.15f*nz;e.spin=sat(e.spin+J*te/1.7f,-5.f,5.f);
+  if(J>1.1f||e.wreck>0)e.wreck=std::max(e.wreck,std::min(9.f,3.5f+J*.5f));
+  else e.speed=(e.kx*ef+e.kz*eg);
+  if(-rel>1.6f)knock(-rel,nx,nz);
+ }
+ // A car that was hit slides, spins, comes to rest and blocks the road until
+ // it is out of sight.
+ bool wrecked(Entity& e,float dt){
+  if(e.wreck<=0)return false;
+  const float v=std::hypot(e.kx,e.kz),keep=v>0?std::max(0.f,1.f-dt*8.5f/v):0;
+  float nx,nz;
+  e.kx*=keep;e.kz*=keep;e.spin*=std::exp(-2.1f*dt);
+  if(v<.3f)e.spin=0;
+  e.x+=e.kx*dt;e.z+=e.kz*dt;e.dir=rad(e.dir+e.spin*dt);
+  const float over=overKerb(e.x,e.z,e.dir,nx,nz);
+  if(over>0&&over<4.f){
+   e.x-=nx*over;e.z-=nz*over;
+   const float into=e.kx*nx+e.kz*nz;
+   if(into>0){e.kx-=1.25f*into*nx;e.kz-=1.25f*into*nz;}
+  }
+  e.speed=e.speed<0?-.01f:.01f;e.braking=true;
+  if(v<1.f)e.wreck-=dt;
+  return true;
+ }
  void traffic(int i,float dt,float dx,float dz){
   auto& e=cars[i];
+  if(wrecked(e,dt))return;
   float u=std::sin(e.dir),v=std::cos(e.dir),sign=e.speed<0?-1.f:1.f;
   float speedNow=std::abs(e.speed);
   if(((frame+i)&7u)==0){
@@ -621,6 +828,14 @@ struct Game {
      pace=std::min(pace,follow(rel*sign,std::max(0.f,speed*sign),speedNow));
     if(room&&blocked&&stop>45&&speedNow>2)e.target=next;
    }
+   if(loose){
+    const float rel=((x-e.x)*u+(z-e.z)*v)*sign,lat=(x-e.x)*v-(z-e.z)*u;
+    const float wide=1.75f+1.2f*std::abs(std::sin(angle-e.dir));
+    if(rel>0&&rel<62.f&&std::abs(lat)<wide){
+     const float pull=(body.u*std::cos(angle-e.dir)-body.w*std::sin(angle-e.dir))*sign;
+     pace=std::min(pace,follow(rel,std::max(0.f,pull),speedNow));
+    }
+   }
    e.pace=makeWay(e,u,v,sign,pace,speedNow,blocked);
   }
   e.braking=e.pace<speedNow-.5f||e.pace<1.f;
@@ -645,8 +860,10 @@ struct Game {
    }
   }
  }
- void burst(float X,float Y,float Z,uint32_t tint){
-  for(int i=0;i<24;i++)sparks[head++%144]={X,Y,Z,(rng.next()-.5f)*16,rng.next()*8-2,(rng.next()-.5f)*16,.25f+rng.next()*.43f,tint};
+ void burst(float X,float Y,float Z,uint32_t tint,int count=24){
+  // Free driving throws the sparks along with the car.
+  const float along=loose?body.u*.55f:0.f,s=std::sin(heading)*along,c=std::cos(heading)*along,wide=loose?7.f:16.f;
+  for(int i=0;i<count;i++)sparks[head++%144]={X,Y,Z,(rng.next()-.5f)*wide+s,rng.next()*8-2,(rng.next()-.5f)*wide+c,.25f+rng.next()*.43f,tint};
  }
 
  void hit(float damage){
@@ -665,13 +882,16 @@ struct Game {
   else if(!gas&&!profile().production())boost=std::min(100.f,boost+6.f*dt);
   const bool cornering=radius>0;
   const float before=speed;
-  ++frame;advanceTime(dt);forwardStep(dt,steer,gas,brake);rebase();
+  ++frame;advanceTime(dt);
+  if(loose)freeStep(dt,steer,gas,brake,fire);
+  else{rolling=false;forwardStep(dt,steer,gas,brake);}
+  rebase();
   if(cornering&&radius<=0)regroup();
   // A gear picked by hand limits the pull. Corners are driven for the player.
-  if(gearbox.manual&&cruise&&!launchTest&&radius<=0&&!turn&&!brake)speed=gearbox.drive(before,speed,dt,gas);
+  if(!loose&&gearbox.manual&&cruise&&!launchTest&&radius<=0&&!turn&&!brake)speed=gearbox.drive(before,speed,dt,gas);
   const Way road=way();
   const float ux=std::sin(road.track),uz=std::cos(road.track);
-  trip+=std::abs(speed)*dt;meters=float(trip);
+  trip+=(loose?body.pace():std::abs(speed))*dt;meters=float(trip);
   for(auto& p:sparks)if(p.life>0){
    p.x+=p.vx*dt;p.z+=p.vz*dt;p.y+=p.vy*dt;p.vy-=15.f*dt;p.life-=dt;
   }
@@ -696,20 +916,22 @@ struct Game {
    float forward=rx*dx+rz*dz,side=rx*dz-rz*dx;
    // In a corner the view sweeps over both streets. Keep their cars.
    const bool gone=radius>0?rx*rx+rz*rz>96100.f:
-    forward< -45.f||forward>310.f||std::abs(side)>(e.crossing?90.f:24.f);
-   if(gone||!drivable(e.x,e.z,regionX,regionZ)){
+    forward< -45.f||forward>310.f||std::abs(side)>(e.crossing?loose?170.f:90.f:24.f)||
+    (e.wreck>0&&(rx*std::sin(angle)+rz*std::cos(angle)< -30.f||(e.wreck<.05f&&rx*rx+rz*rz>8000.f)));
+   if(gone||(e.wreck<=0&&!drivable(e.x,e.z,regionX,regionZ))){
     spawn(i,195.f+75.f*rng.next());continue;
    }
    if(radius>0)e.previous=0;
    else if(e.type==0&&!e.crossing){
     if(e.previous>0&&forward<=0&&e.speed>0&&speed>e.speed&&
-       std::abs(side)>2.f&&std::abs(side)<15&&std::cos(e.dir-track)>.96f)passCount++;
-    if(e.previous>0&&forward<=0&&cruise&&!launchTest&&std::abs(std::cos(e.dir-track))>.96f){
+       std::abs(side)>2.f&&std::abs(side)<15&&std::cos(e.dir-track)>.96f&&e.wreck<=0)passCount++;
+    if(e.previous>0&&forward<=0&&cruise&&!launchTest&&e.wreck<=0&&std::abs(std::cos(e.dir-track))>.96f&&(!loose||std::cos(angle-track)>.90f)){
      const float along=e.speed*std::cos(e.dir-track);
      nearMiss.pass(std::abs(side),speed-along,speed,along<0);
     }
     e.previous=forward;
    }
+   if(loose&&e.type==0){if(rx*rx+rz*rz<26.f)collide(e);continue;}
    if(e.type==1){
     if(forward>2&&forward<closest&&std::abs(side)<14){target=i;closest=forward;}
    }else if(std::abs(side)<1.88f&&std::abs(forward)<(e.type==2?2.8f:4.3f)){
@@ -876,7 +1098,7 @@ struct Game {
    box(out,(X+aimX)*.5f,(aimY+1)*.5f,(Z+aimZ)*.5f,.074f,.075f,std::hypot(L,dy),
        ice,3,std::atan2(aimX-X,aimZ-Z),std::atan2(dy,L));
   }
-  for(const auto& p:sparks)if(p.life>0&&p.y>0)
+  if(!loose)for(const auto& p:sparks)if(p.life>0&&p.y>0)
    box(out,p.x,p.y,p.z,.115f,.12f,.4f,p.tint,3,p.life*18);
  }
 };

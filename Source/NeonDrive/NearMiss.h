@@ -9,7 +9,7 @@ namespace ND {
 struct NearMiss {
  static constexpr float window=5.f;
  static constexpr int top=8;
- enum Grade {None,Pass,Close,Razor};
+ enum Grade {None,Pass,Close,Razor,Drift};
  float pending=0,left=0,gain=0,settled=0;
  int chain=0,passes=0,ends=0,grade=None;
  int multiplier()const{return std::min(top,std::max(1,chain));}
@@ -22,6 +22,13 @@ struct NearMiss {
   chain++;grade=g;passes++;
   const float pace=std::min(2.5f,std::max(.5f,speed*3.6f/120.f));
   gain=std::round(base[g]*pace*(oncoming?1.5f:1.f)*multiplier()/10.f)*10.f;
+  pending+=gain;left=window;
+ }
+ // A finished drift joins the same chain.
+ void slide(float score){
+  if(score<30.f)return;
+  chain++;grade=Drift;passes++;
+  gain=std::round(score*multiplier()/10.f)*10.f;
   pending+=gain;left=window;
  }
  void tick(float dt){

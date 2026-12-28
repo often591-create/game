@@ -57,8 +57,13 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
   const float yaw=getenv("YAW")?atof(getenv("YAW")):0,pitch=getenv("PITCH")?atof(getenv("PITCH")):0,zoom=getenv("ZOOM")?atof(getenv("ZOOM")):1,steer=getenv("STEER")?atof(getenv("STEER")):0;
   R->render(0,extra,tw_neondrive_Main_DESTINATION+d,st,0,0,0,2.2f,1);if(h>=0)R->render(0,extra,10+h,st,0,0,0,2.2f,1);R->weather=w;
   const long long tick=getenv("TICK")?atoll(getenv("TICK")):16666667;
-  for(int i=0;i<skip+n*every;i++){const int k=i-skip;grab=k>=0&&k%every==0;FakeClock::t+=tick;
-   R->render(steer,extra,0,st,yaw,pitch,0,2.2f,zoom);
+  // SCRIPT=frames:steer:keys,... drives by a list, the last entry holds.
+  struct Hold{int n;float s;int k;};std::vector<Hold> script;
+  if(getenv("SCRIPT"))for(const char*p=getenv("SCRIPT");p&&*p;p=strchr(p,',')?strchr(p,',')+1:nullptr){Hold h{};if(sscanf(p,"%d:%f:%d",&h.n,&h.s,&h.k)==3)script.push_back(h);}
+  size_t at=0;int used=0;float steerNow=steer;int keysNow=extra;
+  for(int i=0;i<skip+n*every;i++){const int k=i-skip;
+   if(!script.empty()){while(at+1<script.size()&&used>=script[at].n){used=0;at++;}used++;steerNow=script[at].s;keysNow=extra|script[at].k;}grab=k>=0&&k%every==0;FakeClock::t+=tick;
+   R->render(steerNow,keysNow,0,st,0,0,yaw,pitch,zoom);
    if(grab){char b[32];snprintf(b,32,"_%03d.final",k/every);save(std::string(v[2])+b,shot,0,0);}}
   printf("speed %.1f x %.1f z %.1f\n",R->sim.speed,R->sim.x,R->sim.z);delete R;return 0;}
  int warm=getenv("WARM")?atoi(getenv("WARM")):3;

@@ -2,7 +2,15 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.30（開發中，尚未發布）
+## 原生 Vulkan 0.31（開發中，尚未發布）
+
+- 新增「自由駕駛」並設為預設：方向、油門、煞車與手煞車都由玩家控制，路口自己開過去。暫停選單可切回原本會自動轉彎的輔助模式。
+- 車身改用前後軸輪胎模型計算抓地力。16 台車依驅動方式與抓地力有不同反應，後驅可用油門維持甩尾。
+- 甩尾會計分，結束時加入超車連擊。撞車會把對方推開並損失車速，不再直接穿過。
+- 新增輪胎煙、胎痕、火花，以及胎噪、路噪、刮擦與撞擊聲。聲音皆由程式產生。
+- 補上市區路緣與人行道之間的縫隙。
+
+## 原生 Vulkan 0.30
 
 - 路口過彎速度提高到 110 km/h，左右相同。以巡航速度進彎不減速。車會先靠外側再切彎，弧線加大。
 - 玩家準備轉彎時，路口外的車停下禮讓，前方與出口的車加速讓開。彎中與其他車接觸不再扣速度。擁擠的路口仍可能短暫重疊。

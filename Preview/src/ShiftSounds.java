@@ -5,16 +5,17 @@ import java.util.Random;
 
 /** Generated gear change sounds, laid over the recorded engine loops. No Android classes, so tests can listen in. */
 final class ShiftSounds {
- static final int RATE=44100,CRACK=0,BURBLE=3,VALVE=6,CLUNK=8,COUNT=9;
+ static final int RATE=44100,CRACK=0,BURBLE=3,VALVE=6,CLUNK=8,SQUEAL=9,ROAD=10,SCRAPE=11,THUD=12,COUNT=13;
  private ShiftSounds(){}
 
  static float[] make(int id){
   Random random=new Random(41+id*17);
-  float[] out=id<BURBLE?crack(random,id):id<VALVE?burble(random):id<CLUNK?valve(random,id-VALVE):clunk(random);
+  float[] out=id<BURBLE?crack(random,id):id<VALVE?burble(random):id<CLUNK?valve(random,id-VALVE):id==CLUNK?clunk(random):id==SQUEAL?squeal(random):id==ROAD?road(random):id==SCRAPE?scrape(random):thud(random);
   float peak=.001f;
   for(float v:out)peak=Math.max(peak,Math.abs(v));
-  int fade=Math.min(out.length,RATE/100);
-  for(int i=0;i<out.length;i++)out[i]*=.92f/peak*Math.min(1,(out.length-i)/(float)fade);
+  boolean loop=id>=SQUEAL&&id<=SCRAPE;
+  int fade=loop?0:Math.min(out.length,RATE/100);
+  for(int i=0;i<out.length;i++)out[i]*=.92f/peak*(fade==0?1:Math.min(1,(out.length-i)/(float)fade));
   return out;
  }
  // One charge going off in the exhaust. Most of a bang lies between 200 Hz
@@ -80,6 +81,73 @@ final class ShiftSounds {
    }
   }
   return out;
+ }
+ // Endless sounds are made a little long. The surplus is blended over the
+ // start, so the loop has no seam.
+ private static float[] seamless(float[] wave,int surplus){
+  float[] out=java.util.Arrays.copyOf(wave,wave.length-surplus);
+  for(int i=0;i<surplus;i++){
+   double t=i/(double)surplus*Math.PI/2;
+   out[i]=(float)(wave[i]*Math.sin(t)+wave[out.length+i]*Math.cos(t));
+  }
+  return out;
+ }
+ // Sliding tyres: a few rough tones that waver against each other in noise.
+ private static float[] squeal(Random random){
+  int extra=RATE/5;float[] out=new float[RATE*2+extra];
+  double[] hz={742,981,1318,1755},gain={.8,1,.62,.34},phase=new double[4],bend=new double[4];
+  double low=0,band=0,level=1;
+  for(int i=0;i<out.length;i++){
+   double v=0;
+   for(int k=0;k<4;k++){
+    bend[k]+=((random.nextDouble()*2-1)*.9-bend[k]*.0016)*.02;
+    phase[k]+=hz[k]*(1+.030*Math.sin(2*Math.PI*(3.1+k*1.7)*i/RATE)+.012*bend[k])/RATE;
+    double p=phase[k]-Math.floor(phase[k]);
+    v+=gain[k]*(Math.sin(2*Math.PI*p)+.42*Math.sin(4*Math.PI*p)+.2*Math.sin(6*Math.PI*p));
+   }
+   double f=2*Math.sin(Math.PI*1450/RATE),high=(random.nextDouble()*2-1)-low-.5*band;
+   band+=f*high;low+=f*band;
+   level+=((.62+.38*random.nextDouble())-level)*.004;
+   out[i]=(float)((v*.30+band*1.1)*level);
+  }
+  return seamless(drive(out,1.3f),extra);
+ }
+ // Tyres rolling and air rushing past. Pitch and level follow the speed.
+ private static float[] road(Random random){
+  int extra=RATE/4;float[] out=new float[RATE*2+extra];
+  double a=0,b=0,low=0,band=0;
+  for(int i=0;i<out.length;i++){
+   double n=random.nextDouble()*2-1,f=2*Math.sin(Math.PI*720/RATE),high=n-low-1.1*band;
+   band+=f*high;low+=f*band;a+=.055*(n-a);b+=.35*(n-b);
+   out[i]=(float)(a*1.5+band*.55+(b-a)*.12);
+  }
+  return seamless(out,extra);
+ }
+ // Paint and metal along a kerb.
+ private static float[] scrape(Random random){
+  int extra=RATE/5;float[] out=new float[RATE*3/2+extra];
+  double[] hz={610,1480,2690,3940},low=new double[4],band=new double[4];
+  double grit=0;
+  for(int i=0;i<out.length;i++){
+   grit+=((random.nextDouble()<.012?1.6:.35)-grit)*.02;
+   double n=(random.nextDouble()*2-1)*grit,v=0;
+   for(int k=0;k<4;k++){
+    double f=2*Math.sin(Math.PI*hz[k]/RATE),high=n-low[k]-.16*band[k];
+    band[k]+=f*high;low[k]+=f*band[k];v+=band[k]*(1-.17*k);
+   }
+   out[i]=(float)v;
+  }
+  return seamless(drive(out,1.6f),extra);
+ }
+ // A heavy knock with sheet metal in it.
+ private static float[] thud(Random random){
+  float[] out=new float[RATE*45/100];
+  pop(out,0,1.1f,190,26,random);pop(out,(int)(RATE*.021),.7f,420,40,random);pop(out,(int)(RATE*.060),.35f,760,55,random);
+  for(int i=0;i<out.length;i++){
+   double t=i/(double)RATE;
+   out[i]+=(float)(.9*Math.sin(2*Math.PI*(150-120*t)*t)*Math.exp(-t*19)+.10*Math.sin(2*Math.PI*1130*t)*Math.exp(-t*24));
+  }
+  return drive(out,1.8f);
  }
  private static float[] drive(float[] wave,float amount){
   float peak=.001f;

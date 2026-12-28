@@ -32,8 +32,24 @@ void main(){
   frag=vec4(c*n.z,0.);
   return;
  }
- vec2 p=n.xy;
  float night=1.-smoothstep(.14,.87,pc.climate.x);
+ if(mat==93u){
+  // Rubber on the asphalt, thinner towards the edges of the tread.
+  float a=n.z*.58*(1.-smoothstep(.55,1.,abs(n.x)));
+  a*=.82+.18*sin(pos.x*41.+pos.z*37.);
+  frag=vec4(vec3(.006,.007,.009)*a,a);
+  return;
+ }
+ if(mat==92u){
+  // Tyre smoke: a soft ball, lit from above by the sky or by the city.
+  float d=dot(n.xy,n.xy);
+  float a=n.z*pow(max(0.,1.-d),1.5);
+  a*=.72+.28*sin(n.x*5.+pos.x*2.3)*sin(n.y*4.3+pos.z*2.1);
+  vec3 c=mix(vec3(.80,.83,.87),vec3(.36,.33,.41),night)*(.80+.24*n.y);
+  frag=vec4(c*a,a);
+  return;
+ }
+ vec2 p=n.xy;
  float strength=n.z*(.21+.74*night+.22*pc.climate.y);
  float contact=(1.-smoothstep(.69,1.15,length(p*vec2(.82,.38))))*.84;
  float tail=exp(-abs(p.y+2.28)*1.19-abs(abs(p.x)-.69)*2.82);

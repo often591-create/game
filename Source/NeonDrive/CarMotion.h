@@ -9,10 +9,35 @@ struct CarMotion {
  float yaw=0,yawRate=0,view=0,viewRate=0;
  float lean=0,leanRate=0,dive=0,diveRate=0,wheels=0;
  float track=0,speed=0,vx=0,x=0,z=0;
- bool ready=false,wasArc=false;
+ bool ready=false,wasArc=false,free=false;
  int seen=0;
 
+ // Free steering: the body goes where the physics put it. The camera looks
+ // between the nose and the direction of travel, so a drift shows the flank.
+ void freely(Game& g,float dt){
+  const float dx=g.x-x,dz=g.z-z;
+  const int shifts=g.gearbox.ups+g.gearbox.downs;
+  if(!free||dt<=0||dx*dx+dz*dz>900.f){*this=CarMotion{};free=true;track=g.heading;seen=shifts;}
+  if(shifts!=seen)diveRate-=.17f*g.gearbox.kick;
+  seen=shifts;
+  const float turned=dt>0?rad(g.heading-track):0.f;
+  const auto& b=g.body;
+  const float aim=.60f*sat(b.angle(),-.85f,.85f);
+  const float roll=sat(b.ay*.0034f,-.078f,.078f),pitch=sat(-b.ax*.0024f,-.026f,.040f);
+  const int steps=std::clamp(int(std::ceil(dt/.004f)),1,40);
+  const float h=dt/steps,rate=dt>0?turned/dt:0.f;
+  for(int i=0;i<steps;i++){
+   viewRate+=h*(-64.f*(view-aim)-13.5f*viewRate);view+=h*(viewRate-rate);
+   leanRate+=h*(-95.f*(lean-roll)-10.5f*leanRate);lean+=h*leanRate;
+   diveRate+=h*(-80.f*(dive-pitch)-11.f*diveRate);dive+=h*diveRate;
+  }
+  view=sat(view,-.85f,.85f);
+  track=g.heading;x=g.x;z=g.z;speed=g.speed;
+  g.slip=0;g.look=view;g.lean=lean;g.dive=dive;g.wheels=b.lock;
+ }
  void tick(Game& g,float dt,float steer){
+  if(g.loose&&g.rolling){freely(g,dt);return;}
+  if(free){*this=CarMotion{};}
   const float turned=rad(g.track-track);
   const float dx=g.x-x,dz=g.z-z;
   // A jump on the map starts from rest. A region change moves by 100 km.

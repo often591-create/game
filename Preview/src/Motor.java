@@ -28,6 +28,31 @@ final class Motor {
  private final java.util.Random random=new java.util.Random();
  private int seenUp=-1,seenDown,pull;
  private boolean wasThrottle;
+ // Tyre squeal, road noise and scraping run all the time at their own level.
+ private static final int[] BEDS={ShiftSounds.SQUEAL,ShiftSounds.ROAD,ShiftSounds.SCRAPE};
+ private final int[] beds=new int[3];
+ private final float[] bedGain=new float[3];
+ private int seenHits=-1;
+ private void bed(int k,float volume,float pitch,float dt){
+  bedGain[k]+=(volume-bedGain[k])*Math.min(1,dt*(volume>bedGain[k]?16:9));
+  if(bedGain[k]<.006f&&volume<=0){if(beds[k]!=0){pool.stop(beds[k]);beds[k]=0;}return;}
+  if(!shotsReady)return;
+  if(beds[k]==0)beds[k]=pool.play(shots[BEDS[k]],bedGain[k],bedGain[k],2,-1,pitch);
+  else{pool.setRate(beds[k],Math.max(.5f,Math.min(2,pitch)));pool.setVolume(beds[k],bedGain[k],bedGain[k]);}
+ }
+ private void surroundings(float[] s,boolean showing,float dt){
+  boolean loose=!showing&&s[Main.LOOSE]>0;
+  float kmh=showing?0:Math.abs(s[2]),fast=Math.min(1.6f,kmh/150),squeal=loose?s[Main.TYRES]:0;
+  bed(0,squeal*.52f,.88f+.20f*Math.min(1,kmh/130)+.10f*squeal,dt);
+  bed(1,kmh<4?0:.05f*Math.min(1,kmh/40)+.15f*fast*fast,.62f+.62f*fast,dt);
+  bed(2,loose?s[Main.SCRAPING]*.42f*Math.min(1,kmh/60):0,.85f+.3f*Math.min(1,kmh/120),dt);
+  int hits=loose?(int)s[Main.IMPACTS]:-1;
+  if(seenHits>=0&&hits>seenHits){
+   float hard=Math.min(1,s[Main.IMPACT]/16);
+   shot(ShiftSounds.THUD,.25f+.75f*hard,1.25f-.45f*hard);
+  }
+  seenHits=hits;
+ }
  private int active=-1,stream;
  volatile int gear=1,rpm=850;
  static int redline(int car){return REDLINE[car];}
@@ -36,7 +61,7 @@ final class Motor {
   AudioAttributes attrs=new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
   audio=(AudioManager)c.getSystemService(Context.AUDIO_SERVICE);
-  pool=new SoundPool.Builder().setAudioAttributes(attrs).setMaxStreams(6).build();
+  pool=new SoundPool.Builder().setAudioAttributes(attrs).setMaxStreams(10).build();
   focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
    .setAudioAttributes(attrs).setOnAudioFocusChangeListener(v->{
     synchronized(this){allowed=v>0;if(!allowed)stopStream();}
@@ -77,7 +102,11 @@ final class Motor {
   if(load>.42f)shot(ShiftSounds.BURBLE+random.nextInt(3),BANG[car]*load*.80f,TONE[car]);
   if(STYLE[car]==2)shot(ShiftSounds.CLUNK,.46f,.92f);
  }
- private void stopStream(){if(stream!=0){pool.stop(stream);stream=0;}gain=0;}
+ private void stopStream(){
+  if(stream!=0){pool.stop(stream);stream=0;}
+  gain=0;
+  for(int k=0;k<beds.length;k++){if(beds[k]!=0)pool.stop(beds[k]);beds[k]=0;bedGain[k]=0;}
+ }
  synchronized void quiet(){
   if(closed)return;
   stopStream();previous=0;preview=false;seenUp=-1;wasThrottle=false;
@@ -114,6 +143,7 @@ final class Motor {
    requested=true;allowed=audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
   }
   if(!allowed)return;
+  surroundings(state,showing,dt);
   float desired=Math.max(.5f,Math.min(2,(.55f+1.30f*fraction)*PITCH[car]));
   float volume=showing?.15f+load*.38f:.13f+load*.21f+(throttle?.24f:0);
   if(brake&&!showing)volume*=.66f;

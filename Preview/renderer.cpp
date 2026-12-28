@@ -28,6 +28,7 @@ using namespace ND;
 #include "SessionStore.h"
 #include "Scenic.h"
 #include "CarMotion.h"
+#include "TyreTrails.h"
 #include "build/jni/tw_neondrive_Main.h"
 struct P3 {float x,y,z;};
 static void sportsCar(const Game& g,std::vector<V>& out){
@@ -177,7 +178,7 @@ struct Renderer {
  int weather=0;
  Tour tour;
  bool touring=false,restoreCity=false,lastPreview=false;
- int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;
+ int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;
  uint32_t roadVertices=0;
  float roadX=0,roadZ=0;
  static constexpr uint32_t maxRoad=61440;
@@ -1022,6 +1023,7 @@ struct Renderer {
   }
   const bool reference=bench==1&&(keys&tw_neondrive_Main_REFERENCE_TEST)!=0;
   timing.sample(elapsed);
+  sim.loose=(keys&tw_neondrive_Main_FREE_DRIVE)&&sim.cruise&&stage.id<0&&!sim.launchTest&&!touring&&!powerRun&&!bench;
   if(!paused&&!bench){
    skyTime=std::fmod(skyTime+std::min(elapsed,.12f),Weather::period);
    for(float left=std::min(elapsed,.12f);left>0;left-=.008333333f){
@@ -1045,7 +1047,7 @@ struct Renderer {
   if(!preview){
    sim.gearbox.manual=(keys&tw_neondrive_Main_MANUAL)&&stage.id<0&&!sim.launchTest&&!touring&&!powerRun&&!bench;
    const int asked=command==tw_neondrive_Main_SHIFT_UP?1:command==tw_neondrive_Main_SHIFT_DOWN?-1:0;
-   if(asked&&!paused)sim.gearbox.request(asked,sim.speed);
+   if(asked&&!paused)sim.gearbox.request(asked,std::max(0.f,sim.speed));
    if(!paused||sim.gearbox.car!=carId)sim.gearbox.tick(carId,paused?0.f:std::min(elapsed,.12f),sim.speed,(keys&1)||bench==1||powerRun);
   }
   if(!paused&&!bench)motion.tick(sim,std::min(elapsed,.12f),powerRun?0.f:steering);
@@ -1125,6 +1127,13 @@ struct Renderer {
   float a=view.angle+(orbit?yaw:camera==2?view.slip:view.look),sa=sinf(a),ca=cosf(a);
   float dxCam=sa,dzCam=ca;
   int traffic=0;glows.clear();glows.insert(glows.end(),jets.begin(),jets.end());
+  if(!preview){
+   if(!paused)trails.tick(sim,view,std::min(elapsed,.12f));
+   if(!touring&&stage.id<0&&!sim.launchTest){
+    trails.draw(glows,view.x-8.f*sa,3.2f,view.z-8.f*ca);
+    if(sim.loose)TyreTrails::sparks(glows,view,view.x-8.f*sa,3.2f,view.z-8.f*ca);
+   }
+  }
   float previous=-1;
   if(stage.id>=0&&history.previousTime()>0){
    Game ghost=view;
@@ -1468,7 +1477,7 @@ struct Renderer {
   auto presentStart=Time::now();
   result=vkQueuePresentKHR(queue,&pi);if(result!=VK_SUCCESS&&result!=VK_SUBOPTIMAL_KHR)throw std::runtime_error("Presentation changed");
   const float presentMs=ms(Time::now()-presentStart);
-  float data[]={timing.fps,timing.slow,sim.speed*3.6f,sim.health,sim.boost,sim.meters,float(sim.kills),float(sim.cruise),sim.over?(sim.won?1.f:-1.f):0.f,float(rays),float(rt),float(scaled.width),float(scaled.height),0.f,float(bench),duration,average,p99,worst,miss,oneLow,sim.x,sim.z,sim.angle,touring?1.f:float(cache.live.chunks.size()),float(weather),light,rain,float(sim.turn),sim.junction,float(sim.onRing),float(sim.trafficLevel),float(sim.passCount),float(traffic),
+  float data[]={timing.fps,timing.slow,(sim.loose&&sim.rolling?std::copysign(sim.body.pace(),sim.speed):sim.speed)*3.6f,sim.health,sim.boost,sim.meters,float(sim.kills),float(sim.cruise),sim.over?(sim.won?1.f:-1.f):0.f,float(rays),float(rt),float(scaled.width),float(scaled.height),0.f,float(bench),duration,average,p99,worst,miss,oneLow,sim.x,sim.z,sim.angle,touring?1.f:float(cache.live.chunks.size()),float(weather),light,rain,float(sim.turn),sim.junction,float(sim.onRing),float(sim.trafficLevel),float(sim.passCount),float(traffic),
    hour,float(sim.autoTime),float(targetCount),float(queued),float(TrafficClock::period(hour)),float(signal),touring?tour.length:0.f,float(touring&&tour.finished),
    float(sim.launchTest&&stage.id<0),sprint.elapsed,sprint.split,sprint.finish,sprint.trap,
    float(duel.opponentId),duel.lights,duel.reaction,float(duel.jumped),duel.rival.finish>0?duel.rival.finish+duel.rivalReaction:0.f,duel.opponent.meters,
@@ -1482,9 +1491,17 @@ struct Renderer {
    sim.nearMiss.pending,float(sim.nearMiss.multiplier()),sim.nearMiss.left/ND::NearMiss::window,float(sim.nearMiss.passes),
    float(sim.nearMiss.grade),sim.nearMiss.gain,float(sim.nearMiss.ends),sim.nearMiss.settled,float(powerRun),
    float(sim.gearbox.gear),sim.gearbox.rpm(),float(sim.gearbox.ups),float(sim.gearbox.downs),float(sim.gearbox.refused),
-   float(sim.gearbox.limiter),float(sim.gearbox.manual)};
+   float(sim.gearbox.limiter),float(sim.gearbox.manual),
+   float(sim.loose),sim.loose?tyreNoise():0.f,sim.loose?sim.body.angle()*57.29578f:0.f,sim.driftScore*(sim.driftTime>.3f),
+   float(sim.impacts),sim.impactPower,float(sim.loose&&sim.scraping)};
   static_assert(sizeof(data)==tw_neondrive_Main_METRICS*sizeof(float));
   memcpy(stats,data,sizeof(data));
+ }
+ // How loudly the tyres complain, 0 to 1.
+ float tyreNoise()const{
+  const auto& b=sim.body;
+  const float slip=std::max((b.slipFront-1.f)*.5f,(b.slipRear-1.05f)*.8f);
+  return std::max(sat(slip,0.f,1.f)*sat((b.pace()-5.f)/9.f,0.f,1.f),b.u<12.f&&b.u>.4f?b.spinning*.6f:0.f);
  }
  // A frame that does not finish in time ends this renderer instead of blocking
  // the render thread, which the UI thread joins when the surface goes away.

@@ -31,12 +31,13 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   ST_TIME=58,ST_RESULT=59,ST_TRAP=60,ST_PASS=61,ST_MISS=62,ST_COUNT=63,
   ST_NEXT=64,ST_LANE=65,ST_OFFSET=66,ST_GHOST=67,BENCH_MS=68,BEAM=69,WAIT_MS=70,
   CHAIN=WAIT_MS+26,POWERING=CHAIN+8,
-  GEAR=CHAIN+9,GEAR_REFUSED=GEAR+4,GEAR_LIMIT=GEAR+5,GEAR_MANUAL=GEAR+6,METRICS=GEAR+7;
+  GEAR=CHAIN+9,GEAR_REFUSED=GEAR+4,GEAR_LIMIT=GEAR+5,GEAR_MANUAL=GEAR+6,
+  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,METRICS=LOOSE+7;
  // From GEAR: gear, rpm, upshifts, downshifts, refused requests, limiter, manual.
  // From CHAIN: pending score, multiplier, time left, passes, grade, gain, ended chains, settled score.
  static final int HIDE_GHOST=1<<17,LAMP_SHIFT=18,PANORAMA=1<<20,REFERENCE_TEST=1<<21;
- static final int REPORT_TIMES=1<<22,MANUAL=1<<23,SHIFT_UP=55,SHIFT_DOWN=56;
- volatile boolean manualGears;
+ static final int REPORT_TIMES=1<<22,MANUAL=1<<23,FREE_DRIVE=1<<24,SHIFT_UP=55,SHIFT_DOWN=56;
+ volatile boolean manualGears,freeDrive=true;
  volatile int lampMode;
  static final int NEXT_LIGHT=43,STAGE_START=44,DESTINATION=47,VISIT=64,PLAN_SITES=425,PLAN_SIZE=PLAN_SITES+16;
  static final int[] CAPS={0,60,45,40,30,90,120};
@@ -99,6 +100,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   drivingCar=shownCar=Math.min(15,Math.max(0,settings.getInt("car",12)));
   soundOn=settings.getBoolean("sound",true);
   manualGears=settings.getBoolean("manual",false);
+  freeDrive=settings.getBoolean("freeDrive",true);
   lampMode=settings.getInt("lamps",0);
   capIndex=Math.max(0,Math.min(CAPS.length-1,settings.getInt("fpsCap",1)));
   qualityIndex=Math.max(0,Math.min(RENDER_HEIGHTS.length-1,settings.getInt("quality",1)));
@@ -210,6 +212,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
       if(referenceTest)packed|=REFERENCE_TEST;
       if(reports.enabled())packed|=REPORT_TIMES;
       if(manualGears)packed|=MANUAL;
+      if(freeDrive)packed|=FREE_DRIVE;
       packed|=lampMode<<LAMP_SHIFT;
       if(still)packed|=(photo.look<<11)|(photo.exposure<<13)|(photo.landscape?1<<16:0);
       // A paused, unchanged background stays on the Surface. Android draws
@@ -1054,6 +1057,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     key(c,"400 m 衝刺",x,237,95,37,0xff30374a,gold);
     key(c,"拍照",x+101,237,79,37,slate,white);
     key(c,"風景手冊    "+album.count()+" / 32",x,280,180,37,0xed16494d,cyan);
+    key(c,freeDrive?"操控  ·  自由駕駛（可甩尾）":"操控  ·  輔助（自動轉彎）",x,323,180,33,slate,freeDrive?cyan:white);
    }
   }
   void openClock(){
@@ -1156,6 +1160,11 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    key(c,"測功耗  ·  5 分鐘",153,296,128,32,slate,white);c.restore();
   }
   void menuInput(float x,float y){
+   if(!showStats&&x>=W-251&&x<=W-71&&y>=323&&y<=357){
+    freeDrive=!freeDrive;getSharedPreferences("drive",0).edit().putBoolean("freeDrive",freeDrive).apply();
+    message(freeDrive?"自己打方向、踩煞車、甩尾過彎":"鬆開加速，路口前按住方向就會轉彎");
+    return;
+   }
    if(!showStats&&x>=W-251&&x<=W-71&&y>=56&&y<=93){
     hold();pickingStop=true;return;
    }
@@ -1238,6 +1247,23 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   String popText="",settleText="";
   int popColor,settleColor;
   String score(float v){return String.format(Locale.US,"%,d",Math.round(v));}
+  // Angle and points while the car is sideways.
+  void driftReadout(Canvas c){
+   if(s[DRIFT_SCORE]<=0)return;
+   float angle=Math.abs(s[DRIFT_ANGLE]),y=H-96;
+   rect(c,W/2-82,y,164,36,glass,10);
+   text(c,"甩尾",W/2-70,y+23,13,gold,true,false);
+   type(c,Math.round(angle)+"°",W/2+8,y+24,15,white,strong,Paint.Align.CENTER);
+   type(c,score(s[DRIFT_SCORE]),W/2+72,y+24,16,gold,strong,Paint.Align.RIGHT);
+   rect(c,W/2-70,y+30,140*clamp(angle/50,0,1),2.5f,gold,1);
+  }
+  int seenImpacts=-1;
+  void feelImpacts(){
+   int now=(int)s[IMPACTS];
+   if(seenImpacts>=0&&now>seenImpacts&&!paused)
+    performHapticFeedback(s[IMPACT]>7?HapticFeedbackConstants.LONG_PRESS:HapticFeedbackConstants.KEYBOARD_TAP);
+   seenImpacts=now;
+  }
   long upFlash,downFlash,shiftFlash;
   int seenShifts=-1,seenRefused=-1;
   boolean askedUp;
@@ -1273,8 +1299,9 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    int passes=(int)s[CHAIN+3],ends=(int)s[CHAIN+6];
    long now=SystemClock.elapsedRealtime();
    if(show&&passes>seenPasses){
-    int grade=(int)clamp(s[CHAIN+4],1,3);
-    popText=(grade==3?"極限貼身":grade==2?"貼身超車":"超車")+"   +"+score(s[CHAIN+5]);
+    int grade=(int)clamp(s[CHAIN+4],1,4);
+    boolean drift=grade==4;if(drift)grade=3;
+    popText=(drift?"甩尾":grade==3?"極限貼身":grade==2?"貼身超車":"超車")+"   +"+score(s[CHAIN+5]);
     popColor=grade==3?gold:grade==2?cyan:white;popUntil=now+950;
     if(soundOn)effects.pass(grade,(int)s[CHAIN+1]);
     if(grade>1)performHapticFeedback(grade==3?HapticFeedbackConstants.CONFIRM:HapticFeedbackConstants.KEYBOARD_TAP);
@@ -1402,12 +1429,17 @@ public class Main extends Activity implements SurfaceHolder.Callback {
      pad(c,"升檔",W-44,H-158,24,cyan,now<upFlash,0);
      pad(c,"降檔",W-104,H-158,24,white,now<downFlash,0);
     }
+    if(s[LOOSE]>0){
+     pad(c,"手煞",W-212,H-52,27,gold,(buttons&4)!=0,0);
+     rect(c,48,H-14,116,3,slate,1.5f);circle(c,106+58*steering,H-12.5f,4.5f,cyan);
+     driftReadout(c);
+    }
     pad(c,"煞車",W-215+shift,H-57,32,white,(buttons&2)!=0,0);
     pad(c,"加速",W-143+shift,H-66,38,cyan,(buttons&1)!=0,0);
     if(!free)pad(c,"開火",W-61,H-74,42,red,(buttons&4)!=0,0);
     if(SystemClock.elapsedRealtime()<hintEnd&&noticeEnd<SystemClock.elapsedRealtime()){
      rect(c,W/2-130,H-35,260,24,glass,9);
-     text(c,touring()?"自動循線  ·  左右換道  ·  點小地圖更換路線":free?bestChain==0?"貼近別的車超過去就得分 · 5 秒內接著超車，倍率往上疊":"鬆開加速，路口前按住方向轉彎 · 長按煞車倒車":"按住開火鎖定無人機 · 收集青色補給恢復耐久",W/2,H-19,10.5f,white,false,true);
+     text(c,touring()?"自動循線  ·  左右換道  ·  點小地圖更換路線":s[LOOSE]>0?"左側滑動打方向  ·  手煞＋方向就能甩尾":free?bestChain==0?"貼近別的車超過去就得分 · 5 秒內接著超車，倍率往上疊":"鬆開加速，路口前按住方向轉彎 · 長按煞車倒車":"按住開火鎖定無人機 · 收集青色補給恢復耐久",W/2,H-19,10.5f,white,false,true);
     }
    }else{
     rect(c,W/2-125,H-62,250,44,ink,10);
@@ -1448,6 +1480,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    if(powerTest.active&&paused){
     powerTest.cancel();command.set(POWER_END);message("功耗測試已取消");
    }
+   feelImpacts();
    watchChain(!paused&&s[7]>0&&s[14]==0&&!touring()&&!racing()&&!powerTest.active&&s[POWERING]==0);
    if(wasRacing&&!racing()){navigating=returnNavigation;returnNavigation=false;}
    if(!touring()&&!racing())projectPlayer();
@@ -1589,8 +1622,11 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     if(i==ignore)continue;
     float px=(ev.getX(i)-offsetX)/k,py=(ev.getY(i)-offsetY)/k;
     if(py<H-131||gearButtons()&&px>=W-132&&py<H-132)continue;
-    if(px<208)turn=clamp((px-106)/37,-1,1);
+    // Free steering uses the whole width of the pad, finer near the middle.
+    if(s[LOOSE]>0&&px<225){float t=clamp((px-106)/58,-1,1);turn=Math.signum(t)*(float)Math.pow(Math.abs(t),1.25);}
+    else if(px<208)turn=clamp((px-106)/37,-1,1);
     else if(!free&&px>=W-103)keys|=4;
+    else if(s[LOOSE]>0&&px>=W-248&&px<W-183)keys|=4;
     else if(px>=W-179+(free?74:0))keys|=1;
     else if(px>=W-262+(free?74:0))keys|=2;
    }

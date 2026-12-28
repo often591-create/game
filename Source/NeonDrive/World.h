@@ -242,7 +242,8 @@ struct Generator {
     float mid=125.f,len=228.f;
     if(!junction(x,z)){mid-=5.5f;len+=11.f;}
     if(!junction(x+(east?Tile:0),z+(east?0:Tile))){mid+=5.5f;len+=11.f;}
-    add(mid,10.6f*s,.195f,1.1f,.71f,len,urban?0x7d7f7d:0x676b6e);
+    // In town the kerb reaches the paving behind it, without a gap.
+    add(mid,(urban?10.785f:10.6f)*s,.195f,urban?1.47f:1.1f,.71f,len,urban?0x7d7f7d:0x676b6e);
     if(lod<2)add(mid,10.03f*s,.474f,.057f,.071f,len,tint,3);
    }
    if(lod==2)continue;
