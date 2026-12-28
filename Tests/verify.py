@@ -17,7 +17,7 @@ with zipfile.ZipFile(package) as apk:
     for name in ["street.vert", "street.frag", "sky", "sky_base", "effect", "effect_rt", "traffic.frag", "rt", "rt_road", "rt_solid", "rt_control", "post.vert", "post.frag", "city.comp", "light.comp", "skycopy.frag", "cloud.vert", "cloud_march", "post_glow", "post_fast"]:
         path = f"assets/{name}.spv"
         assert apk.read(path) == (preview / path).read_bytes()
-    for name in ("yuzhong.bin", "yuzhong-map.bin"):
+    for name in ("yuzhong.bin", "yuzhong-map.bin", "yuzhong-rail.bin"):
         assert apk.read("assets/" + name) == (preview/"assets"/name).read_bytes()
     volume = apk.read("assets/clouds.bin")
     assert len(volume) == 128**3*4 and volume == (preview/"assets/clouds.bin").read_bytes()

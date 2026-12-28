@@ -44,19 +44,19 @@ template<class Painter> void railway(Painter& p,const City& c,int ix,int iz,int 
   float deck=1e9f;bool street=false;
   for(const auto& s:c.segs[c.bucket(a.x,a.z)]){const auto& e=c.edges[s.edge];const P3& u=c.at(e,s.k);const P3& v=c.at(e,s.k+1);const float vx=v.x-u.x,vz=v.z-u.z,q=sat(((a.x-u.x)*vx+(a.z-u.z)*vz)/std::max(1e-4f,vx*vx+vz*vz)),d=std::hypot(a.x-u.x-q*vx,a.z-u.z-q*vz)-e.width*.5f,y=u.y+q*(v.y-u.y);
    if(d<3.f&&y>a.y+3.f)deck=std::min(deck,y);if(d<1.3f&&y<a.y-2.f&&!e.tunnel())street=true;}
-  if(deck<a.y+12.f&&!t.mono()){ // Steel frame under the road deck.
+  if(deck<a.y+12.f){ // Steel frame under the road deck.
    for(int s:{-1,1}){const P3 o{a.x+rx*3.f*s,a.y,a.z+rz*3.f*s},o2{b.x+rx*3.f*s,b.y,b.z+rz*3.f*s};
     p.bar({o.x-.18f,o.y,o.z},{o.x+.18f,o.y,o.z},.18f,-.8f,deck-a.y-1.1f,0xa43a2c);p.bar(o,o2,.2f,-1.f,-.5f,0xa43a2c);
     if(!lod){const P3 hi{o2.x,o2.y+deck-a.y-1.4f,o2.z};p.quad({o.x,o.y-.6f,o.z},{o.x,o.y-.2f,o.z},{hi.x,hi.y,hi.z},{hi.x,hi.y-.4f,hi.z},0xa43a2c);}}
    continue;
   }
   if(k%2||street||a.y-earth<2.5f||(earth<-1&&k%6))continue;
-  const float r=earth<-1?1.3f:.62f;p.bar({a.x-r,earth-2,a.z},{a.x+r,earth-2,a.z},r,0,a.y-(t.mono()?1.5f:.75f)-earth+2,0x9a9993);
+  const float r=earth<-1?1.4f:.85f;p.bar({a.x-r,earth-2,a.z},{a.x+r,earth-2,a.z},r,0,a.y-(t.mono()?1.5f:.75f)-earth+2,0x9a9993,0,true);
   p.bar({a.x-rx*1.3f,a.y,a.z-rz*1.3f},{a.x+rx*1.3f,a.y,a.z+rz*1.3f},.7f,t.mono()?-2.4f:-1.6f,t.mono()?-1.45f:-.7f,0xa09f99,0,true);
  }
  // Ropes in short straight pieces, a hall and a gantry at each end.
  for(int side:{-1,1})for(int k=0;k<48;k++){const P3 a=Ropeway::at(c,k/48.f,float(side)),b=Ropeway::at(c,(k+1)/48.f,float(side));if(!mine(.5f*(a.x+b.x),.5f*(a.z+b.z)))continue;
-  const float w=lod?.09f:.045f;for(float o:{-.45f,.45f})if(!lod||o<0)p.bar({a.x+o*.48f,a.y,a.z+o*.88f},{b.x+o*.48f,b.y,b.z+o*.88f},w,-w,w,0x2e3136);}
+  const float w=lod?.17f:.085f;for(float o:{-.45f,.45f})if(!lod||o<0)p.bar({a.x+o*.48f,a.y,a.z+o*.88f},{b.x+o*.48f,b.y,b.z+o*.88f},w,-w,w,0x2e3136);}
  for(int end:{0,1}){const P3 q=Ropeway::at(c,float(end),0);if(!mine(q.x,q.z))continue;const float g=c.terrain(q.x,q.z);
   const float dx=(Ropeway::bx-Ropeway::ax)/1175.f,dz=(Ropeway::bz-Ropeway::az)/1175.f,out=end?1.f:-1.f;const P3 back{q.x+dx*out*13.f,q.y,q.z+dz*out*13.f};
   p.bar({q.x,g,q.z},{back.x,g,back.z},8.5f,-1,q.y-g+3.f,0xb9b2a4,0,true);p.bar({q.x-dx*out*.2f,q.y,q.z-dz*out*.2f},{back.x,q.y,back.z},8.8f,3.f,3.7f,0x7e2f28,0,true);

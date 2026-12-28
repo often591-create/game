@@ -2,7 +2,14 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.44（開發中，尚未發布）
+## 原生 Vulkan 0.45（開發中，尚未發布）
+
+- 重慶加入軌道交通：2 號線沿嘉陵江走高架，3、6、10 號線從跨江大橋的下層通過，長江索道在兩岸間往返。線形和索道位置來自 OpenStreetMap，高度與班次為估計。
+- 街上有中文招牌和行人。行人的身形改為圓潤並有關節，舊地圖同步更新。
+- 樹木改為分枝與葉簇。並排的橋面高度對齊。
+- 新增三個出發點：菜園壩大橋下層、輕軌高架、長江索道。
+
+## 原生 Vulkan 0.44
 
 - 新增真實重慶：渝中半島與兩江對岸，6 × 4.25 公里，1:1。道路、橋樑、隧道、河岸線和 8,900 多棟建築的位置與輪廓來自公開地圖，地形來自衛星高程。
 - 立體道路分層計算：同一地點上下可有多條路，斜坡會影響車速，高架、隧道和匝道都能開。

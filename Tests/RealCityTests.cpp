@@ -25,6 +25,14 @@ int main(){
  }
  std::printf("%d road points, %d not at their height, %d with another road above or below\n",points,wrong,stacked);
  CHECK(wrong<points/200&&stacked>800);
+ // Trains keep to rails that hang together and clear the streets they cross.
+ {std::ifstream q("Preview/assets/yuzhong-rail.bin",std::ios::binary);std::vector<uint8_t> r((std::istreambuf_iterator<char>(q)),{});auto& t=Real::rails();CHECK(!t.load(r.data(),r.size()/2));CHECK(t.load(r.data(),r.size())&&t.tracks.size()>10);
+  int low=0,all=0;for(const auto& k:t.tracks){for(size_t i=0;i+1<k.points.size();i++){const auto& a=k.points[i];const auto& b=k.points[i+1];CHECK(std::hypot(a.x-b.x,a.z-b.z)<12&&std::abs(a.y-b.y)<3.5f);
+    if(i>4&&i+6<k.points.size())for(const auto& s:c.segs[c.bucket(a.x,a.z)]){const auto& e=c.edges[s.edge];if(e.tunnel())continue;const auto& u=c.at(e,s.k);const auto& v=c.at(e,s.k+1);const float vx=v.x-u.x,vz=v.z-u.z,w=sat(((a.x-u.x)*vx+(a.z-u.z)*vz)/std::max(1e-4f,vx*vx+vz*vz)),gap=a.y-u.y-w*(v.y-u.y);
+     if(std::hypot(a.x-u.x-w*vx,a.z-u.z-w*vz)<e.width*.5f){all++;low+=gap>-4.4f&&gap<5.5f;}}}}
+  std::printf("%zu tracks, %d of %d crossings too close\n",t.tracks.size(),low,all);CHECK(low*25<all);
+  size_t most=0;std::vector<V> cars;for(double k=0;k<900;k+=1.3){cars.clear();Real::Trains::draw(c,k,true,-2200,1150,-1,0,cars,18000);most=std::max(most,cars.size());for(const auto& v:cars)CHECK(std::isfinite(v.x+v.y+v.z+v.nx));}
+  CHECK(most>900&&most<=Real::Trains::Most);const auto a=Real::Ropeway::at(c,0,1),b=Real::Ropeway::at(c,1,1);CHECK(a.y>c.terrain(a.x,a.z)+10&&b.y>c.terrain(b.x,b.z)+10);for(int i=1;i<40;i++){const auto q=Real::Ropeway::at(c,i/40.f,1);CHECK(q.y-7>c.terrain(q.x,q.z)&&q.y>25);}}
  // Every start has ground, a car that can move off, and stays out of walls.
  for(const auto& q:Real::Places){
   auto g=std::make_unique<Game>();g->reset();g->cruise=true;g->loose=true;g->teleport(q[0],q[1],q[2],Real::Region,0);if(q[4]>0)g->realStand(q[0],q[1],q[2]);

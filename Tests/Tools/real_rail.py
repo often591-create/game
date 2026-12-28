@@ -42,7 +42,7 @@ for kind,name,q in rails:
             if D<w/2+2.2:
                 v=P[b][[0,2]]-P[a][[0,2]];u=q[min(n-1,i+1)]-q[max(0,i-1)];par=abs(v@u)/(np.hypot(*v)*np.hypot(*u)+1e-6)
                 # On the double deck bridges the trains run under the cars.
-                if kind=='subway' and fl&2 and par>.96:fix[i]=y-7.2
+                if name!='2号线' and fl&2 and par>.96:fix[i]=y-7.4
                 elif np.isnan(fix[i]):low[i]=max(low[i],y+6.6)
     ends=[g[0]+(1 if g[0]>0 else 14),g[-1]+(1 if g[-1]>0 else 14)];need={}
     for it in range(40):
@@ -53,7 +53,7 @@ for kind,name,q in rails:
         for i in range(1,n-1):eq([(i-1,1),(i,-2),(i+1,1)],0,30)
         for i in range(n-1):eq([(i,1),(i+1,-1)],0,2)
         for i in range(n):
-            if not np.isnan(fix[i]):eq([(i,1)],fix[i],3)
+            if not np.isnan(fix[i]):eq([(i,1)],fix[i],1)
             else:eq([(i,1)],low[i],.02)
             if i in need:eq([(i,1)],low[i]+.2,need[i])
         M=sp.csr_matrix((V,(I,J)),shape=(len(B),n));y=sl.spsolve((M.T@M).tocsc(),M.T@np.array(B));bad=0

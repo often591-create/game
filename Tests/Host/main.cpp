@@ -64,6 +64,7 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
   const float yaw=getenv("YAW")?atof(getenv("YAW")):0,pitch=getenv("PITCH")?atof(getenv("PITCH")):0,zoom=getenv("ZOOM")?atof(getenv("ZOOM")):1,steer=getenv("STEER")?atof(getenv("STEER")):0;
   R->render(0,extra,d==6?tw_neondrive_Main_CHONGQING+(getenv("PLACE")?atoi(getenv("PLACE")):0):tw_neondrive_Main_DESTINATION+d,st,0,0,0,2.2f,1);if(h>=0)R->render(0,extra,10+h,st,0,0,0,2.2f,1);R->weather=w;R->wetness.settle(w,R->skyTime,ND::TrafficClock::daylight(R->sim.hour));
   if(getenv("SOAK"))R->wetness.soak=atof(getenv("SOAK"));if(getenv("FILL"))R->wetness.fill=atof(getenv("FILL"));
+  if(getenv("CLOCK"))R->peopleClock=atof(getenv("CLOCK"));
   const long long tick=getenv("TICK")?atoll(getenv("TICK")):16666667;
   // SCRIPT=frames:steer:keys,... drives by a list, the last entry holds.
   struct Hold{int n;float s;int k;};std::vector<Hold> script;

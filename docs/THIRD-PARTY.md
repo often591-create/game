@@ -1,9 +1,15 @@
 # Third-party code and data
 
+## Characters on the shop signs
+
+`Preview/SignGlyphs.h` holds small pictures of 44 characters drawn from Noto Sans
+CJK SC Bold, (c) 2014-2021 Adobe, SIL Open Font License 1.1,
+https://openfontlicense.org .
+
 ## Map of Chongqing
 
-`Preview/assets/yuzhong.bin` and `Preview/assets/yuzhong-map.bin` are made by
-`Tests/Tools/real_city.py` from:
+`Preview/assets/yuzhong.bin`, `yuzhong-map.bin` and `yuzhong-rail.bin` are made by
+`Tests/Tools/real_city.py` and `Tests/Tools/real_rail.py` from:
 
 - Overture Maps Foundation, release 2026-12-16.0: transportation, buildings and
   base themes. (c) OpenStreetMap contributors, Overture Maps Foundation.
@@ -14,7 +20,7 @@
   GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all
   rights reserved.
 
-The two files are a derivative database and are offered under the ODbL 1.0 as
+The three files are a derivative database and are offered under the ODbL 1.0 as
 well. Road heights, unknown building heights and facades are estimates and do
 not come from the sources.
 

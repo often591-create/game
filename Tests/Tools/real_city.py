@@ -135,22 +135,27 @@ lines=shapely.linestrings(np.array([[pts[a],pts[b]] for _,a,b in seg]))
 tree=STRtree(lines);wd=np.array([e['w'] for e,_,_ in seg])
 A,Bb=tree.query(shapely.buffer(lines,wd/2+1.0,cap_style='flat'),predicate='intersects')
 over={}
+def twins(ea,eb): # The two halves of one bridge, whatever level the map gives them.
+    a,b=ea[0],eb[0]
+    if not(a['br'] and b['br'] and a['name'] and a['name']==b['name']):return False
+    v=pts[ea[2]]-pts[ea[1]];w=pts[eb[2]]-pts[eb[1]];return abs(v@w)>.96*np.hypot(*v)*np.hypot(*w)
 rank=lambda e:e['lev'] if e['lev'] else (1 if e['br'] else -1 if e['tu'] else 0)
 for a,b in zip(A,Bb):
     ea,eb=seg[a],seg[b]
     if a==b or {ea[1],ea[2]}&{eb[1],eb[2]}:continue
     ra,rb=rank(ea[0]),rank(eb[0])
-    if ra<=rb:continue
+    if ra<=rb or twins(ea,eb):continue
     # Neighbours a few metres from their fork are still one road.
     if shapely.distance(lines[a],lines[b])>(wd[a]+wd[b])/2-.6:continue
     over[(a,b)]=1
 # Carriageways side by side on one level share their height where they touch.
 tied=0
-for a,b in zip(A,Bb):
+A2,B2=tree.query(shapely.buffer(lines,wd/2+7.,cap_style='flat'),predicate='intersects')
+for a,b in zip(A2,B2):
     ea,eb=seg[a],seg[b]
-    if a==b or {ea[1],ea[2]}&{eb[1],eb[2]} or rank(ea[0])!=rank(eb[0]):continue
+    if a==b or {ea[1],ea[2]}&{eb[1],eb[2]} or rank(ea[0])!=rank(eb[0]) and not twins(ea,eb):continue
     m=(pts[eb[1]]+pts[eb[2]])/2;v=pts[ea[2]]-pts[ea[1]];t=(m-pts[ea[1]])@v/max(1e-3,v@v)
-    if t<-.05 or t>1.05 or np.hypot(*(m-pts[ea[1]]-t*v))>(wd[a]+wd[b])/2+.3:continue
+    if t<-.05 or t>1.05 or np.hypot(*(m-pts[ea[1]]-t*v))>(wd[a]+wd[b])/2+(3. if twins(ea,eb) else .3):continue
     t=min(1,max(0,t));eq([(ea[1],1-t),(ea[2],t),(eb[1],-.5),(eb[2],-.5)],0,5);tied+=1
 print('tied',tied)
 fork=set(n for n,k in deg.items() if k>=3)

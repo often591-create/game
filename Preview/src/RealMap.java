@@ -15,9 +15,9 @@ final class RealMap extends Board {
  static final long REGION=7000000;
  static final String CREDIT="© OpenStreetMap contributors · Overture · Copernicus DEM";
  // Same order as Real::Places in RealDrive.h.
- static final String[] PLACE={"洪崖洞","千廝門大橋","解放碑","朝天門","東水門大橋","重慶大劇院","人民大禮堂","長江濱江路","黃花園大橋","解放碑地下環道"};
- static final String[] NOTE={"懸崖上的十二層燈火","開上橋，回頭看洪崖洞","鐘樓就在前面的廣場","兩條江在這裡會合","從南岸看渝中半島","江北嘴，對岸是朝天門","三層圓頂的老禮堂","沿著長江的夜路","嘉陵江上的老橋","地底下還有一圈路"};
- static final float[][] AT={{-237,810},{-171,1110},{-372,288},{700,1250},{1000,347},{31,1688},{-2617,761},{763,742},{-1363,1427},{-854,114}};
+ static final String[] PLACE={"洪崖洞","千廝門大橋","解放碑","朝天門","東水門大橋","重慶大劇院","人民大禮堂","長江濱江路","黃花園大橋","解放碑地下環道","菜園壩大橋下層","輕軌高架","長江索道"};
+ static final String[] NOTE={"懸崖上的十二層燈火","開上橋，回頭看洪崖洞","鐘樓就在前面的廣場","兩條江在這裡會合","從南岸看渝中半島","江北嘴，對岸是朝天門","三層圓頂的老禮堂","沿著長江的夜路","嘉陵江上的老橋","地底下還有一圈路","輕軌 3 號線就在旁邊跑","2 號線從頭頂開過去","抬頭看紅色纜車過江"};
+ static final float[][] AT={{-237,810},{-171,1110},{-372,288},{700,1250},{1000,347},{31,1688},{-2617,761},{763,742},{-1363,1427},{-854,114},{-2895,-940},{-2073,1230},{700,63}};
  private static final float M=2.5f; // Metres in one pixel of the drawn map.
  private Bitmap sheet;private String[] names={};float level,x0,x1,z0,z1;
  boolean open;int picked;
