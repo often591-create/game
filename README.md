@@ -2,7 +2,18 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.43（開發中，尚未發布）
+## 原生 Vulkan 0.44（開發中，尚未發布）
+
+- 新增真實重慶：渝中半島與兩江對岸，6 × 4.25 公里，1:1。道路、橋樑、隧道、河岸線和 8,900 多棟建築的位置與輪廓來自公開地圖，地形來自衛星高程。
+- 立體道路分層計算：同一地點上下可有多條路，斜坡會影響車速，高架、隧道和匝道都能開。
+- 洪崖洞、解放碑、人民大禮堂、國泰藝術中心與來福士另外建模。約 670 棟建築使用地圖登記的高度，其餘高度為估計值，外牆為依當地風格生成。
+- 江面改以多層波浪計算，光追會映出對岸的高樓與燈光。
+- 從「城鄉選景」進入，可在地圖上選十個出發點。畫面顯示街名、海拔與上下方的道路層數。
+- 重慶使用獨立的著色器，舊地圖的運算量不變。
+
+地圖資料：© OpenStreetMap contributors、Overture Maps Foundation（ODbL）；高程：Copernicus DEM GLO-30。
+
+## 原生 Vulkan 0.43
 
 - 市區街廓內也能行駛，車輛可開到店面前。只有花台、柱子和建築等可見物體會擋車。
 - 陰影邊緣的顆粒減少。

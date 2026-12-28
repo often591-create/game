@@ -393,7 +393,7 @@ vec3 pane(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
  if(golden)lampTone=vec3(1.,.60,.22);
  // Ceiling light falls off towards the sill, furniture breaks the lower half.
  float inside=mix(.62,(.35+.85*q.y)*(1.-.55*step(q.y,.42)*step(.5,noise(floor(uv*vec2(5.,1.)))))*(1.-.6*shade),fine);
- room+=mix(.33,on,fine)*lampTone*inside*(.34+.42*id)*(1.-.9*day*(1.-.5*overcast));
+ room+=mix(REAL?.62:.33,on,fine)*lampTone*inside*(.34+.42*id)*(REAL?1.+.9*smoothstep(150.,700.,d):1.)*(1.-.9*day*(1.-.5*overcast));
  if(shop){
   float open;
   vec3 inward=vec3(turned?dot(v.xz,wallDir):alongZ?v.z:v.x,v.y,max(.05,abs(dot(v,normal))));

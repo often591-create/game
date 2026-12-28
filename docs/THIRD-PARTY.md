@@ -1,4 +1,22 @@
-# Third-party code
+# Third-party code and data
+
+## Map of Chongqing
+
+`Preview/assets/yuzhong.bin` and `Preview/assets/yuzhong-map.bin` are made by
+`Tests/Tools/real_city.py` from:
+
+- Overture Maps Foundation, release 2026-12-16.0: transportation, buildings and
+  base themes. (c) OpenStreetMap contributors, Overture Maps Foundation.
+  Available under the Open Database License 1.0 (ODbL),
+  https://opendatacommons.org/licenses/odbl/1-0/ . Some buildings come from
+  other sources listed at https://docs.overturemaps.org/attribution/ .
+- Copernicus DEM GLO-30. (c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space
+  GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all
+  rights reserved.
+
+The two files are a derivative database and are offered under the ODbL 1.0 as
+well. Road heights, unknown building heights and facades are estimates and do
+not come from the sources.
 
 ## Snapdragon Game Super Resolution 1
 

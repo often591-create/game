@@ -11,7 +11,7 @@ try{
     python -I Tests/verify.py
     if($LASTEXITCODE){throw 'APK contents mismatch'}
     $info=& "$bin/aapt2.exe" dump badging $apk
-    if($LASTEXITCODE -or !($info -match "name='tw.neondrive' versionCode='43' versionName='0.43'")){throw 'Version mismatch'}
+    if($LASTEXITCODE -or !($info -match "name='tw.neondrive' versionCode='44' versionName='0.44'")){throw 'Version mismatch'}
     $info | Select-String '^(package|sdkVersion|targetSdkVersion|native-code|uses-permission):' | ForEach-Object Line
     & "$bin/zipalign.exe" -c -P 16 4 $apk
     if($LASTEXITCODE){throw 'APK alignment'}
@@ -30,8 +30,9 @@ try{
                !($ir -match 'NoContraction') -or ($ir -match ' Fma ')){throw "$shader visibility arithmetic"}
         }
         $traces=@($ir -match 'OpRayQueryInitializeKHR').Count
-        # Two samples of the sun's disc, one mirror ray, and one for window glass.
-        $expected=switch($shader.Name){'rt.spv'{4} 'rt_road.spv'{3} 'rt_solid.spv'{3} 'rt_control.spv'{2} 'effect_rt.spv'{2} default{0}}
+        # Two samples of the sun's disc, one mirror ray, one for window glass,
+        # and one across the river to the far side of the real city.
+        $expected=switch($shader.Name){'rt.spv'{5} 'rt_road.spv'{4} 'rt_solid.spv'{3} 'rt_control.spv'{2} 'effect_rt.spv'{2} default{0}}
         if($traces -ne $expected){throw "$shader ray query path"}
         $volume=@($ir -match 'OpTypeImage %float 3D').Count
         if(($shader.Name -in 'rt.spv','rt_road.spv','street.frag.spv','sky.spv','effect.spv') -and !$volume){throw "$shader 3D sampler"}
