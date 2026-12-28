@@ -17,6 +17,13 @@ struct Felled {
  static bool holds(const Post& p,const Stream::TileRef& t){return t.lod==0&&t.x==p.ix&&t.z==p.iz&&t.rx==p.rx&&t.rz==p.rz;}
  // Is this triangle a part of the post? In the tile's own coordinates.
  static bool part(const Post& p,const ND::V* v,float bend){
+  if(p.axis==2){
+   for(int k=0;k<3;k++){
+    const float X=v[k].x-p.u,Z=v[k].z-p.v,a=X*p.c-Z*p.s,b=X*p.s+Z*p.c;
+    if(std::abs(a)>std::max(.20f,p.wide+.06f)||std::abs(b)>std::max(.20f,p.deep+.06f)||v[k].y>2.1f||v[k].y<-.4f)return false;
+   }
+   return v[0].kind!=16&&v[0].kind!=14&&v[0].kind!=9&&v[0].kind!=2&&v[0].kind!=10;
+  }
   for(int k=0;k<3;k++){
    const float u=p.axis?v[k].x:v[k].z,out=(p.axis?v[k].z:v[k].x)*p.side-bend;
    if(std::abs(u-p.u)>(p.signal?.36f:.26f))return false;
@@ -26,6 +33,7 @@ struct Felled {
  }
  // How far the street is bent sideways where the post stands.
  static float bend(const Post& p){
+  if(p.axis==2)return 0;
   float x=p.ix*250.f+(p.axis?p.u:0.f),z=p.iz*250.f+(p.axis?0.f:p.u),a=0;const float x0=x,z0=z;
   ND::Bends::pose(x,z,a,p.rx,p.rz);
   return ((p.axis?z-z0:x-x0))*p.side;
@@ -34,10 +42,10 @@ struct Felled {
   const float s=std::sin(angle),c=std::cos(angle),X=v.x-bx,Z=v.z-bz,along=X*p.dx+Z*p.dz;
   const float next=along*c+v.y*s,up=v.y*c-along*s;
   // Swings towards the shops while it falls, so the arm clears the road.
-  const float ox=p.axis?0.f:float(p.side),oz=p.axis?float(p.side):0.f,full=p.signal?1.05f:.20f;
+  const float ox=p.axis?0.f:float(p.side),oz=p.axis?float(p.side):0.f,full=p.axis==2?0.f:p.signal?1.05f:.20f,low=p.axis==2?-.07f:.128f;
   const float yaw=full*angle/Rest*((p.dx*oz-p.dz*ox)>0?1.f:-1.f),cy=std::cos(yaw),sy=std::sin(yaw);
   const float rx=X+p.dx*(next-along),rz=Z+p.dz*(next-along);
-  v.x=bx+rx*cy-rz*sy+p.sx*slide;v.z=bz+rx*sy+rz*cy+p.sz*slide;v.y=std::max(.128f,up+.12f*s);
+  v.x=bx+rx*cy-rz*sy+p.sx*slide;v.z=bz+rx*sy+rz*cy+p.sz*slide;v.y=std::max(low,up+(p.axis==2?.02f:.12f)*s);
   const float n=v.nx*p.dx+v.nz*p.dz,n2=n*c+v.ny*s;
   v.ny=v.ny*c-n*s;
   const float nx=v.nx+p.dx*(n2-n),nz=v.nz+p.dz*(n2-n);v.nx=nx*cy-nz*sy;v.nz=nx*sy+nz*cy;
@@ -51,6 +59,7 @@ struct Felled {
   return any;
  }
  static void base(const Post& p,float b,float& bx,float& bz){
+  if(p.axis==2){bx=p.u;bz=p.v;return;}
   const float out=((p.signal?11.8f:10.84f)+b)*p.side;
   bx=p.axis?p.u:out;bz=p.axis?out:p.u;
  }

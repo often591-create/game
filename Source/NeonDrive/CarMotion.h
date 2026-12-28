@@ -13,6 +13,12 @@ struct CarMotion {
  bool ready=false,wasArc=false,free=false;
  int seen=0;
 
+ // Uneven ground, fixed to the place, so it can be felt more at speed.
+ static float shake(const Game& g,int k){
+  if(g.dirt<.02f)return 0;
+  const float at=float(std::fmod(g.trip,5000.))+(k<2?1.32f:-1.32f),side=k&1?2.1f:0.f;
+  return g.dirt*sat(g.body.pace()/9.f)*(.030f*std::sin(at*1.9f+side)+.022f*std::sin(at*4.3f+side*1.7f)+.012f*std::sin(at*9.1f+side*3.f));
+ }
  // Free steering: the body goes where the physics put it. The camera looks
  // between the nose and the direction of travel, so a drift shows the flank.
  void freely(Game& g,float dt){
@@ -36,14 +42,14 @@ struct CarMotion {
   track=g.heading;x=g.x;z=g.z;speed=g.speed;
   // Each wheel stands on what is under it. The springs take the edge off.
   float h4[4];const float fs=std::sin(g.angle),fc=std::cos(g.angle);
-  for(int k=0;k<4;k++){const float i=k<2?1.32f:-1.32f,j=k&1?.80f:-.80f;h4[k]=WorldDetail::paving(g.x+fs*i+fc*j,g.z+fc*i-fs*j,g.regionX,g.regionZ);}
+  for(int k=0;k<4;k++){const float i=k<2?1.32f:-1.32f,j=k&1?.80f:-.80f;h4[k]=g.height(g.x+fs*i+fc*j,g.z+fc*i-fs*j)+shake(g,k);}
   const float up=.25f*(h4[0]+h4[1]+h4[2]+h4[3]),right=(h4[1]+h4[3]-h4[0]-h4[2])/3.2f,front=(h4[0]+h4[1]-h4[2]-h4[3])/5.28f;
   for(int i=0;i<steps;i++){
    liftRate+=h*(-420.f*(lift-up)-24.f*liftRate);lift+=h*liftRate;
    rockRate+=h*(-380.f*(rock-right)-22.f*rockRate);rock+=h*rockRate;
    nodRate+=h*(-380.f*(nod-front)-22.f*nodRate);nod+=h*nodRate;
   }
-  g.lift=std::max(0.f,lift);
+  g.lift=lift;
   g.slip=0;g.look=view;g.lean=lean+rock;g.dive=dive-nod;g.wheels=b.lock;
  }
  void tick(Game& g,float dt,float steer){

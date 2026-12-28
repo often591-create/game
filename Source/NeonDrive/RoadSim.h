@@ -3,6 +3,7 @@
 #include "World.h"
 #include <array>
 #include "Bends.h"
+#include "Wild.h"
 #include "Gearbox.h"
 #include "Chassis.h"
 #include "TrafficClock.h"
@@ -661,10 +662,89 @@ struct Game {
   track=rad(road);offset=off;
   if(turned){checkAfter=0;regroup();}
  }
- int hops=0;float hop=0,raised=0,lift=0;
+ int hops=0;float hop=0,raised=0,lift=0,dirt=0,escape=1,backing=0,retry=0;int attempts=0;bool soaked=false;
+ // Whether the kerbs of a street or a barrier hold the car here.
+ bool confined(float X,float Z)const{
+  if(!Wild::open(X,Z,regionX,regionZ))return true;
+  float off,road,half;roadAt(X,Z,off,road,half,regionX,regionZ);
+  if(std::abs(off)>10.4f)return false;
+  if(Wild::fenced(X,Z,regionX,regionZ))return true;
+  const float lx=X-off*std::cos(road),lz=Z+off*std::sin(road);
+  return WorldDetail::district(lx,lz,regionX,regionZ)>=0||
+   !Wild::open(lx+12*std::cos(road),lz-12*std::sin(road),regionX,regionZ)||!Wild::open(lx-12*std::cos(road),lz+12*std::sin(road),regionX,regionZ);
+ }
+ // Height of the ground under a point of the straightened world.
+ float height(float X,float Z,bool* wet=nullptr)const{
+  if(wet)*wet=false;
+  float off,road,half;roadAt(X,Z,off,road,half,regionX,regionZ);
+  if(std::abs(off)<10.05f)return 0;
+  if(!Wild::open(X,Z,regionX,regionZ))return WorldDetail::paving(X,Z,regionX,regionZ);
+  if(std::abs(off)<10.4f)return 0;
+  const auto b=Bends::sample(X,Z,regionX,regionZ);
+  return Wild::ground(X+b.x,Z+b.z,regionX,regionZ,wet);
+ }
+ // Off the road: softer ground, and trees, rocks, walls and houses.
+ void wild(float dt,float steer,bool gas,double& X,double& Z){
+  float off,road,half;roadAt(float(X),float(Z),off,road,half,regionX,regionZ);
+  const float soft=sat((std::abs(off)-9.6f)/1.6f);
+  dirt+=(soft-dirt)*std::min(1.f,dt*8.f);
+  if(std::abs(off)<8.f)return;
+  bool wet=false;const float now=height(float(X),float(Z),&wet);soaked=wet&&soft>0;
+  if(std::abs(now-raised)>.12f){hops++;hop=std::min(1.f,.15f+body.pace()/60.f);body.u*=.985f;}
+  raised=now;
+  body.u*=std::exp(-(.085f*dirt+(wet?.75f:0.f))*dt);
+  // Soft ground takes more the faster the wheels plough through it.
+  body.u-=std::copysign(std::min(std::abs(body.u),std::min(8.5f,.0021f*body.u*body.u)*dirt*dt),body.u);
+  const auto bend=Bends::sample(float(X),float(Z),regionX,regionZ);
+  const float s=std::sin(heading),c=std::cos(heading);
+  const float gx=float(X)+bend.x,gz=float(Z)+bend.z;float mx=0,mz=0,crops=0;
+  Wild::around(gx,gz,60.f,regionX,regionZ,[&](const Wild::Land& l,float ox,float oz){
+   for(const auto& t:l.things){
+    const float X0=gx+mx-ox-t.x,Z0=gz+mz-oz-t.z,far=t.hw+t.hd+3.4f;
+    if(std::abs(X0)>far||std::abs(Z0)>far)continue;
+    float best=0,nx=0,nz=0,arm=0;
+    for(int i=-1;i<=1;i++){
+     float a,b;const float d=Wild::touch(t,X0+s*1.22f*i,Z0+c*1.22f*i,.96f,a,b);
+     if(d>best){best=d;nx=a;nz=b;arm=1.22f*i;}
+    }
+    if(best<=0)continue;
+    if(t.shape==Wild::Crop){crops=1;continue;}
+    if(t.shape==Wild::Loose){
+     Fallen n;n.ix=l.ix;n.iz=l.iz;n.rx=l.rx;n.rz=l.rz;n.axis=2;n.u=t.x-l.ix*250.f;n.v=t.z-l.iz*250.f;
+     n.wide=t.hw;n.deep=t.hd;n.s=t.s;n.c=t.c;
+     if(down(n))continue;
+     const float way=body.u<0?-1.f:1.f;n.dx=s*way;n.dz=c*way;n.sx=n.dx;n.sz=n.dz;n.pace=body.pace();n.slide=.4f+.05f*std::min(n.pace,40.f);
+     fallen[felled++%Posts]=n;body.u*=.965f;hops++;hop=std::min(1.f,.3f+n.pace/50.f);
+     continue;
+    }
+    const float push=std::min(best,.22f+body.pace()*dt);mx+=nx*push;mz+=nz*push;
+    // Only the speed into it is lost. A glancing touch slides along.
+    const float vX=body.u*s+body.w*c,vZ=body.u*c-body.w*s,into=-(vX*nx+vZ*nz);
+    if(into>0){
+     const float ax=vX+nx*into*1.06f,az=vZ+nz*into*1.06f,rub=1.f-.10f*std::min(1.f,into/8.f);
+     body.u=(ax*s+az*c)*rub;body.w=(ax*c-az*s)*rub*.7f;
+     const float side=nx*c-nz*s;
+     body.r=body.r*.5f+sat(side*arm*into*.10f,-1.1f,1.1f);
+     escape=side<0?-1.f:side>0?1.f:escape;
+     if(into>1.8f)knock(into,-nx,-nz);else if(body.pace()>4.f)scraping=true;
+    }
+    // Rolling against something thin: slip past it to the freer side.
+    if(gas&&body.pace()<4.f&&t.hw+t.hd<3.f){
+     const float way=std::abs(steer)>.25f?std::copysign(1.f,steer):escape;
+     mx+=c*way*1.6f*dt;mz-=s*way*1.6f*dt;
+    }
+   }
+  });
+  if(crops>0)body.u*=std::exp(-.28f*dt);
+  if(mx!=0||mz!=0){
+   const float det=1.f/std::max(.2f,1.f-bend.dx*bend.dz);
+   X+=(mx-bend.dx*mz)*det;Z+=(mz-bend.dz*mx)*det;
+  }
+ }
  // Climbing the kerb jolts the car and costs a little speed. Lamp posts stop
  // it: head on they stop it dead, off the corner they turn it aside.
  void pavement(float dt,float steer,bool gas,double& X,double& Z){
+  if(!Wild::open(float(X),float(Z),regionX,regionZ))soaked=false;else return;
   const float f=std::sin(angle),g=std::cos(angle);
   float high=0;
   for(int i:{-1,1})for(int j:{-1,1})high+=.25f*WorldDetail::paving(float(X)+f*1.32f*i+g*.80f*j,float(Z)+g*1.32f*i-f*.80f*j,regionX,regionZ);
@@ -704,11 +784,22 @@ struct Game {
   });
  }
  // Posts driven down, the oldest forgotten first. By then it is far behind.
- struct Fallen:WorldDetail::PostRef {float dx=0,dz=1,sx=0,sz=0,slide=0,pace=0;};
+ struct Fallen:WorldDetail::PostRef {
+  float dx=0,dz=1,sx=0,sz=0,slide=0,pace=0;
+  // Axis 2: a small thing in the country, at u, v in its tile.
+  float v=0,wide=0,deep=0,s=0,c=1;
+ };
  static constexpr int Posts=96;
  std::array<Fallen,Posts> fallen{};int felled=0;
  bool down(const WorldDetail::PostRef& p)const{
-  for(int i=0;i<std::min(felled,Posts);i++)if(fallen[i].same(p))return true;
+  for(int i=0;i<std::min(felled,Posts);i++)if(fallen[i].axis<2&&fallen[i].same(p))return true;
+  return false;
+ }
+ bool down(const Fallen& p)const{
+  for(int i=0;i<std::min(felled,Posts);i++){
+   const auto& o=fallen[i];
+   if(o.axis==2&&o.ix==p.ix&&o.iz==p.iz&&o.rx==p.rx&&o.rz==p.rz&&std::abs(o.u-p.u)<.3f&&std::abs(o.v-p.v)<.3f)return true;
+  }
   return false;
  }
  // It breaks at the foot. Hit fast it topples back over the car, hit slowly it
@@ -726,6 +817,7 @@ struct Game {
  }
  float kerbTime=0,kerbSide=0,quiet=0,pushing=0,pinned=0;
  void freeStep(float dt,float steer,bool gas,bool brake,bool hand){
+  const float asked=steer;const bool pedal=gas;
   const auto& car=profile();
   if(!rolling){
    rolling=true;turn=0;radius=0;vx=0;
@@ -733,9 +825,16 @@ struct Game {
    driftTime=driftScore=driftGap=0;
   }
   body.car=model;body.u=speed;
-  body.rubber=1.f+.055f*parts.tyres;body.keen=1.f+.10f*parts.chassis;
+  body.rubber=(1.f+.055f*parts.tyres)*(1.f-.27f*dirt);body.keen=1.f+.10f*parts.chassis;
   const float pull=1.f+.085f*parts.engine,reach=1.f+.035f*parts.engine,stopping=car.braking*(1.f+.10f*parts.brakes);
   float thrust=0,stop=0;
+  retry=std::max(0.f,retry-dt);
+  // Nose against a tree with the throttle held: roll back and turn away.
+  if(backing>0&&(!gas||brake||dirt<.3f))backing=0;
+  if(backing>0){
+   backing-=dt;gas=false;steer=-escape;
+   if(body.u>-4.2f)thrust=-9.f;
+  }else
   if(brake&&body.u<=.4f&&!gas){
    // Held at a standstill, the pedal selects reverse.
    brakeTime+=dt;
@@ -771,7 +870,7 @@ struct Game {
   if(body.pace()<.12f&&!gas&&(thrust==0)){body.u=body.w=body.r=0;}
   parked=std::abs(body.u)<.12f&&!gas;
   // With the wheel let go, a nearly straight car settles onto the road.
-  if(std::abs(steer)<.07f&&body.u>8.f&&std::abs(body.angle())<.08f){
+  if(std::abs(steer)<.07f&&body.u>8.f&&std::abs(body.angle())<.08f&&std::abs(offset)<10.f){
    const float astray=rad(track-angle);
    if(std::abs(astray)<.24f)heading+=sat(astray*1.5f,-.16f,.16f)*dt;
   }
@@ -787,8 +886,19 @@ struct Game {
   float hx,hz;flat(std::sin(heading),std::cos(heading),hx,hz);
   angle=std::atan2(hx,hz);
   float nx,nz;
-  const float over=overKerb(float(X),float(Z),angle,nx,nz,true);
   scraping=false;
+  // In open country nothing but the things that stand there is in the way.
+  const bool held=confined(float(X),float(Z));
+  if(held&&!Wild::open(float(X),float(Z),regionX,regionZ)&&Wild::open(float(sx),float(sz),regionX,regionZ)){
+   float off,road,half;roadAt(float(X),float(Z),off,road,half,regionX,regionZ);
+   if(std::abs(off)>13.5f){
+    // The shore, or the back of a town: no way in except by the road.
+    if(body.pace()>3.f)knock(body.pace()*.6f,std::sin(angle),std::cos(angle));
+    X=sx;Z=sz;body.u*=-.15f;body.w=body.r=0;
+   }
+  }
+  if(!held)wild(dt,steer,gas,X,Z);else dirt=std::max(0.f,dirt-4.f*dt);
+  const float over=held?overKerb(float(X),float(Z),angle,nx,nz,true):-1.f;
   if(over>0){
    X-=nx*over;Z-=nz*over;
    // The kerb's direction as drawn.
@@ -824,8 +934,25 @@ struct Game {
   }
   // A last resort that needs no reason: whoever holds the throttle for most of
   // a second without moving is eased back towards the lane, facing along it.
-  pinned=gas&&!brake&&body.pace()<.8f?pinned+dt:std::max(0.f,pinned-dt*3.f);
-  if(pinned>.7f){
+  if(!held&&pedal&&!brake&&backing<=0){
+   pinned=body.pace()<1.f?pinned+dt:std::max(0.f,pinned-dt*2.f);
+   if(pinned>.65f){
+    // Twice in a row at the same spot: try the other side, and further.
+    const bool again=retry>0;
+    if(again)escape=-escape;else if(std::abs(asked)>.25f)escape=std::copysign(1.f,asked);
+    backing=again?1.7f:1.05f;retry=6.f;pinned=0;
+    attempts=again?attempts+1:0;
+    if(attempts>=3){
+     // Wedged for good: back to the nearest road.
+     float off,road,half;roadAt(float(X),float(Z),off,road,half,regionX,regionZ);
+     const float way=std::cos(heading-road)<0?road+RoadPi:road,keep=std::cos(way-road)*3.f;
+     X-=(off-keep)*std::cos(road);Z+=(off-keep)*std::sin(road);
+     heading=Bends::sample(float(X),float(Z),regionX,regionZ).heading(way);angle=way;
+     backing=retry=0;attempts=0;dirt=0;body.u=2;body.w=body.r=0;
+    }
+   }
+  }else if(held)pinned=gas&&!brake&&body.pace()<.8f?pinned+dt:std::max(0.f,pinned-dt*3.f);
+  if(held&&pinned>.7f){
    float off,road,half;roadAt(float(X),float(Z),off,road,half,regionX,regionZ);
    const float way=std::cos(angle-road)<0?road+RoadPi:road,step=(off<0?1.f:-1.f)*std::min(2.4f*dt,std::abs(off));
    X+=step*std::cos(road);Z-=step*std::sin(road);

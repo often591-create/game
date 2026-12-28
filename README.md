@@ -2,7 +2,13 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.40（開發中，尚未發布）
+## 原生 Vulkan 0.41（開發中，尚未發布）
+
+- 可以離開馬路。郊外的草地、沙漠、農田和水田都能開，樹木、岩石和房屋會擋車，柵欄和路標撞得倒。
+- 市區路緣改為真實高度，車輛能開上人行道，行人會讓開。路燈和號誌桿撞擊後會倒下。
+- 地標廣場、環線、橋樑和山路護欄仍會擋車。
+
+## 原生 Vulkan 0.40
 
 - 街邊店面有立體的室內：咖啡店、書店、便利商店、花店、麵館、服飾店，各有陳設、客人和櫥窗霓虹。
 - 店家依時間開關燈，便利商店整夜營業。

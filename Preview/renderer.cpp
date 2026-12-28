@@ -1251,7 +1251,7 @@ struct Renderer {
   view.boosting|=backfire;
   const size_t bodyAt=vertices.size();
   playerMesh(view,vertices,primaryCache);
-  if(view.lift>.001f&&!preview)for(size_t i=bodyAt;i<vertices.size();i++)vertices[i].y+=view.lift;
+  if(std::abs(view.lift)>.001f&&!preview)for(size_t i=bodyAt;i<vertices.size();i++)vertices[i].y+=view.lift;
   repaint(vertices,bodyAt,std::clamp(view.model,0,15));
   std::vector<V> jets;
   if(view.boosting&&!preview){

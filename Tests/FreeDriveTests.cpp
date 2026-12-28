@@ -51,7 +51,7 @@ int main(){
    g.step(H,steer,gas,brake,hand);m.tick(g,H,steer);
    CHECK(sane(g)&&std::isfinite(g.look)&&std::abs(g.look)<=.86f&&std::abs(g.lean)<.3f);
    if(rx==g.regionX&&rz==g.regionZ){const float d=std::hypot(g.x-x,g.z-z);CHECK(d<4.f);metres+=d;}
-   float nx,nz;const float over=g.overKerb(g.x,g.z,g.angle,nx,nz);
+   float nx,nz;const float over=g.confined(g.x,g.z)?g.overKerb(g.x,g.z,g.angle,nx,nz,true):0.f;
    CHECK(over<.35f);
    drift=std::max(drift,g.driftScore);
   }
