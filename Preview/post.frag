@@ -107,7 +107,7 @@ float solarShafts(out float veil){
   if(at.y>horizon)continue;
   vec4 tap=sceneAt(at);
   float glow=dot(tap.rgb,vec3(.57,.32,.11));
-  sum+=smoothstep(.5,.91,glow)*smoothstep(.928,.962,tap.a)*(.25+t);
+  sum+=smoothstep(.74,.99,glow)*smoothstep(.928,.962,tap.a)*(.25+t);
  }
  return sum/36.;
 #endif
@@ -115,7 +115,7 @@ float solarShafts(out float veil){
 vec3 solarScatter(vec3 rgb){
  float veil,amount=solarShafts(veil);
  vec3 gold=mix(vec3(1.,.626,.23),vec3(1.,.92,.73),smoothstep(.39,.81,pc.climate.x));
- return rgb+gold*(1.-rgb*.84)*veil*amount*.56;
+ return rgb+gold*(1.-rgb*.84)*veil*amount*.46;
 }
 // Only the sky writes 246 to the auxiliary UNORM channel. Reject buildings,
 // moving cars and silhouettes both here and in the previous view.
@@ -137,10 +137,16 @@ vec3 stableSky(vec4 current,vec3 lo,vec3 hi){
  float blend=.42*(1.-smoothstep(.027,.096,max(delta.r,max(delta.g,delta.b))));
  return mix(current.rgb,clamp(history.rgb,min(lo,current.rgb),max(hi,current.rgb)),blend);
 }
+// What a pixel has to spare, in its own colour. Taken channel by channel, a
+// pale blue sky would only spill blue and turn violet.
+vec3 over(vec3 c){
+ float m=max(c.r,max(c.g,c.b));
+ return c*(max(m-.69,0.)/max(m,.001));
+}
 // Light spilling from bright pixels, before it is added to the image.
 vec3 spill(vec2 d,vec3 l,vec3 r,vec3 t,vec3 b){
  vec2 dx=vec2(d.x,0.),dy=vec2(0.,d.y),a=vec2(d.x,-d.y);
- vec3 glow=(max(l-.69,0.)+max(r-.69,0.)+max(t-.69,0.)+max(b-.69,0.))*1.52;
+ vec3 glow=(over(l)+over(r)+over(t)+over(b))*1.52;
  glow+=bloom(d*2.54,a*2.54,.73)*.92+bloom(dx*8.,dy*8.,.72)*.56;
  glow+=bloom(dx*2.,dy*2.,.71)*.27+bloom(d*5.65,a*5.65,.72)*.25;
  return glow*(.85*.155);

@@ -18,7 +18,7 @@ float fb(vec2 p){
 // night the car's own lamps, red behind and white in front.
 vec3 waterLight(float night){
  float dusk=smoothstep(0.,.36,pc.climate.x),overcast=clamp(pc.cycle.y,0.,1.);
- vec3 c=mix(vec3(.60,.50,.56)*(.35+.65*dusk),vec3(.68,.73,.78),1.-night);
+ vec3 c=mix(vec3(.58,.555,.55)*(.35+.65*dusk),vec3(.68,.73,.78),1.-night);
  c=mix(vec3(.105,.115,.155),c,max(dusk,1.-night))*(1.-.16*overcast);
  vec3 v=normalize(pos-pc.eye.xyz);
  if(pc.sunlight.w>0.)c+=vec3(1.,.80,.56)*pow(max(0.,dot(v,pc.sunlight.xyz)),7.)*dusk*(1.-overcast)*.40;

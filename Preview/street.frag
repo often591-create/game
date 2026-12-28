@@ -55,24 +55,43 @@ vec3 rings(vec2 p,float t){
  }
  return sum;
 }
+// Colours of the air, taken from the atmosphere in Clouds.glsl at nine heights
+// of the sun: the horizon away from it, what is added towards it, the whole
+// dome, and direct sunlight. Tests/Tools/sky_table.py prints them.
+const vec3 airSide[9]=vec3[9](vec3(0.,0.,0.),vec3(.312,.286,.319),vec3(.417,.381,.430),vec3(.603,.448,.463),vec3(.757,.657,.569),vec3(.731,.727,.704),vec3(.722,.775,.798),vec3(.714,.795,.833),vec3(.679,.781,.838));
+const vec3 airWarm[9]=vec3[9](vec3(.045,.026,.010),vec3(.064,.026,.006),vec3(.178,.067,.021),vec3(.359,.221,.054),vec3(.242,.320,.227),vec3(.268,.263,.235),vec3(.267,.204,.154),vec3(.171,.118,.083),vec3(.041,.034,.026));
+const vec3 airDome[9]=vec3[9](vec3(0.,0.,0.),vec3(.117,.147,.210),vec3(.204,.229,.308),vec3(.345,.318,.411),vec3(.394,.405,.514),vec3(.380,.441,.565),vec3(.382,.473,.614),vec3(.371,.480,.630),vec3(.389,.511,.671));
+const vec3 airBeam[9]=vec3[9](vec3(1.000,.036,0.),vec3(1.000,.036,0.),vec3(1.000,.036,0.),vec3(1.000,.072,0.),vec3(1.000,.389,.127),vec3(1.000,.599,.365),vec3(1.000,.744,.564),vec3(1.000,.842,.716),vec3(1.000,.916,.842));
+const float airAt[9]=float[9](-.20,-.13,-.07,-.01,.05,.13,.25,.45,.90);
+// The sun's real height, also below the horizon when the moon is the light.
+float sunY,night;vec3 trueSun;
+int airStep;float airMix;vec3 now_airSide,now_airWarm,now_airDome,now_airBeam;
+void readAir(){
+ float turn=(pc.cycle.x-6.)*.26179939,a=sin(turn);
+ trueSun=normalize(vec3(cos(turn),a*.86+.132,-.49*abs(a)));
+ sunY=trueSun.y;night=1.-smoothstep(-.17,-.03,sunY);
+ airStep=0;for(int i=1;i<8;i++)if(sunY>airAt[i])airStep=i;
+ airMix=clamp((sunY-airAt[airStep])/(airAt[airStep+1]-airAt[airStep]),0.,1.);
+ now_airSide=mix(airSide[airStep],airSide[airStep+1],airMix);now_airWarm=mix(airWarm[airStep],airWarm[airStep+1],airMix);
+ now_airDome=mix(airDome[airStep],airDome[airStep+1],airMix);now_airBeam=mix(airBeam[airStep],airBeam[airStep+1],airMix);
+}
+#define AIR(t) now_##t
 vec3 haze(float toward){
- vec3 twilight=mix(vec3(.648,.451,.438),vec3(.392,.276,.464),evening);
- vec3 air=mix(vec3(.034,.075,.157),twilight,dusk);
- air=mix(air,vec3(.665,.750,.825),day);
- air+=mix(vec3(.19,.24,.36),vec3(.59,.168,.022),dusk)*toward;
+ vec3 air=AIR(airSide)*(1.-.35*night)+vec3(.034,.075,.157)*night;
+ air+=(AIR(airWarm)*1.15+vec3(.19,.24,.36)*night)*toward;
  return mix(air,vec3(.115,.188,.292)+vec3(.45,.455,.452)*light,overcast*.58);
 }
 #include "Clouds.glsl"
 // Surfaces are lit in linear light and mapped to the display once at the end.
 // Albedo, sky and reflection colours are display values, so square them first.
 vec3 sunLight(){
- vec3 c=mix(vec3(2.5,1.06,.36),vec3(3.05,2.78,2.36),day)*dusk;
+ vec3 c=mix(AIR(airBeam),vec3(1.),.10)*mix(2.6,3.05,day)*dusk;
  if(pc.sunlight.w<0.)c=vec3(.052,.082,.155);
  return c*keyPower*(1.-.9*overcast);
 }
 vec3 skyLight(){
- vec3 c=mix(vec3(.029,.044,.088),mix(vec3(.30,.27,.33),vec3(.25,.185,.30),evening),dusk);
- c=mix(c,vec3(.60,.685,.81),day);
+ vec3 dome=AIR(airDome);
+ vec3 c=dome*mix(.66,1.34,day)*smoothstep(-.20,.02,sunY)+vec3(.029,.044,.088)*night;
  return mix(c,vec3(dot(c,vec3(.3,.5,.2)))*vec3(1.07,1.11,1.16),overcast*.75);
 }
 // Light arriving at a surface from the sky above and the ground below.
@@ -300,6 +319,19 @@ vec3 store(vec2 wall,vec3 ray,float seed,float width,out float open){
 // Curtain walls and punched windows. Floors are 3.3 m high. Everything finer
 // than a pixel fades to its average, so distant towers stay calm in motion.
 // Returns a display colour; lit is the light reaching the facade.
+// What nearby glass really faces, traced by main() for surfaces in view.
+vec4 facedBy=vec4(0.);
+// Panes never hang perfectly true. Each mirrors a slightly different spot.
+vec3 paneTilt(vec3 p,vec3 normal,vec3 c,out bool glass){
+ bool alongZ=abs(normal.x)>.5;
+ vec2 wall=vec2(alongZ?p.z:p.x,p.y);
+ const bool shop=p.y<4.4,narrow=noise(floor(p.xz*.0125)+c.rg*7.)>.42;
+ vec2 uv=wall/(shop?vec2(3.4,4.4):vec2(narrow?1.62:2.7,3.3)),tile=floor(uv),edge=min(uv-tile,1.-uv+tile);
+ // Frames, slabs and walls between the panes mirror nothing.
+ glass=shop?edge.y>.09:narrow?edge.y>.155&&edge.x>.03:edge.x>.16&&edge.y>.21;
+ vec2 lean=vec2(noise(tile+3.7),noise(tile.yx*1.9+8.1))-.5;
+ return normalize(normal+.011*(alongZ?vec3(0.,lean.y,lean.x):vec3(lean.x,lean.y,0.)));
+}
 vec3 pane(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
  bool alongZ=abs(normal.x)>.5;
  vec2 wall=vec2(alongZ?p.z:p.x,p.y);
@@ -334,6 +366,7 @@ vec3 pane(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
  // Opposite buildings block the lower part of the reflected sky.
  mirror*=mix(.34,1.,smoothstep(-.02,.24,r.y+p.y*.004));
  mirror+=sunLight()*pow(max(dot(r,sunDir),0.),260.)*3.;
+ mirror=mix(mirror,facedBy.rgb*facedBy.rgb,facedBy.a);
  float shade=step(.55,id2)*smoothstep(.62-.4*id,.66-.4*id,q.y);
  vec3 room=vec3(.014,.018,.024)+shade*.10*lit*fine;
  float hours=smoothstep(4.,8.,pc.cycle.x)*(1.-smoothstep(21.,24.,pc.cycle.x));
@@ -378,9 +411,13 @@ bool bounce(vec3 start,vec3 dir,out vec3 result){
  result=mix(c,haze(.2),1.-exp(-.004*t));
  return true;
 }
-float shadow(vec3 origin){
+// The sun is a disc, so an edge blurs with its distance from the ground. One
+// ray per pixel towards a point of the disc, another every frame.
+float shadow(vec3 origin,vec2 disc){
  rayQueryEXT rq;
- rayQueryInitializeEXT(rq,city,gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,255u,origin,.05,sunDir,186.);
+ vec3 side=normalize(vec3(sunDir.z,0.,-sunDir.x)+vec3(1e-4,0.,0.));
+ vec3 to=normalize(sunDir+side*disc.x+cross(sunDir,side)*disc.y);
+ rayQueryInitializeEXT(rq,city,gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,255u,origin,.05,to,186.);
  while(rayQueryProceedEXT(rq)){}
  return rayQueryGetIntersectionTypeEXT(rq,true)==gl_RayQueryCommittedIntersectionNoneEXT?1.:0.;
 }
@@ -470,6 +507,7 @@ void main(){
  keyPower=abs(pc.sunlight.w);
  overcast=pc.cycle.y;
  evening=smoothstep(10.,16.,pc.cycle.x);
+ readAir();
 #ifdef EFFECT_PROBE
  {
  // Separate 64x64 diagnostic target. Never sample or modify the displayed image.
@@ -487,7 +525,7 @@ void main(){
   if(effect==2){
    bool found=bounce(origin,dir,hit);
    frag=vec4(found?hit:vec3(0.),1.);
-  }else frag=vec4(vec3(shadow(origin)),1.);
+  }else frag=vec4(vec3(shadow(origin,vec2(0.))),1.);
  }
 #endif
  return;
@@ -589,7 +627,14 @@ void main(){
  // anyone could see. Nearby shadows fade out with it and are not traced.
  const float edged=1.-smoothstep(.90,.985,overcast);
  if(edged>0.&&moonlit>.01&&pc.params.x>.5&&d<pc.params.y&&cloudSun>.003&&(road||(highlight>.0&&mat<20u&&mat!=3u))){
-  float direct=shadow(pos+(mat==7u||mat==4u?face*.06:N*(road?.03:.034)));
+  // Interleaved noise over the disc. Two opposite samples close by, where the
+  // eye would catch the grain.
+  vec3 from=pos+(mat==7u||mat==4u?face*.06:N*(road?.03:.034));
+  float seed=fract(52.982919*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))+.3819*mod(floor(pc.lens.z*60.),8.)));
+  float turn=6.2831853*seed,wide=.0050*sqrt(fract(seed*7.31+.21));
+  vec2 disc_=wide*vec2(cos(turn),sin(turn));
+  float direct=shadow(from,disc_);
+  if(d<11.)direct=.5*(direct+shadow(from,-disc_.yx*vec2(1.,-1.)));
   direct=mix(1.,direct,edged*(pc.sunlight.w<0.?min(1.,moonlit*1.2):1.));
   if(road)roadVisibility*=direct;
   else{highlight*=direct;cloudSun*=direct;}
@@ -774,6 +819,14 @@ void main(){
  }else if(mat==1u){
   ao=mix(.62,1.,smoothstep(0.,5.,world.y));
   vec3 lit=ambientLight(N,up,sunE)*ao+sunE*facing+vec3(1.,.72,.46)*(.030+.17*exp(-max(world.y,0.)*.16))*lamps;
+#ifdef RAYS
+  // The street, its cars and its neon in the glass across the pavement.
+  if(pc.params.x>.5&&d<72.&&world.y<17.){
+   vec3 seen;bool glass;
+   vec3 tilted=paneTilt(world,N,col,glass);
+   if(glass&&bounce(pos+N*.09,reflect(v,tilted),seen))facedBy=vec4(seen,(1.-smoothstep(48.,72.,d))*(1.-smoothstep(12.,17.,world.y)));
+  }
+#endif
   spec=pane(world,N,col,v,lit,d);
   alb*=.12;
  }else if(mat>=20u&&mat<=25u){

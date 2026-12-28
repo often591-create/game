@@ -2,7 +2,13 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.41（開發中，尚未發布）
+## 原生 Vulkan 0.42（開發中，尚未發布）
+
+- 天空改以大氣散射計算，包含空氣分子、塵埃和臭氧。日出、日落與日落後的餘光依太陽高度變化，霧、雲、地面光線和倒影使用相同的顏色。
+- 開啟光追時，近處低樓層的窗戶和店面櫥窗會反射街道、車輛和招牌。陰影邊緣隨距離變柔。
+- 光暈保留原本的顏色。
+
+## 原生 Vulkan 0.41
 
 - 可以離開馬路。郊外的草地、沙漠、農田和水田都能開，樹木、岩石和房屋會擋車，柵欄和路標撞得倒。
 - 市區路緣改為真實高度，車輛能開上人行道，行人會讓開。路燈和號誌桿撞擊後會倒下。

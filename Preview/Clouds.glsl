@@ -71,22 +71,56 @@ float shafts(vec3 eye,vec3 v,float endKm,float jitter){
  }
  return sum*(1.-delta);
 }
-// Optical depths approximate an exponential 8 km molecular atmosphere
-// and a shorter aerosol layer. RGB Rayleigh coefficients are per km.
-vec3 airScatter(float h,float mu,vec3 source){
- vec3 molecular=vec3(.0058,.0135,.0331);
- float hazeDepth=.004+.009*overcast;
- float mass=1./sqrt(h*h+.0019);
- vec3 rayleigh=molecular*8.;
- float mie=hazeDepth*1.25;
- vec3 loss=rayleigh+mie;
- vec3 visibility=exp(-loss*mass);
- float g=.76;
- float phase=(1.-g*g)/pow(max(.012,1.+g*g-2.*g*mu),1.5);
- float angular=.75*(1.+mu*mu);
- vec3 column=(rayleigh*angular+mie*phase)/loss;
- vec3 sun=exp(-loss/max(.045,sunDir.y));
- return (1.-visibility)*column*(sun*source+.12);
+// The atmosphere, as it is: air that thins out over 8 km, dust over 1.2 km and
+// ozone around 25 km, on a round earth. Coefficients per kilometre.
+const float earth=6360.;
+const vec3 airR=vec3(.0058,.0135,.0331),ozone=vec3(.0011,.0032,.00015);
+// Length of air towards the sun in units of its scale height (Chapman).
+float column(float x,float c){
+ float k=sqrt(x*1.5707963),up=k/((k-1.)*abs(c)+1.);
+ if(c>=0.)return up;
+ float x0=sqrt(max(0.,1.-c*c))*x;
+ return 2.*sqrt(x0*1.5707963)*exp(min(x-x0,50.))-up;
+}
+vec3 sunThrough(float h,float c,float dust){
+ float r=earth+h,air=8.*exp(-h*.125)*column(r*.125,c),mie=1.2*exp(-h/1.2)*column(r/1.2,c);
+ float s=sqrt(max(0.,1.-c*c))*r/(earth+25.);
+ float o3=15./sqrt(max(.0025,1.-s*s))*(h<25.?1.:exp((25.-h)*.125));
+ return exp(-min(vec3(80.),air*airR+mie*dust*.0044+o3*ozone));
+}
+// Exposure follows the light the way eyes do, so dusk is dim but not black.
+float adapted(){
+ float y=sunY;
+ float e=y<-.09?mix(1.95,1.53,clamp((y+.16)/.07,0.,1.)):
+         y<-.025?mix(1.53,.99,(y+.09)/.065):y<.04?mix(.99,.41,(y+.025)/.065):
+         y<.13?mix(.41,0.,(y-.04)/.09):mix(0.,-.25,clamp((y-.13)/.25,0.,1.));
+ return 1.15*exp(e);
+}
+// Sunlight scattered into the view, as a display colour.
+vec3 atmosphereSeen(vec3 v){
+ float y=max(v.y,0.),mu=clamp(dot(v,trueSun),-1.,1.),low=clamp((.42-sunY)/.42,0.,1.);
+ float dust=1.1+low*mix(1.3,2.4,evening)+3.*overcast;
+ vec3 sum=vec3(0.);
+ if(sunY>-.21){
+  const float r0=earth+.15;float b=r0*y,end=sqrt(b*b+(earth+70.)*(earth+70.)-r0*r0)-b;
+  float g=.80,rayleigh=.0596831*(1.+mu*mu);
+  float mie=.1193662*(1.-g*g)*(1.+mu*mu)/((2.+g*g)*pow(max(.001,1.+g*g-2.*g*mu),1.5))*.0013;
+  vec3 depth=vec3(0.);float last=0.;const int steps=8;
+  for(int i=0;i<steps;i++){
+   float t1=end*pow(float(i+1)/float(steps),2.2),t=.5*(last+t1),ds=t1-last;last=t1;
+   float r=sqrt(r0*r0+t*t+2.*t*b),h=r-earth,air=exp(-h*.125),haze_=exp(-h/1.2)*dust;
+   vec3 loss=(air*airR+haze_*.0044+max(0.,1.-abs(h-25.)/15.)*ozone)*ds;
+   sum+=exp(-depth-.5*loss)*ds*(air*rayleigh*airR+haze_*mie)*sunThrough(h,(r0*trueSun.y+t*mu)/r,dust);
+   depth+=loss;
+  }
+  sum*=20.;
+ }
+ // Light scattered many times is blue and outlasts the sun.
+ float after=pow(clamp((sunY+.20)/.42,0.,1.),1.7);
+ sum+=vec3(.052,.100,.223)*(.55+.9*exp(-y*5.))*after;
+ sum+=vec3(.10,.055,.02)*exp(-y*9.)*max(0.,1.-abs(sunY-.05)/.22);
+ sum*=adapted();
+ return sqrt(1.-exp(-sum*(1.+.1*sum)));
 }
 // Matches CloudPass::View. origin: km and wind seconds of the older and newer
 // dome. info: older layer, newer layer, blend, filled.
@@ -135,26 +169,25 @@ vec3 sky(vec3 v){
   if(h<ridge-.002)return farAir*.82;
 #endif
  }
- vec3 top=mix(vec3(.006,.011,.056),mix(vec3(.088,.206,.393),vec3(.138,.069,.247),evening),dusk);
- top=mix(top,vec3(.070,.255,.535),day);
- vec3 rim=mix(vec3(.055,.115,.229),mix(vec3(1.,.69,.334),vec3(1.,.307,.155),evening),dusk);
- rim=mix(rim,vec3(.745,.825,.890),day);
- vec3 c=mix(rim,top,smoothstep(-.045,.54,h));
+ vec3 rim=AIR(airSide)*(1.-.35*night)+vec3(.055,.115,.229)*night;
+#ifdef CLOUD_MARCH
+ vec3 c=rim;
+#else
+ vec3 c=atmosphereSeen(v)+mix(vec3(.055,.115,.229),vec3(.006,.011,.056),smoothstep(-.045,.54,h))*night;
+#endif
  if(dusk<1.&&h>.06){
   vec2 stars=v.xz*390./(h+.4);
   float star=step(.9977,noise(floor(stars)))*(1.-smoothstep(.06,.48,length(fract(stars)-.5)));
-  c+=vec3(.56,.796,1.)*star*(1.-dusk)*smoothstep(.06,.21,h);
+  c+=vec3(.56,.796,1.)*star*night*smoothstep(.06,.21,h);
  }
- vec3 sunlight=mix(vec3(.37,.68,.97),vec3(1.,.555,.21),dusk);
- sunlight=mix(sunlight,vec3(1.,.93,.79),day);
+ vec3 sunlight=mix(vec3(.37,.68,.97),mix(AIR(airBeam),vec3(1.),.18),dusk);
  float moon=step(pc.sunlight.w,-.001);
  float halo=mix(1.,.31,moon)*keyPower;
- c+=sunlight*(.44*exp(-r*7.)+1.42*exp(-r*27.))*halo;
- vec3 inscatter=airScatter(h,clamp(dot(v,sunDir),-1.,1.),sunlight);
- c+=halo*(.087+.084*day)*inscatter/(1.+.65*inscatter);
+ // The moon has its own soft ring. The sun's comes from the dust above.
+ c+=sunlight*(.44*exp(-r*7.)+1.42*exp(-r*27.))*halo*mix(.10,1.,moon);
  if(r<.029){
-  float disc=1.-smoothstep(.026,.029,r);
-  vec3 body=vec3(1.,.975,.827);
+  float disc=1.-smoothstep(.0265,.0285,r);
+  vec3 body=mix(vec3(1.,.93,.66),vec3(1.,.98,.90),day);
   if(moon>0.)body=vec3(.74,.83,1.)*(.79+.21*fb(v.xy*154.));
   c=mix(c,body,disc*keyPower);
  }
@@ -168,8 +201,7 @@ vec3 sky(vec3 v){
  float nearKm=(floorKm-eye.y)/max(h,.01),farKm=min(30.,nearKm+thickness/max(h,.01));
  float jitter=fract(52.982*fract(dot(skyPixel,vec2(.06711056,.00583715)))+pc.base.x);
  float forward=exp(-r*3.52);
- vec3 ambient=mix(vec3(.039,.066,.143),mix(vec3(.316,.266,.349),vec3(.301,.213,.309),evening),dusk);
- ambient=mix(ambient,vec3(.500,.540,.595),day);
+ vec3 ambient=mix(AIR(airDome),AIR(airSide),.30)*mix(.82,1.02,day)+vec3(.030,.052,.115)*night;
  ambient*=1.-.44*overcast;
 #ifndef SKY_REFERENCE
  if(CLOUD_DOME){
@@ -193,8 +225,10 @@ vec3 sky(vec3 v){
    float direct=cloudLight(uv,y);
    direct*=.88+.20*textureLod(erosion,(uv*4.+sunDir*.04).xzy,0.).r;
    float edge=(1.-rho)*forward*(1.-.6*day);
-   vec3 lit=ambient*(.69+.7*y+.2*direct);
+   vec3 lit=ambient*(.78+.55*y+.2*direct);
    lit+=sunlight*halo*(1.-.24*day)*(.62+.22*forward+.80*edge)*direct*(1.-.54*overcast);
+   // Bright edges roll off instead of clipping to a white outline.
+   lit=min(lit,.62)+.38*(1.-exp(-max(lit-.62,0.)/.38));
    lit=mix(lit,farAir,1.-exp(-t*.043));
    float absorb=1.-exp(-ds*rho*6.6);
    scatter+=transmit*absorb*lit;
@@ -210,9 +244,9 @@ vec3 sky(vec3 v){
 #if !defined(CLOUD_PROBE) && !defined(CLOUD_MARCH)
  if(halo>.01&&r<1.65){
   float air=shafts(eye,v,min(nearKm,10.),jitter);
-  float strength=(.17+1.52*forward)*halo*(1.-.74*overcast)*(1.-smoothstep(1.1,1.65,r));
+  float strength=(.10+.42*forward)*halo*(1.-.74*overcast)*(1.-smoothstep(1.1,1.65,r));
   c*=1.-.27*strength*(1.-air);
-  c+=sunlight*air*strength*(1.-.65*c);
+  c+=sunlight*air*strength*max(vec3(0.),1.-c);
  }
 #endif
  c=mix(c,farAir,(1.-smoothstep(-.015,.073,h))*.86);
