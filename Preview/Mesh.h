@@ -182,6 +182,8 @@ static void emit(const Batch& batch,std::vector<V>& out,int detail=1){
 
 static void generateMesh(const Stream::TileRef& ref,std::vector<V>& out){
  if(Real::here(ref.rx,ref.rz)){Real::mesh(ref,out);return;}
+ // The real city needs larger tiles. Here the budget stays what it was.
+ constexpr int Room=36000;static_assert(Room<=Stream::tileVerts(0));
  Batch b; b.reserve(Stream::boxes[ref.lod]);
  generateTile(b,ref.x,ref.z,ref.lod,ref.rx,ref.rz);
  for(auto& v:b)if((v.kind==2||v.kind==10||v.kind==11)&&WorldDetail::district(v.x,v.z,ref.rx,ref.rz)>=0)
@@ -193,7 +195,7 @@ static void generateMesh(const Stream::TileRef& ref,std::vector<V>& out){
  emit(b,out,ref.lod==0?2:1);
  // Dense woods keep every tree. Loose leaves are then spent on the trees
  // along the roads, which pass close to the camera.
- if(ref.lod==0&&out.size()>size_t(Stream::tileVerts(0))){
+ if(ref.lod==0&&out.size()>size_t(Room)){
   std::vector<V> part;
   // Level 3 is the light crown: a simple core under a few large sprays.
   struct Try {float reach;int near,far;};
@@ -204,7 +206,7 @@ static void generateMesh(const Stream::TileRef& ref,std::vector<V>& out){
     emit({obj},part,edge<t.reach?t.near:t.far);
     out.insert(out.end(),part.begin(),part.end());
    }
-   if(out.size()<=size_t(Stream::tileVerts(0)))break;
+   if(out.size()<=size_t(Room))break;
   }
  }
  // An unbounded number of seeds can form unusually dense combinations.

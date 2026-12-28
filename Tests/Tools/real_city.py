@@ -35,6 +35,7 @@ def raster(poly):
         cv2.fillPoly(m,[f(g.exterior)]+[f(r) for r in g.interiors],1,shift=4)
     return m.astype(bool)
 wet=raster(water);LEVEL=float(np.percentile(H[wet],30));print('water level',LEVEL)
+wet&=H<LEVEL+30 # A pond on a hill is not the river.
 H-=LEVEL;dist=nd.distance_transform_edt(~wet)*CELL
 H=np.where(wet,-4.,np.maximum(H,np.minimum(1.2+dist*.16,7)))
 H=nd.gaussian_filter(H,1.2)
@@ -143,6 +144,15 @@ for a,b in zip(A,Bb):
     # Neighbours a few metres from their fork are still one road.
     if shapely.distance(lines[a],lines[b])>(wd[a]+wd[b])/2-.6:continue
     over[(a,b)]=1
+# Carriageways side by side on one level share their height where they touch.
+tied=0
+for a,b in zip(A,Bb):
+    ea,eb=seg[a],seg[b]
+    if a==b or {ea[1],ea[2]}&{eb[1],eb[2]} or rank(ea[0])!=rank(eb[0]):continue
+    m=(pts[eb[1]]+pts[eb[2]])/2;v=pts[ea[2]]-pts[ea[1]];t=(m-pts[ea[1]])@v/max(1e-3,v@v)
+    if t<-.05 or t>1.05 or np.hypot(*(m-pts[ea[1]]-t*v))>(wd[a]+wd[b])/2+.3:continue
+    t=min(1,max(0,t));eq([(ea[1],1-t),(ea[2],t),(eb[1],-.5),(eb[2],-.5)],0,5);tied+=1
+print('tied',tied)
 fork=set(n for n,k in deg.items() if k>=3)
 def near_fork(i,r):return any(np.hypot(*(pts[i]-pts[f]))<r for f in list(fork)[:0])
 base=(list(I),list(J),list(V),list(B),rows);y=None;active={}
@@ -183,7 +193,7 @@ for e in edges:
         dd=np.hypot(xx-p[0]-t*v[0],zz-p[1]-t*v[1])-e['w']/2;h=y[a]+t*(y[b]-y[a])
         s=near[j0:j1,i0:i1];m=dd<s;s[m]=dd[m];T[j0:j1,i0:i1][m]=h[m]
 k=np.clip((near-4.5)/9,0,1);k=k*k*(3-2*k);H2=np.where(near<13.5,(T-.12)*(1-k)+H*k,H);H2[wet&(near>4)]=-4
-m=abs(H2-H);print('terrain moved by up to',np.round(m.max(),1),'pct 99.9',np.round(np.percentile(m,99.9),1));H=H2
+m=abs(H2-H);w_=np.unravel_index(m.argmax(),m.shape);print('most moved at',gx[w_[1]],gz[w_[0]],H[w_],H2[w_]);print('terrain moved by up to',np.round(m.max(),1),'pct 99.9',np.round(np.percentile(m,99.9),1));H=H2
 # Hongyadong hangs on the cliff: the hill starts behind its rear wall.
 for x in P('building'):
     if (x['names'] or {}).get('primary')!='洪崖洞':continue

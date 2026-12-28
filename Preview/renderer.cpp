@@ -469,6 +469,25 @@ struct Renderer {
   AAsset_read(asset,src.data(),info.codeSize);AAsset_close(asset);info.pCode=src.data();
   VkShaderModule result;CK(vkCreateShaderModule(dev,&info,nullptr,&result));return result;
  }
+ // The surfaces, sky and clouds of the real city, made on the first visit.
+ struct Dress {VkPipeline pipe{},ray{},road{},solid{},control{},sky{},skyBase{},march{};} spare;
+ bool forCity=false,dressedCity=false,cityMade=false;
+ void wearCity(bool city){
+  if(city==dressedCity)return;
+  if(!cityMade){
+   forCity=true;
+   try{
+    spare.pipe=pipeline(Pass::Surface);spare.sky=pipeline(Pass::Sky);
+    if(rayPipe)spare.ray=pipeline(Pass::RaySurface);if(roadPipe)spare.road=pipeline(Pass::Road);if(solidPipe)spare.solid=pipeline(Pass::Solid);
+    if(controlPipe)spare.control=pipeline(Pass::Control);if(baseSkyPipe)spare.skyBase=pipeline(Pass::SkyBase);
+    if(cloudPass.march)spare.march=screenPipeline("cloud.vert.spv","cloud_march.spv",layout,cloudPass.pass);
+   }catch(...){forCity=false;throw;}
+   forCity=false;cityMade=true;
+  }
+  std::swap(spare.pipe,pipe);std::swap(spare.ray,rayPipe);std::swap(spare.road,roadPipe);std::swap(spare.solid,solidPipe);std::swap(spare.control,controlPipe);
+  std::swap(spare.sky,skyPipe);std::swap(spare.skyBase,baseSkyPipe);std::swap(spare.march,cloudPass.march);
+  dressedCity=city;
+ }
  enum class Pass { Surface, RaySurface, Road, Solid, Control, Depth, Glow, Post, PostFast, Sky, SkyBase, SkyCopy, Probe, RayProbe };
  VkPipeline pipeline(Pass kind,bool direct=false){
   const bool post=kind==Pass::Post||kind==Pass::PostFast, glow=kind==Pass::Glow, depthPass=kind==Pass::Depth;
@@ -478,9 +497,9 @@ struct Renderer {
   VkPipelineShaderStageCreateInfo stages[2]{};
   for(int j=0;j<2;j++){auto& s=stages[j];s.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;s.module=j?fs:vs;s.pName="main";s.stage=j?VK_SHADER_STAGE_FRAGMENT_BIT:VK_SHADER_STAGE_VERTEX_BIT;}
   const VkBool32 cached=lightCache.ready&&!direct;
-  const VkBool32 constants[2]={cached,cloudPass.ready&&!direct};
-  const VkSpecializationMapEntry entry[2]={{0,0,sizeof(VkBool32)},{1,sizeof(VkBool32),sizeof(VkBool32)}};
-  const VkSpecializationInfo special{2,entry,sizeof(constants),constants};
+  const VkBool32 constants[3]={cached,cloudPass.ready&&!direct,forCity};
+  const VkSpecializationMapEntry entry[3]={{0,0,sizeof(VkBool32)},{1,sizeof(VkBool32),sizeof(VkBool32)},{2,2*sizeof(VkBool32),sizeof(VkBool32)}};
+  const VkSpecializationInfo special{3,entry,sizeof(constants),constants};
   if(!post&&!glow&&!depthPass&&kind!=Pass::SkyCopy)stages[1].pSpecializationInfo=&special;
   VkVertexInputBindingDescription bind{0,sizeof(V),VK_VERTEX_INPUT_RATE_VERTEX};
   VkVertexInputAttributeDescription attr[]={{0,0,VK_FORMAT_R32G32B32_SFLOAT,0},{1,0,VK_FORMAT_R32_UINT,12},{2,0,VK_FORMAT_R32G32B32_SFLOAT,16},{3,0,VK_FORMAT_R32_UINT,28}};
@@ -995,6 +1014,7 @@ struct Renderer {
 #ifdef HOST_VIEW
    if(at&&getenv("RAW")){sim.sx=sim.x=px;sim.sz=sim.z=pz;sim.heading=sim.angle=sim.track=pa;sim.alt=Real::city().terrain(px,pz)+.2f;}
 #endif
+   if(downtown&&city&&Real::Places[spot][4]>0)sim.realStand(dest.x,dest.z,dest.yaw);
    sim.setTime(dest.hour,true);
    __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Drive stop %d at %.1f %.1f heading %.2f hour %.2f",gateway,sim.x,sim.z,sim.angle,sim.hour);
   }
@@ -1292,7 +1312,7 @@ struct Renderer {
    else if(sim.launchTest)duel.track(objects);
    emit(objects,vertices);
   }
-  const bool real=!preview&&!touring&&sim.real();
+  const bool real=!preview&&!touring&&sim.real();wearCity(real);
   if(real)for(auto& v:vertices)v.y+=view.lift;
   const size_t playerFirst=vertices.size();
   // A shift at high revs spits a short flame, in the colour of unburnt fuel.
@@ -1830,6 +1850,7 @@ struct Renderer {
    vkDeviceWaitIdle(dev);
    if(clocks)vkDestroyQueryPool(dev,clocks,nullptr);
    vkDestroyFramebuffer(dev,testFb,nullptr);
+   for(auto p:{spare.pipe,spare.ray,spare.road,spare.solid,spare.control,spare.sky,spare.skyBase,spare.march})vkDestroyPipeline(dev,p,nullptr);
    for(auto p:{skyPipe,probePipe,rayProbe,baseSkyPipe})vkDestroyPipeline(dev,p,nullptr);
    for(auto p:{roadPipe,solidPipe,controlPipe,skyCopy,rayDirect,skyDirect,surfaceDirect,baseDirect})vkDestroyPipeline(dev,p,nullptr);
    destroyLightCache();

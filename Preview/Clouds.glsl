@@ -2,6 +2,12 @@
 // Refreshed on the GPU every frame from the same wind-free fields, light and
 // cloud cover. False selects the original direct evaluation.
 layout(constant_id=0) const bool CACHED_LIGHT=false;
+#ifndef REAL_CITY
+#define REAL_CITY
+// The real Chongqing has its own set of pipelines, so neither world pays for
+// the other. See wearCity() in renderer.cpp.
+layout(constant_id=2) const bool REAL=false;
+#endif
 layout(set=0,binding=7) uniform sampler3D lightCache;
 layout(set=0,binding=8) uniform sampler2D shaftCache;
 vec3 eyeKm(){
@@ -175,7 +181,7 @@ vec3 sky(vec3 v){
 #else
  vec3 c=atmosphereSeen(v)+mix(vec3(.055,.115,.229),vec3(.006,.011,.056),smoothstep(-.045,.54,h))*night;
 #endif
- bool lit_=pc.params.y>230.;
+ const bool lit_=REAL;
  if(lit_)c+=vec3(.150,.088,.034)*exp(-max(h,0.)*4.2)*night;
  if(dusk<1.&&h>.06){
   vec2 stars=v.xz*390./(h+.4);

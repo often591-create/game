@@ -7,7 +7,7 @@
   const auto& c=Real::city();
   sx=X;sz=Z;x=X;z=Z;alt=c.ready?c.terrain(X,Z)+.2f:0.f;loose=true;rolling=false;
   int e=-1,k=0;float t=0;
-  if(c.ready&&c.nearest(X,alt,Z,e,k,t,220.f)){
+  if(c.ready&&c.nearest(X,alt,Z,e,k,t,220.f,.02f)){
    const auto p=c.along(e,k,t);float a=c.heading(e,k);
    if(!c.edges[e].oneway()&&std::cos(a-face)<0)a=rad(a+RoadPi);
    const float side=c.edges[e].oneway()?0.f:c.edges[e].width*.25f;
@@ -16,9 +16,20 @@
   fall=0;airborne=false;sinking=0;speed=0;junction=-1;distanceToCrossing=-1;
   density(true,true);
  }
+ // Exactly here, on whatever ground there is.
+ void realStand(float X,float Z,float face){sx=X;sz=Z;x=X;z=Z;heading=angle=track=face;alt=Real::city().terrain(X,Z)+.1f;density(true,true);}
+ float helpX=1e9f,helpZ=0,helpAt=-99;
  void realRescue(){
   const auto& c=Real::city();int e=-1,k=0;float t=0;
-  if(!c.nearest(x,alt,z,e,k,t,400.f))return;
+  // Stuck at the same spot again: a proper street this time.
+  const bool again=std::hypot(x-helpX,z-helpZ)<25.f&&clock-helpAt<40.f;
+  if(again){
+   float best=400.f;
+   for(size_t i=0;i<c.edges.size();i++)if(c.edges[i].kind<=4&&!c.edges[i].tunnel()&&c.edges[i].count>4){
+    const int m=c.edges[i].count/2;const auto& p=c.at(c.edges[i],m);const float d=std::hypot(p.x-x,p.z-z);if(d>12.f&&d<best){best=d;e=int(i);k=m-1;t=.5f;}}
+  }
+  helpX=x;helpZ=z;helpAt=clock;
+  if(e<0&&!c.nearest(x,alt,z,e,k,t,400.f))return;
   const auto p=c.along(e,k,t);float a=c.heading(e,k);if(!c.edges[e].oneway()&&std::cos(a-heading)<0)a=rad(a+RoadPi);
   const float side=c.edges[e].oneway()?0.f:c.edges[e].width*.25f;
   sx=p.x+std::cos(a)*side;sz=p.z-std::sin(a)*side;x=float(sx);z=float(sz);alt=p.y+.1f;heading=angle=track=a;
@@ -103,7 +114,7 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
   }else{
    const float free_=alt+fall*dt-4.905f*dt*dt;
    // Over a crest the road can fall away faster than the car does.
-   if(mean<free_-.012f&&body.pace()>7.f&&alt-mean>.004f&&fall>-20.f&&(fall-(mean-alt)/dt)>4.f*dt*9.81f){airborne=true;fall-=9.81f*dt;alt+=fall*dt;}
+   if(mean<free_-.012f&&body.pace()>7.f&&alt-mean>.004f&&fall>-20.f&&fall-(mean-alt)/dt>1.5f){airborne=true;fall-=9.81f*dt;alt+=fall*dt;}
    else if(alt-mean>.30f){airborne=true;fall=std::min(0.f,fall);}
    else{
     if(std::abs(mean-raised)>.05f&&std::abs((mean-alt)-gradeNow*body.u*dt)>.03f){hops++;hop=std::min(1.f,.2f+body.pace()/50.f);}

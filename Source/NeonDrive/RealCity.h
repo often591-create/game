@@ -24,9 +24,10 @@ struct Arm {int edge;bool out;};   // An edge at a node, leaving along it or not
 
 struct Ground {float y=0,nx=0,ny=1,nz=0;int edge=-1,k=0;float t=0,lateral=0;bool wet=false;};
 
-// Where one can start: x, z, heading and hour. Same order as RealMap.PLACE.
-inline constexpr float Places[][4]={
- {-323,834,1.36f,20.f},{-254,1324,2.77f,19.6f},{-325,385,-2.92f,19.2f},{789,960,0,18.2f},{1240,275,-1.28f,19.3f},
+// Where one can start: x, z, heading, hour, and whether it is off the road.
+// Same order as RealMap.PLACE.
+inline constexpr float Places[][5]={
+ {-323,834,1.36f,20.f},{-254,1324,2.77f,19.6f},{-385,262,.35f,19.2f,1},{789,960,0,18.2f},{1240,275,-1.28f,19.3f},
  {-89,1753,-2.58f,20.f},{-2634,582,1.79f,10.f},{763,742,0,17.5f},{-1363,1427,.11f,16.f},{-854,114,-2.66f,21.f}
 };
 struct City {
@@ -130,13 +131,15 @@ struct City {
   Ground g;float gx,gz;const float earth=terrain(x,z,&gx,&gz);
   g.y=earth;g.wet=covered(x,z)==2&&earth<-1.f;
   float inside=1e9f;bool road=false,under=false;
-  for(const auto& s:segs[bucket(x,z)]){
+  // The round ends of the pieces only fill the outside of bends: on a steep
+  // ramp the end of the next piece would otherwise lift the wheel early.
+  for(int caps=0;caps<2;caps++)for(const auto& s:segs[bucket(x,z)]){
    const auto& e=edges[s.edge];const auto& a=at(e,s.k);const auto& b=at(e,s.k+1);
    const float vx=b.x-a.x,vz=b.z-a.z,l2=std::max(1e-4f,vx*vx+vz*vz),raw=((x-a.x)*vx+(z-a.z)*vz)/l2,t=sat(raw);
    const float d=std::hypot(x-a.x-t*vx,z-a.z-t*vz),half=e.width*.5f,out=d-half;
-   if(out>verge(e))continue;
+   if(out>verge(e)||(raw<0||raw>1)!=(caps==1))continue;
    const float h=a.y+t*(b.y-a.y);
-   if(h>y+climb)continue;
+   if(h>y+climb||(caps&&road&&h<g.y+2.5f))continue;
    if(e.tunnel()&&h>y-3.f)under=true;
    if(e.tunnel()&&earth>h&&earth<=y+climb&&!(earth<h+5.f&&y<h+2.f))continue;
    // The highest wins; of roads that share a surface, the one we are on most.
@@ -154,13 +157,13 @@ struct City {
   return g;
  }
  // The road nearest to a point, preferring the level it is on.
- bool nearest(float x,float y,float z,int& edge,int& k,float& t,float reach=60.f)const{
+ bool nearest(float x,float y,float z,int& edge,int& k,float& t,float reach=60.f,float steep=2.2f)const{
   float best=1e9f;const int r=int(std::ceil(reach/Bucket));
   const int ci=int((x-x0)/Bucket),cj=int((z-z0)/Bucket);
   for(int j=std::max(0,cj-r);j<=std::min(bz-1,cj+r);j++)for(int i=std::max(0,ci-r);i<=std::min(bx-1,ci+r);i++)for(const auto& s:segs[j*bx+i]){
    const auto& a=at(edges[s.edge],s.k);const auto& b=at(edges[s.edge],s.k+1);
    const float vx=b.x-a.x,vz=b.z-a.z,u=sat(((x-a.x)*vx+(z-a.z)*vz)/std::max(1e-4f,vx*vx+vz*vz));
-   const float d=std::hypot(x-a.x-u*vx,z-a.z-u*vz)+2.2f*std::abs(a.y+u*(b.y-a.y)-y);
+   const float d=std::hypot(x-a.x-u*vx,z-a.z-u*vz)+steep*std::abs(a.y+u*(b.y-a.y)-y);
    if(d<best){best=d;edge=s.edge;k=s.k;t=u;}
   }
   return best<1e8f;

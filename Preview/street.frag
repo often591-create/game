@@ -19,6 +19,10 @@ vec3 sunDir;
 // Rain now, damp film on the ground and height of the standing water.
 float soak,fill;
 float dusk,day,light,rain,overcast,evening,keyPower;
+#ifndef REAL_CITY
+#define REAL_CITY
+layout(constant_id=2) const bool REAL=false;
+#endif
 const vec3 salmon=vec3(1.,.239,.128),blue=vec3(.13,.86,1.);
 float noise(vec2 p){
  vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
@@ -86,7 +90,7 @@ void readAir(){
 vec3 haze(float toward){
  vec3 air=AIR(airSide)*(1.-.35*night)+vec3(.034,.075,.157)*night;
  // Millions of lamps in the river mist.
- if(pc.params.y>230.)air+=vec3(.105,.066,.030)*night;
+ if(REAL)air+=vec3(.105,.066,.030)*night;
  air+=(AIR(airWarm)*1.15+vec3(.19,.24,.36)*night)*toward;
  return mix(air,vec3(.115,.188,.292)+vec3(.45,.455,.452)*light,overcast*.58);
 }
@@ -384,7 +388,7 @@ vec3 pane(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
  float hours=smoothstep(4.,8.,pc.cycle.x)*(1.-smoothstep(21.,24.,pc.cycle.x));
  float on=smoothstep(.80-.24*hours,.84-.24*hours,id);
  // Hongyadong keeps every window lit.
- bool golden=c.r>.58&&c.b<.19;if(golden)on=.55+.45*id;
+ bool golden=c.r>.58&&c.b<.19;if(REAL&&golden)on=.55+.45*id;
  vec3 lampTone=mix(vec3(1.,.56,.24),vec3(.72,.86,1.),step(.66,noise(vec2(tile.y,floor(wall.x/21.)))));
  if(golden)lampTone=vec3(1.,.60,.22);
  // Ceiling light falls off towards the sill, furniture breaks the lower half.
@@ -414,9 +418,9 @@ bool bounce(vec3 start,vec3 dir,uint layer,float near,float far,out vec3 result)
  Vertex v=verts[index];float t=rayQueryGetIntersectionTEXT(rq,true);
  vec3 c=vec3(v.color>>16,(v.color>>8)&255u,v.color&255u)/255.;
  float street_=0.;
- if(v.kind==36u&&v.n.x>.5)c=vec3(.185,.250,.135);
+ if(REAL&&v.kind==36u&&v.n.x>.5)c=vec3(.185,.250,.135);
  if(v.kind==31u||v.kind==36u)v.n=vec3(0.,1.,0.);
- if(v.kind==35u){street_=v.n.y*1024.-64.;v.n.y=0.;}
+ if(REAL&&v.kind==35u){street_=v.n.y*1024.-64.;v.n.y=0.;}
  vec3 hitN=v.kind==28u||v.kind==29u||v.kind==30u?vec3(0.):faceforward(v.n,dir,v.n);
  vec3 sunE=sunLight(),lit=ambientLight(hitN,skyLight(),sunE)+sunE*max(dot(hitN,sunDir),0.);
  if(v.kind==1u||v.kind==35u){
@@ -567,7 +571,7 @@ void main(){
 #endif
  vec3 v=pos-pc.eye.xyz;float d=length(v);v=normalize(v);
  // The real city reaches to the horizon; the river valley keeps some mist.
- const bool wide=pc.params.y>230.;
+ const bool wide=REAL;
 #ifndef RAYS
  // Garage and the full-screen sky draw always use the non-ray pipeline.
 #ifdef SKY_ONLY
@@ -604,9 +608,9 @@ void main(){
  vec2 rel=pos.xz-pc.action.xy;
  vec2 car=vec2(dot(rel,vec2(dir.y,-dir.x)),dot(rel,dir));
  // Another level of the real city: nothing of the car reaches it.
- bool real=mat==31u||mat==35u||mat==36u;
+ bool real=REAL&&(mat==31u||mat==35u||mat==36u);
  float base_=0.;
- if(mat==35u){base_=n.y*1024.-64.;wallDir=vec2(n.z,-n.x);world.y-=base_;}
+ if(REAL&&mat==35u){base_=n.y*1024.-64.;wallDir=vec2(n.z,-n.x);world.y-=base_;}
  if(mat==36u)world.y=.1;
  if(real&&abs(pos.y-pc.climate.w)>4.+.06*length(rel))car=vec2(900.);
  float fog=1.-exp(-(mix(.0024,.00125,day)+.0011*overcast+.0026*rain)*(wide?.34:1.)*d);
@@ -620,7 +624,7 @@ void main(){
 #endif
  if(mat==35u)mat=1u;
  vec3 tint_=col;
- if(mat==36u){
+ if(REAL&&mat==36u){
   // Turf, gravel at the water's edge, and stone where people walk.
   mat=0u;float edge=n.x+.55*(fb(world.xz*.42)-.5)+.22*(fb(world.xz*2.3)-.5);
   tint_=mix(col*(.92+.16*fb(world.xz*.09)),vec3(.185,.250,.135)*(.72+.6*fb(world.xz*.035)),smoothstep(.36,.52,edge));
@@ -635,7 +639,7 @@ void main(){
   return;
  }
  vec3 N=road?vec3(0,1,0):normalize(real&&mat==1u?vec3(n.x,0.,n.z):n);
- const bool soil=material==36u;
+ const bool soil=REAL&&material==36u;
  if(soil){N=normalize(cross(dFdx(pos),dFdy(pos)));N*=N.y<0.?-1.:1.;}
  // Streets that climb: the true slope of the asphalt.
  const bool sloped=road&&real;

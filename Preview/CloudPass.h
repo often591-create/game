@@ -73,9 +73,9 @@ void initCloudPipelines(){
 // do not declare the specialization constant ignore it.
 VkPipeline screenPipeline(const char* vertex,const char* fragment,VkPipelineLayout use,VkRenderPass into){
  VkShaderModule vs=shader(vertex),fs=shader(fragment);
- const VkBool32 cached=lightCache.ready;
- const VkSpecializationMapEntry entry{0,0,sizeof(cached)};
- const VkSpecializationInfo special{1,&entry,sizeof(cached),&cached};
+ const VkBool32 chosen[2]={lightCache.ready,forCity};
+ const VkSpecializationMapEntry entry[2]={{0,0,sizeof(VkBool32)},{2,sizeof(VkBool32),sizeof(VkBool32)}};
+ const VkSpecializationInfo special{2,entry,sizeof(chosen),chosen};
  VkPipelineShaderStageCreateInfo stages[2]{};
  for(int j=0;j<2;j++){auto& s=stages[j];s.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;s.module=j?fs:vs;s.pName="main";s.stage=j?VK_SHADER_STAGE_FRAGMENT_BIT:VK_SHADER_STAGE_VERTEX_BIT;}
  stages[1].pSpecializationInfo=&special;
