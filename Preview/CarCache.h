@@ -47,7 +47,7 @@ class CarCache {
    default:{static const Indexed car(15);return car;}
   }
  }
- std::array<float,6> last{};
+ std::array<float,9> last{};
  int lastId=-1;
  bool lastBoost=false;
  std::vector<V> posed;
@@ -73,7 +73,7 @@ public:
  void append(const Game& g,int id,std::vector<V>& out){
   if(id<12||id>15)return;
   const auto& car=indexed(id);
-  const std::array<float,6> key{g.x,g.z,g.angle,g.vx,g.meters,g.boosting?g.clock:0.f};
+  const std::array<float,9> key{g.x,g.z,g.angle,g.slip,g.lean,g.dive,g.wheels,g.meters,g.boosting?g.clock:0.f};
   if(id!=lastId||lastBoost!=g.boosting||std::memcmp(last.data(),key.data(),key.size()*sizeof(float))){
    last=key;
    lastId=id;

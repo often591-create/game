@@ -854,12 +854,12 @@ inline size_t poseSize(const ND::Game& g,const Geometry& car){
 }
 template<class Geometry,class Emit>
 inline void pose(const ND::Game& g,const Geometry& car,Emit emit){
- float angle=g.angle+g.vx*.013f,c=std::cos(angle),s=std::sin(angle);
- float roll=-g.vx*.0045f,u=std::cos(roll),v=std::sin(roll);
+ float angle=g.angle+g.slip,c=std::cos(angle),s=std::sin(angle);
+ float roll=g.lean,u=std::cos(roll),v=std::sin(roll);
  auto push=[&](ND::V p,bool lean){
   if(lean){
    float x=p.x,y=p.y-.43f,n=p.nx;
-   p.x=u*x-v*y;p.y=.43f+v*x+u*y;
+   p.x=u*x-v*y;p.y=.43f+v*x+u*y-g.dive*p.z;
    p.nx=u*n-v*p.ny;p.ny=v*n+u*p.ny;
   }
   emit(ND::V{g.x+p.x*c+p.z*s,p.y,g.z+p.z*c-p.x*s,p.rgb,p.nx*c+p.nz*s,p.ny,p.nz*c-p.nx*s,p.kind});
@@ -868,11 +868,23 @@ inline void pose(const ND::Game& g,const Geometry& car,Emit emit){
  for(auto& wheel:car.wheels){
   while(cursor<wheel.first)push(car.mesh[cursor++],true);
   float t=g.meters/wheel.r,ca=std::cos(t),sa=std::sin(t);
+  // Front wheels also turn about their own upright axis.
+  const float lock=wheel.z>0?g.wheels:0.f,cl=std::cos(lock),sl=std::sin(lock);
+  float hub=0;
+  if(lock!=0){
+   for(size_t i=wheel.first;i<wheel.last;i++)hub+=car.mesh[i].x;
+   hub/=float(std::max<size_t>(1,wheel.last-wheel.first));
+  }
   while(cursor<wheel.last){
    auto p=car.mesh[cursor++];
    float y=p.y-wheel.r,z=p.z-wheel.z,n=p.ny;
    p.y=wheel.r+ca*y-sa*z;p.z=wheel.z+sa*y+ca*z;
    p.ny=ca*n-sa*p.nz;p.nz=sa*n+ca*p.nz;
+   if(lock!=0){
+    const float a=p.x-hub,b=p.z-wheel.z,m=p.nx;
+    p.x=hub+a*cl+b*sl;p.z=wheel.z+b*cl-a*sl;
+    p.nx=m*cl+p.nz*sl;p.nz=p.nz*cl-m*sl;
+   }
    push(p,false);
   }
  }

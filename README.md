@@ -2,7 +2,14 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.25（開發中，尚未發布）
+## 原生 Vulkan 0.26（開發中，尚未發布）
+
+- 修正逆行車。玩家轉彎途中，新車原本會依轉到一半的車頭方向擺放，落到對向車道。現在一律依轉出後的街道擺放。
+- 轉彎重做：弧線加大，前輪會轉，車身往外傾、煞車點頭，鏡頭隨後跟上，進出彎不再跳動。車流變換車道時車頭平順擺出再回正。
+- 離路口太近才打方向時改為直行，不再原地急轉。
+- 新增 `CornerTests`，檢查各種車流量下沒有逆行車，也檢查車身與鏡頭每幀的變化量。
+
+## 原生 Vulkan 0.25
 
 - 光照改以線性空間計算，最後才轉成螢幕色調。瀝青有骨材、輪跡、油漬、修補與積水。車漆、玻璃與建築外牆重做，窗內有房間。
 - 樹改為有葉簇的樹冠，鄉間加上碎石路肩與草叢。街邊店面有陳列、門與招牌。車流車身改為圓滑曲面，並有門縫與輪輻。

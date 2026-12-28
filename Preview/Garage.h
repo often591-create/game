@@ -350,12 +350,12 @@ inline const Model& model(int id){
 inline void garageCar(const ND::Game& g,int id,std::vector<ND::V>& out){
  if(id<1||id>11)return;
  const auto& m=GarageDetail::model(id);
- const float a=g.angle+g.vx*.013f,sn=std::sin(a),cs=std::cos(a);
- const float tilt=-g.vx*.0045f,ct=std::cos(tilt),st=std::sin(tilt);
+ const float a=g.angle+g.slip,sn=std::sin(a),cs=std::cos(a);
+ const float tilt=g.lean,ct=std::cos(tilt),st=std::sin(tilt);
  auto push=[&](ND::V v,bool roll){
   if(roll){
    float y=v.y-.52f,x=v.x,n=v.nx;
-   v.x=ct*x-st*y;v.y=.52f+st*x+ct*y;
+   v.x=ct*x-st*y;v.y=.52f+st*x+ct*y-g.dive*v.z;
    v.nx=ct*n-st*v.ny;v.ny=st*n+ct*v.ny;
   }
   out.push_back({g.x+cs*v.x+sn*v.z,v.y,g.z+cs*v.z-sn*v.x,v.rgb,
@@ -364,13 +364,20 @@ inline void garageCar(const ND::Game& g,int id,std::vector<ND::V>& out){
  for(size_t i=0;i<m.wheels[0].start;i++)push(m.mesh[i],true);
  const float phase=g.meters/m.b.tyre;
  const float cw=std::cos(phase),sw=std::sin(phase);
- for(auto& w:m.wheels)for(size_t i=w.start;i<w.end;i++){
+ for(auto& w:m.wheels){
+ const float lock=w.z>0?g.wheels:0.f,cl=std::cos(lock),sl=std::sin(lock);
+ float hub=0;for(size_t i=w.start;i<w.end;i++)hub+=m.mesh[i].x;
+ hub/=float(std::max<size_t>(1,w.end-w.start));
+ for(size_t i=w.start;i<w.end;i++){
   auto p=m.mesh[i];
   float y=p.y-m.b.tyre,z=p.z-w.z,n=p.ny;
   p.y=m.b.tyre+cw*y-sw*z;p.z=w.z+sw*y+cw*z;
   p.ny=cw*n-sw*p.nz;p.nz=sw*n+cw*p.nz;
+  const float a=p.x-hub,b=p.z-w.z,side=p.nx;
+  p.x=hub+a*cl+b*sl;p.z=w.z+b*cl-a*sl;
+  p.nx=side*cl+p.nz*sl;p.nz=p.nz*cl-side*sl;
   push(p,false);
- }
+ }}
  if(!g.boosting)return;
  for(int j=0;j<m.jetCount;j++){
   const auto& p=m.jets[j];

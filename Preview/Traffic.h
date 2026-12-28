@@ -285,7 +285,8 @@ inline void flames(std::vector<ND::V>& car,size_t first,const float* eye,std::ve
 }
 inline float bearing(const ND::Entity& car){
  float side=(car.target-car.lane)*(car.speed<0?-1.f:1.f);
- float yaw=car.turnLeft>0?0.f:ND::sat(side,-1.f,1.f)*.116f;
+ // The nose swings out and back over a four metre lane change.
+ float yaw=car.turnLeft>0?0.f:std::copysign(std::sin(ND::sat(std::abs(side)*.25f,0.f,1.f)*ND::RoadPi)*.15f,side);
  return car.dir+(car.speed<0.f?ND::RoadPi:0.f)+yaw;
 }
 inline int styleFor(unsigned index){

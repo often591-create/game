@@ -89,6 +89,9 @@ struct Game {
  float x=2,z=0,angle=0,vx=0,speed=110.f/3.6f,meters=0;
  float health=100,boost=100,clock=0,cooldown=0,flash=0,inv=0,laser=0,pulse=0;
  float aimX=0,aimZ=0,aimY=0,warning=0,enemyX=0,enemyZ=0,impactX=0,impactZ=0;
+ // Drawn posture only, written by CarMotion: extra yaw, roll, pitch, front
+ // wheel lock and the camera heading, the yaws being relative to angle.
+ float slip=0,lean=0,dive=0,wheels=0,look=0;
  int kills=0,turn=0;
  float junction=-1;
  bool onRing=false,cruise=true,over=false,won=false,boosting=false;
@@ -130,6 +133,15 @@ struct Game {
   for(auto& p:sparks){p.x-=dx;p.z-=dz;}
  }
  int activeCount()const{return slots;}
+ // The street that traffic is placed on. Half way round a corner this is
+ // already the exit street: the body heading points at no road at all, and
+ // cars placed along it used to land in the oncoming lanes.
+ struct Way {float track,offset;};
+ Way way()const{
+  if(radius<=0)return {track,offset};
+  const float h=rad(std::round((entry+turn*Quarter)/Quarter)*Quarter);
+  return {h,(x-exitX)*std::cos(h)-(z-exitZ)*std::sin(h)};
+ }
  int targetCars()const{return launchTest?0:TrafficClock::demand(trafficLevel,hour,x,z,regionX,regionZ);}
  int queuedCount()const{
   int n=0;for(int i=0;i<slots;i++)if(!cars[i].type&&std::abs(cars[i].speed)<2.5f)++n;
@@ -283,12 +295,13 @@ struct Game {
  }
  // A circle tangent to the entry and exit lanes keeps the body centre on
  // tarmac. Tiny corrections between simulation ticks do not accumulate.
+ static constexpr float arcStart=13.f;
  void beginArc(){
   float lane=3;
-  radius=sat(distanceToCrossing-turn*lane,2.f,12.f);
+  radius=sat(distanceToCrossing-turn*lane,2.f,16.f);
   centerX=x+turn*radius*std::cos(track);
   centerZ=z-turn*radius*std::sin(track);
-  entry=track;arc=0;speed=sat(speed,5.f,15.f);vx=0;
+  entry=track;arc=0;speed=sat(speed,5.f,std::sqrt(26.f*radius));vx=0;
  }
  void forwardStep(float dt,float steer,bool gas,bool brake){
   const auto& car=profile();
@@ -296,6 +309,8 @@ struct Game {
   const float ring=WorldDetail::ring;
   if(onRing&&std::abs(std::abs(x)-ring)>10&&std::abs(std::abs(z)-ring)>10)onRing=false;
   if(radius>0){
+   const float pace=std::min(15.f,std::sqrt(15.f*radius));
+   if(speed>pace)speed=advance(speed,pace,dt*24.f);
    arc=advance(arc,Quarter,speed*dt/radius);
    track=angle=rad(entry+turn*arc);
    sx=centerX-turn*radius*std::cos(track);
@@ -334,7 +349,8 @@ struct Game {
    if(junction<=lead&&junction>3.1f&&turn==0){
     const bool corner=onRing&&std::abs(std::abs(exitX)-ring)<.5f&&std::abs(std::abs(exitZ)-ring)<.5f;
     if(corner&&leftOpen)turn=-1;
-    else if(!gas&&!locked&&steerTime>=.12f&&((direction<0&&leftOpen)||(direction>0&&rightOpen))){
+    // Too late to turn in at this speed means going straight on.
+    else if(junction>std::min(9.5f,speed*.6f)&&!gas&&!locked&&steerTime>=.12f&&((direction<0&&leftOpen)||(direction>0&&rightOpen))){
      turn=direction;onRing=false;
     }
     // At a dead end keep moving along an available road.
@@ -343,7 +359,7 @@ struct Game {
      else if(rightOpen)turn=1;else if(leftOpen)turn=-1;
     }
    }
-   if(turn&&junction<=8.5f&&junction>1.f){beginArc();return;}
+   if(turn&&junction<=arcStart&&junction>1.f){beginArc();return;}
   }
   if(speed<-.1f)turn=0;
   if(brake){
@@ -363,7 +379,7 @@ struct Game {
   }
   if(turn&&junction>0){
    // Start braking soon enough for the compact city turn.
-   float cap=std::sqrt(225.f+(car.production()?2.f*car.braking:72.f)*std::max(0.f,junction-8.5f));
+   float cap=std::sqrt(225.f+(car.production()?2.f*car.braking:72.f)*std::max(0.f,junction-arcStart));
    speed=std::min(speed,cap);
   }
   // Limit cornering speed on the 125m hairpins. A look-ahead prevents
@@ -470,9 +486,11 @@ struct Game {
  }
  void spawn(int i,float d,bool initial=false){
   const int type=cruise||i>=18?0:(i%5==1?1:i%5==3?2:0);
+  const Way road=way();
+  const float track=road.track,offset=road.offset;
   float dx=std::sin(track),dz=std::cos(track);
   auto& e=cars[i];e=Entity{};
-  if(!type&&trafficLevel==3&&initial&&seedRush(i,dx,dz))return;
+  if(!type&&trafficLevel==3&&initial&&!radius&&seedRush(i,dx,dz))return;
   if(!type&&i%5==4&&junction>(initial?13:115)&&junction<220&&!radius){
    // A cross street has its own right-hand traffic. The near approach
    // turns right on a six-metre radius and the far one crosses straight.
@@ -506,6 +524,14 @@ struct Game {
    d=(!type&&!initial)?246.f+54.f*rng.next():tries<3?d+10.f:25.f+rng.next()*132.f;
   }
   e.hp=-.47f;
+ }
+ // After a corner the old street is the cross street and the reverse.
+ void regroup(){
+  for(int i=0;i<slots;i++)if(!cars[i].type){
+   auto& e=cars[i];
+   e.crossing=e.turnLeft>0||std::abs(std::cos(e.dir-track))<.5f;
+   e.previous=0;
+  }
  }
  void traffic(int i,float dt,float dx,float dz){
   auto& e=cars[i];
@@ -550,7 +576,7 @@ struct Game {
    if(red<1.5f&&speedNow>red*1.6f){speedNow=red*1.6f;e.braking=true;}
   }
   float len=dt*speedNow/Bends::stretch(e.x,e.z,e.dir,regionX,regionZ);
-  float lateral=advance(e.lane,e.target,4.f*dt)-e.lane;
+  float lateral=advance(e.lane,e.target,3.4f*dt)-e.lane;
   float delta=0;
   if(e.turnLeft>0&&e.untilTurn<=0)delta=std::min(e.turnLeft,len/6.f);
   float X=e.x+sign*len*std::sin(e.dir+delta*.5f)+v*lateral;
@@ -583,7 +609,12 @@ struct Game {
   boosting=!profile().production()&&gas&&!brake&&boost>0&&!turn;
   if(boosting)boost=std::max(0.f,boost-10.f*dt);
   else if(!gas&&!profile().production())boost=std::min(100.f,boost+6.f*dt);
-  ++frame;advanceTime(dt);forwardStep(dt,steer,gas,brake);rebase();trip+=std::abs(speed)*dt;meters=float(trip);
+  const bool cornering=radius>0;
+  ++frame;advanceTime(dt);forwardStep(dt,steer,gas,brake);rebase();
+  if(cornering&&radius<=0)regroup();
+  const Way road=way();
+  const float ux=std::sin(road.track),uz=std::cos(road.track);
+  trip+=std::abs(speed)*dt;meters=float(trip);
   for(auto& p:sparks)if(p.life>0){
    p.x+=p.vx*dt;p.z+=p.vz*dt;p.y+=p.vy*dt;p.vy-=15.f*dt;p.life-=dt;
   }
@@ -598,7 +629,7 @@ struct Game {
     if(e.hp>=0)spawn(i,195.f+75.f*rng.next());
     continue;
    }
-   if(e.type==0)traffic(i,dt,dx,dz);
+   if(e.type==0)traffic(i,dt,ux,uz);
    else{
    float u=std::sin(e.dir),v=std::cos(e.dir);
    float drift=e.type==1?std::sin(clock*2+i)*1.6f:0;
@@ -606,10 +637,14 @@ struct Game {
    }
    float rx=e.x-x,rz=e.z-z;
    float forward=rx*dx+rz*dz,side=rx*dz-rz*dx;
-   if(forward< -45.f||forward>310.f||std::abs(side)>(e.crossing?90.f:24.f)||!drivable(e.x,e.z,regionX,regionZ)){
+   // In a corner the view sweeps over both streets. Keep their cars.
+   const bool gone=radius>0?rx*rx+rz*rz>96100.f:
+    forward< -45.f||forward>310.f||std::abs(side)>(e.crossing?90.f:24.f);
+   if(gone||!drivable(e.x,e.z,regionX,regionZ)){
     spawn(i,195.f+75.f*rng.next());continue;
    }
-   if(e.type==0&&!e.crossing){
+   if(radius>0)e.previous=0;
+   else if(e.type==0&&!e.crossing){
     if(e.previous>0&&forward<=0&&e.speed>0&&speed>e.speed&&
        std::abs(side)>2.f&&std::abs(side)<15&&std::cos(e.dir-track)>.96f)passCount++;
     if(e.previous>0&&forward<=0&&cruise&&!launchTest&&std::abs(std::cos(e.dir-track))>.96f){

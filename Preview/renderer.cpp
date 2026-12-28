@@ -27,17 +27,18 @@ using namespace ND;
 #include "PipelineStore.h"
 #include "SessionStore.h"
 #include "Scenic.h"
+#include "CarMotion.h"
 #include "build/jni/tw_neondrive_Main.h"
 struct P3 {float x,y,z;};
 static void sportsCar(const Game& g,std::vector<V>& out){
- float angle=g.angle+g.vx*.013f,cs=cosf(angle),sn=sinf(angle);
- float roll=-g.vx*.0045f,wx=g.x;const size_t start=out.size();
+ float angle=g.angle+g.slip,cs=cosf(angle),sn=sinf(angle);
+ float roll=g.lean,wx=g.x;const size_t start=out.size();
  auto tri=[&](P3 a,P3 b,P3 c,uint32_t paint,int type){
   P3 u{b.x-a.x,b.y-a.y,b.z-a.z},v{c.x-a.x,c.y-a.y,c.z-a.z};
   float x=u.y*v.z-u.z*v.y,y=u.z*v.x-u.x*v.z,z=u.x*v.y-u.y*v.x;
   float inv=1/std::max(.0000001f,std::sqrt(x*x+y*y+z*z));
   x*=inv;y*=inv;z*=inv;
-  for(auto t:{a,b,c})out.push_back({wx+t.x*cs+t.z*sn,t.y+roll*t.x,g.z+t.z*cs-t.x*sn,paint,x*cs+z*sn,y,z*cs-x*sn,uint32_t(type)});
+  for(auto t:{a,b,c})out.push_back({wx+t.x*cs+t.z*sn,t.y+roll*t.x-g.dive*t.z,g.z+t.z*cs-t.x*sn,paint,x*cs+z*sn,y,z*cs-x*sn,uint32_t(type)});
  };
  auto q=[&](P3 a,P3 b,P3 c,P3 d,uint32_t paint,int type=4){
   tri(a,b,c,paint,type);tri(c,d,a,paint,type);
@@ -86,10 +87,14 @@ static void sportsCar(const Game& g,std::vector<V>& out){
    }
   }
   for(float wheel:{-1.44f,1.43f}){
-   auto rim=[&](float x,int i){return P3{s*x,.398f+.398f*cosf(i*.392699f),wheel+.398f*sinf(i*.392699f)};};
+   const float lock=wheel>0?g.wheels:0.f,cl=cosf(lock),sl=sinf(lock);
+   auto rim=[&](float x,int i,float r=.398f){
+    const float a=s*(x-.965f),b=r*sinf(i*.392699f);
+    return P3{s*.965f+a*cl+b*sl,.398f+r*cosf(i*.392699f),wheel+b*cl-a*sl};
+   };
    for(int i=0;i<16;i++){
     q(rim(.825f,i),rim(1.106f,i),rim(1.106f,i+1),rim(.825f,i+1),0x0d1018);
-    tri(rim(1.106f,i),rim(1.106f,i+1),P3{s*1.106f,.398f,wheel},0x12131c,4);
+    tri(rim(1.106f,i),rim(1.106f,i+1),rim(1.106f,0,0.f),0x12131c,4);
    }
   }
  }
@@ -97,7 +102,7 @@ static void sportsCar(const Game& g,std::vector<V>& out){
  Batch b;
 
  auto part=[&](float x,float y,float z,float w,float h,float d,uint32_t col,int kind=4){
-  box(b,wx+x*cs+z*sn,y+x*roll,g.z+z*cs-x*sn,w,h,d,col,kind,angle);
+  box(b,wx+x*cs+z*sn,y+x*roll-g.dive*z,g.z+z*cs-x*sn,w,h,d,col,kind,angle);
  };
  for(int s:{-1,1}){
   part(s*.665f,1.063f,-1.998f,.046f,.29f,.115f,trim);
@@ -172,7 +177,7 @@ struct Renderer {
  int weather=0;
  Tour tour;
  bool touring=false,restoreCity=false,lastPreview=false;
- int roadPart=-1,theme=0;float streetGlow=1;
+ int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;
  uint32_t roadVertices=0;
  float roadX=0,roadZ=0;
  static constexpr uint32_t maxRoad=61440;
@@ -1037,6 +1042,7 @@ struct Renderer {
     else sim.step(dt,steering,keys&1,keys&2,keys&4);
    }
   }
+  if(!paused&&!bench)motion.tick(sim,std::min(elapsed,.12f),powerRun?0.f:steering);
   begin();
   auto gpuStamp=[&](unsigned i){
    if(recorded[slot])vkCmdWriteTimestamp(cb,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,clocks,first+i);
@@ -1079,7 +1085,7 @@ struct Renderer {
   }
   float ox=touring?roadX:cache.live.ox(sim.regionX),oz=touring?roadZ:cache.live.oz(sim.regionZ);
   Game view=touring?sim:scenePose(sim);
-  if(preview){view.x=ox;view.z=oz;view.angle=0;view.boosting=false;view.vx=0;view.flash=0;}
+  if(preview){view.x=ox;view.z=oz;view.angle=0;view.boosting=false;view.vx=view.slip=view.lean=view.dive=view.wheels=view.look=0;view.flash=0;}
   if(preview)vertices.clear();
   else{
    view.dynamic(objects,true,true);
@@ -1091,7 +1097,7 @@ struct Renderer {
   playerMesh(view,vertices,primaryCache);
   std::vector<V> jets;
   if(view.boosting&&!preview){
-   const float at=view.angle+(orbit?yaw:0.f);
+   const float at=view.angle+(orbit?yaw:view.look);
    const float lens[3]={view.x-6.4f*sinf(at),2.4f,view.z-6.4f*cosf(at)};
    TrafficDetail::flames(vertices,playerFirst,lens,jets);
   }
@@ -1105,7 +1111,8 @@ struct Renderer {
     vertices.push_back(m);
    }
   }
-  float a=view.angle+(orbit?yaw:0.f),sa=sinf(a),ca=cosf(a);
+  // The chase camera trails the car. The bonnet camera is bolted to it.
+  float a=view.angle+(orbit?yaw:camera==2?view.slip:view.look),sa=sinf(a),ca=cosf(a);
   float dxCam=sa,dzCam=ca;
   int traffic=0;glows.clear();glows.insert(glows.end(),jets.begin(),jets.end());
   float previous=-1;
@@ -1117,6 +1124,7 @@ struct Renderer {
     float forward=dx*sa+dz*ca,side=dx*ca-dz*sa;
     if(std::abs(side)>2.32f||std::abs(forward)>4.98f){
      // Same car, rendered in the existing translucent pass. It is never a collision target.
+     ghost.slip=ghost.vx*.013f;ghost.lean=ghost.dive=ghost.wheels=0;
      playerMesh(ghost,glows,rivalCache);
      for(auto& v:glows)v.kind=v.kind==3?97:96;
      if(!ghostSeen){
@@ -1227,9 +1235,9 @@ struct Renderer {
    lampMode=mode;
    __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Headlights mode=%d high=%d car=%d",mode,int(lamps.raised),carId);
   }
-  Frame constants{{X,eyeY,Z,a+(orbit?0.f:view.vx*.004f)},{focal,float(size.width)/size.height,view.clock,shift},
+  Frame constants{{X,eyeY,Z,a},{focal,float(size.width)/size.height,view.clock,shift},
    {view.x-ox,view.z-oz,view.boosting?1.f:0.f,0},{float(quality),220.f,0,0},
-   {0,0,ox,oz},{light,preview?0.f:rain,view.angle,0},
+   {0,0,ox,oz},{light,preview?0.f:rain,view.angle+view.slip,0},
    {lx*norm,ly*norm,lz*norm,moon*star},{hour,preview?-1.f:cloud,float(axisNS),float(axisEW)}};
   // Only mix two full native-resolution sky samples. Previous surfaces
   // stay on the GPU. No scene copy, reductions or CPU readback.
