@@ -19,7 +19,7 @@ struct Rails {
   char magic[4];if(!take(magic,4)||std::memcmp(magic,"NDRL",4)||!take(&count,4)||count<0||count>200)return false;
   for(int i=0;i<count;i++){int h[2];if(!take(h,8)||h[1]<2||h[1]>4000)return false;Track t;t.line=h[0];t.points.resize(size_t(h[1]));if(!take(t.points.data(),t.points.size()*12))return false;
    t.run.push_back(0);for(size_t k=1;k<t.points.size();k++)t.run.push_back(t.run.back()+std::hypot(t.points[k].x-t.points[k-1].x,t.points[k].z-t.points[k-1].z));tracks.push_back(std::move(t));}
-  return true;
+  return size==0;
  }
 };
 inline Rails& rails(){static Rails r;return r;}

@@ -54,6 +54,11 @@ struct City {
   std::vector<char> text;
   if(nx<2||nz<2||nx>4000||nz>4000||!fill(heights,size_t(nx)*nz)||!fill(cover,size_t(nx)*nz)||!fill(points,h[3])||!fill(edges,h[4])||!fill(ids,h[5])||
      !fill(buildings,h[6])||!fill(corners,h[7])||!fill(tris,h[8])||!fill(text,h[10]))return false;
+  // Every number that points somewhere has to stay inside.
+  const auto& P=points;const auto& Q=ids;if(size||text.empty()||text.back())return false;
+  for(int i:Q)if(i<0||size_t(i)>=P.size())return false;
+  for(const auto& e:edges)if(e.first<0||e.count<2||size_t(e.first)+e.count>Q.size()||e.name<0||e.name>=h[9])return false;
+  for(const auto& b:buildings)if(b.corner<0||b.tri<0||b.corners<3||size_t(b.corner)+b.corners>corners.size()||size_t(b.tri)+b.tris>tris.size())return false;
   names.clear();for(size_t i=0;i<text.size();){names.emplace_back(&text[i]);i+=names.back().size()+1;}
   arms.assign(points.size(),{});
   for(size_t i=0;i<edges.size();i++){const auto& e=edges[i];arms[ids[e.first]].push_back({int(i),true});arms[ids[e.first+e.count-1]].push_back({int(i),false});}

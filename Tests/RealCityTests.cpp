@@ -13,7 +13,9 @@ static constexpr float H=1/60.f;
 int main(){
  (void)&generateMesh;
  std::ifstream f("Preview/assets/yuzhong.bin",std::ios::binary);std::vector<uint8_t> d((std::istreambuf_iterator<char>(f)),{});
- auto& c=Real::city();CHECK(!c.load(d.data(),d.size()/2)&&!c.ready);CHECK(c.load(d.data(),d.size())&&c.ready);
+ auto& c=Real::city();CHECK(!c.load(d.data(),d.size()/2)&&!c.ready);
+ {auto worse=d;worse.insert(worse.begin()+4000000,{1,2,3});CHECK(!c.load(worse.data(),worse.size())&&!c.ready);worse=d;worse.back()=65;CHECK(!c.load(worse.data(),worse.size())&&!c.ready);}
+ CHECK(c.load(d.data(),d.size())&&c.ready);
  CHECK(c.edges.size()>2000&&c.buildings.size()>8000);
  // Wherever a road runs, a wheel at its height stands on it, however many
  // other roads cross above and below.
