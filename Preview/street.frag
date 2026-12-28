@@ -135,6 +135,168 @@ vec3 worldAt(vec3 p){
  p.xz=mod(p.xz+pc.base.zw+50000.,100000.)-50000.;
  return p;
 }
+// ---- Shops. Behind the glass is a room 10.2 m wide, 4.3 m high and 5 m deep.
+// The view ray is followed to its walls, then past two rows of furniture.
+float disc(vec2 p,float r,float w){return 1.-smoothstep(r-w,r+w,length(p));}
+float slab2(vec2 p,vec2 half_,float w){vec2 a=abs(p)-half_;return 1.-smoothstep(-w,w,max(a.x,a.y));}
+float person(vec2 p,float w){
+ float body=slab2(p-vec2(0.,.72),vec2(.20-.05*smoothstep(.9,1.4,p.y),.72),w);
+ return max(body,disc(p-vec2(0.,1.60),.125,w));
+}
+// Neon in the window: one tube drawing per trade.
+float neon(vec2 p,int trade,float w){
+ float e=.017+w*.8,a;
+ if(trade==0){ // A cup and its steam.
+  a=abs(max(abs(p.x)-.20+.10*(.0-p.y),abs(p.y+.05)-.15));
+  a=min(a,abs(length(p-vec2(.25,-.03))-.075));
+  if(p.y>.14&&p.y<.36)a=min(a,abs(abs(p.x)-.08-.03*sin(p.y*28.)));
+ }else if(trade==1){ // An open book.
+  a=abs(max(abs(p.x)-.32,abs(p.y-.05*sin(min(abs(p.x)*9.5,3.1)))-.17));
+  if(abs(p.y)<.17)a=min(a,abs(p.x));
+ }else if(trade==2){ // A round-the-clock ring with three bars.
+  a=abs(length(p)-.29);
+  if(abs(p.x)<.16)a=min(a,min(abs(p.y),abs(abs(p.y)-.11)));
+ }else if(trade==3){ // A flower.
+  float g=atan(p.y,p.x);a=min(abs(length(p)-.21-.07*cos(g*5.)),abs(length(p)-.06));
+ }else if(trade==4){ // A bowl with chopsticks.
+  a=p.y<.0?abs(length(p)-.29):abs(p.y)+max(0.,abs(p.x)-.29);
+  if(p.y>.0&&p.y<.33)a=min(a,min(abs(p.x-.05-p.y*.55),abs(p.x+.05-p.y*.55)));
+ }else{ // A hanger.
+  a=p.y<.06?abs(p.y+.20-.26*(1.-min(1.,abs(p.x)/.36))):9.;
+  a=min(a,abs(p.y+.20)+max(0.,abs(p.x)-.36));
+  if(p.y>.04)a=min(a,abs(length(p-vec2(0.,.13))-.065));
+ }
+ return 1.-smoothstep(e*.5,e*1.5,a);
+}
+vec3 store(vec2 wall,vec3 ray,float seed,float width,out float open){
+ const vec3 size=vec3(10.2,4.3,5.);
+ float unit=floor(wall.x/size.x),x=wall.x-unit*size.x;
+ float id=noise(vec2(unit*1.7+seed,seed*3.1+5.)),id2=noise(vec2(seed+2.3,unit*2.9));
+ int trade=int(fract(id*17.3+id2*5.1)*5.999);
+ float hour=pc.cycle.x;
+ open=trade==2?1.:smoothstep(7.,9.,hour+id)*(1.-smoothstep(22.3,23.3,hour+id));
+ float sharp=1.-smoothstep(.03,.10,width),near=1.-smoothstep(.10,.42,width),w=.012+width*.7;
+ // Walls, floor or ceiling, whichever the ray meets first.
+ vec3 at=vec3(x,clamp(wall.y,.02,size.y-.02),0.),inv=1./max(abs(ray),vec3(1e-4));
+ vec3 span=vec3(ray.x>0.?size.x-at.x:at.x,ray.y>0.?size.y-at.y:at.y,size.z)*inv;
+ float t=min(span.x,min(span.y,span.z));
+ vec3 q=at+ray*t;
+ vec3 tone=trade==2?vec3(.86,.95,1.):trade==5?vec3(1.,.90,.80):trade==1?vec3(1.,.78,.50):vec3(1.,.66,.36);
+ vec3 paint=trade==0?vec3(.30,.19,.12):trade==1?vec3(.24,.17,.13):trade==2?vec3(.72,.76,.78):trade==3?vec3(.34,.40,.33):trade==4?vec3(.36,.12,.08):vec3(.66,.62,.58);
+ vec3 c;
+ if(t==span.y){
+  if(ray.y>0.){ // Ceiling with its lamps.
+   float row=trade==2||trade==5?slab2(vec2(mod(q.x,2.55)-1.27,mod(q.z,1.7)-.85),vec2(1.0,.10),w):disc(vec2(mod(q.x,1.7)-.85,mod(q.z,1.7)-.85),.13,w);
+   c=paint*.42+tone*2.1*mix(.12,row,near);
+  }else{
+   float board=noise(vec2(floor(q.x*5.),floor(q.z*.9+floor(q.x*5.)*.37)));
+   c=(trade==2||trade==5?vec3(.42):vec3(.27,.17,.10)*(.8+.4*board*sharp))*(.55+.3*q.z/size.z);
+  }
+ }else{
+  // Side walls continue the shelving of the back wall round the corner.
+  vec2 m=vec2(t==span.z?q.x:q.z+3.,q.y);
+  c=paint*(.42+.50*smoothstep(0.,3.6,q.y));
+  if(trade==1||trade==2){
+   // Books stand upright and lean on each other; groceries are boxes and bottles.
+   float rows=trade==1?2.6:2.2,cols=trade==1?13.:5.;
+   vec2 cell=vec2(m.x*cols,m.y*rows),n=floor(cell),k=fract(cell);
+   float h=noise(n*1.31+unit),h2=noise(n.yx*2.17+seed);
+   vec3 goods=mix(mix(vec3(.62,.18,.13),vec3(.14,.30,.44),step(.5,h2)),mix(vec3(.80,.62,.26),vec3(.20,.42,.27),step(.45,h)),step(.52,fract(h*7.+h2)));
+   float item=step(k.y,.55+.33*h)*smoothstep(.0,.10,k.x)*smoothstep(1.,.90,k.x);
+   vec3 shelf=mix(paint*.30,goods*(.55+.45*k.y),item);
+   shelf=mix(shelf,paint*.9,step(.93,k.y));
+   shelf=mix(paint*.25+vec3(.17,.15,.12),shelf,sharp);
+   if(trade==2&&t==span.z)shelf=shelf*1.2+vec3(.10,.20,.25)*(1.-smoothstep(.02,.05,abs(fract(m.x/1.275)-.5)-.44))*.8;
+   c=mix(c,shelf,step(m.y,3.1)*step(.18,m.y));
+  }else if(trade==0||trade==4){
+   // A chalk menu, and bottles on a lit shelf.
+   vec2 b=vec2(mod(m.x,5.1)-2.55,m.y-2.72);
+   float board=slab2(b,vec2(1.35,.52),w);
+   float line=step(.45,fract(b.y*7.))*step(noise(vec2(floor(b.x*9.),floor(b.y*7.)+unit)),.62)*step(abs(b.x),1.15)*step(abs(b.y),.42);
+   c=mix(c,trade==0?vec3(.035,.05,.045)+.5*line*sharp:vec3(.75,.55,.30)-.5*line*sharp,board*near);
+   float jar=step(abs(m.y-1.72),.16)*step(.35,fract(m.x*4.))*near;
+   c=mix(c,mix(vec3(.55,.30,.12),vec3(.20,.35,.25),noise(vec2(floor(m.x*4.),unit)))*1.3,jar*(1.-board));
+  }else if(trade==3){
+   float leaf=noise(m*3.1+unit)+.5*noise(m*8.3);
+   c=mix(c,mix(vec3(.05,.17,.06),vec3(.20,.42,.13),fract(leaf*2.3)),smoothstep(.66,.80,leaf)*near);
+  }else{
+   vec2 b=vec2(mod(m.x,3.4)-1.7,m.y);
+   float rail=slab2(b-vec2(0.,1.15),vec2(1.25,.55),w);
+   float cloth=floor(b.x*7.);
+   vec3 dye=mix(vec3(.12,.14,.20),mix(vec3(.62,.30,.24),vec3(.70,.66,.54),noise(vec2(cloth,unit))),noise(vec2(unit,cloth*1.7)));
+   c=mix(c,mix(vec3(.34,.30,.29),dye*(.6+.4*fract(b.x*7.)),sharp),rail*near);
+  }
+ }
+ // Light reaches deep corners less, and the ceiling line brightens the top.
+ c*=tone*(.62+.38*smoothstep(size.z*1.15,.6,q.z));
+ // Two rows of things stand in the room. Each is a flat cut-out at its depth.
+ for(int row=1;row>=0;row--){
+  float depth=row==0?.95:2.7,k=depth*inv.z;
+  if(k>t)continue;
+  vec2 m=at.xy+ray.xy*k;
+  float cell=trade==5?1.7:row==0?2.55:3.4,n=floor(m.x/cell),r=noise(vec2(n*3.7+unit*5.3,seed+float(row)*9.)),r2=fract(r*13.7);
+  vec2 l=vec2(m.x-(n+.5)*cell-(r-.5)*.5,m.y);
+  float mask=0.;vec3 col=vec3(.10);
+  if(trade==0||trade==4){
+   if(row==1){ // The counter, and whoever stands behind it.
+    float who=person(l-vec2(.3,.0),w)*step(.35,r);
+    col=mix(vec3(.33,.22,.15),vec3(.08,.09,.11),step(m.y,1.45));mask=who;
+    float bar=step(m.y,1.08);col=mix(col,trade==0?vec3(.26,.15,.08):vec3(.30,.09,.05),bar);col+=tone*.30*bar*step(1.02,m.y);mask=max(mask,bar);
+   }else{ // Tables with guests.
+    float guest=person(vec2(abs(l.x)-.62,l.y+.42),w)*step(.40,fract(r*7.+step(0.,l.x)*.43));
+    col=mix(vec3(.12,.15,.20),mix(vec3(.38,.20,.14),vec3(.34,.33,.28),r2),step(.0,l.x));
+    col=mix(col,vec3(.50,.33,.24),step(1.05,l.y));mask=guest;
+    float table=max(slab2(l-vec2(0.,.74),vec2(.42,.025),w),slab2(l-vec2(0.,.36),vec2(.03,.36),w));
+    col=mix(col,vec3(.36,.22,.12),table);mask=max(mask,table);
+   }
+   // Pendant lamps, or paper lanterns in the noodle shop.
+   vec2 lamp=vec2(l.x,m.y-3.02);
+   float shade=trade==4?disc(lamp*vec2(1.,.8),.21,w):slab2(lamp,vec2(.17-.42*(lamp.y+.02),.10),w);
+   float glow=exp(-dot(lamp,lamp)*7.);
+   col=mix(col,trade==4?vec3(1.5,.24,.10)*(1.-.18*step(.5,fract(lamp.y*17.))*sharp):vec3(1.7,1.15,.62),shade);
+   mask=max(mask,max(shade,slab2(m-vec2(m.x-l.x,3.70),vec2(.008,.58),w)*.8*sharp));
+   c+=(trade==4?vec3(.32,.05,.02):tone*.22)*glow;
+  }else if(trade==1||trade==2){
+   // Low gondolas with goods, and somebody browsing.
+   float top=row==0?1.02:1.42;
+   float who=person(l,w)*step(.55,r);
+   mask=who;col=mix(mix(vec3(.16,.20,.30),vec3(.45,.22,.18),r2),vec3(.42,.28,.21),step(1.46,l.y));
+   vec2 g=vec2(m.x*(trade==1?9.:5.),m.y*3.4),gn=floor(g);
+   float h=noise(gn*1.7+unit+float(row)*4.);
+   vec3 goods=mix(mix(vec3(.70,.22,.14),vec3(.86,.66,.20),step(.4,h)),mix(vec3(.16,.42,.55),vec3(.78,.76,.70),step(.75,h)),step(.58,fract(h*5.)));
+   float rack=step(m.y,top)*slab2(vec2(mod(m.x,5.1)-2.55,0.),vec2(2.0,9.),w);
+   col=mix(col,mix(vec3(.30),goods*mix(1.,step(.14,fract(g.y))*step(.08,fract(g.x)),sharp),near),rack);mask=max(mask,rack);
+  }else if(trade==3){
+   // Buckets and stems, taller towards the back.
+   float high=(row==0?.75:1.35)*(.75+.5*r);
+   vec2 g=vec2(m.x*3.2,0.);float b=noise(vec2(floor(g.x),unit+float(row)*3.));
+   float bunch=disc(vec2((fract(g.x)-.5)/3.2,(m.y-high-.12*b)*.8),.19+.05*b,w*1.5);
+   vec3 petal=mix(mix(vec3(.88,.20,.32),vec3(.96,.74,.22),step(.42,b)),mix(vec3(.80,.52,.86),vec3(.94,.90,.86),step(.7,b)),step(.55,fract(b*6.)));
+   col=petal*(.65+.5*noise(m*24.)*sharp);
+   float stem=step(m.y,high)*slab2(vec2((fract(g.x)-.5)/3.2,0.),vec2(.085,9.),w);
+   col=mix(col,m.y<high*.45?vec3(.34,.36,.37):vec3(.09,.24,.08),stem*(1.-bunch));mask=max(bunch,stem);
+  }else{
+   // Dressed figures on low plinths.
+   float figure=person(l-vec2(0.,.28),w)*step(.25,r);
+   float base=slab2(l-vec2(0.,.14),vec2(.42,.14),w)*step(.25,r);
+   vec3 dye=mix(mix(vec3(.62,.16,.14),vec3(.10,.13,.22),step(.4,r2)),mix(vec3(.74,.62,.36),vec3(.22,.36,.30),step(.8,r2)),step(.6,r2));
+   col=l.y>1.02?dye:l.y>.30?dye.zyx*.45+.04:vec3(.70);
+   if(l.y>1.70)col=vec3(.72,.66,.60);
+   mask=max(figure,base);
+  }
+  float fall=row==0?1.:.82;
+  if(max(col.r,col.g)<1.05)col*=tone*(.50+.42*smoothstep(0.,2.6,m.y))*fall*1.25;
+  c=mix(c,col,mask*mix(.55,1.,near)*near);
+ }
+ c*=.10+.95*open;
+ // The sign hangs just behind the glass of one bay.
+ float bay=3.4*(floor(id2*2.999)+.5);
+ vec3 tube=trade==0?vec3(1.,.52,.16):trade==1?vec3(.98,.80,.30):trade==2?vec3(.12,.90,.62):trade==3?vec3(1.,.26,.62):trade==4?vec3(1.,.16,.10):vec3(.45,.72,1.);
+ vec2 sign_=vec2(x-bay,wall.y-3.05);
+ float dark=1.-.72*day;
+ c+=tube*(1.9*neon(sign_,trade,width*.6)*near+.20*exp(-dot(sign_,sign_)*5.))*open*dark;
+ return c;
+}
 // Curtain walls and punched windows. Floors are 3.3 m high. Everything finer
 // than a pixel fades to its average, so distant towers stay calm in motion.
 // Returns a display colour; lit is the light reaching the facade.
@@ -181,18 +343,10 @@ vec3 pane(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
  float inside=mix(.62,(.35+.85*q.y)*(1.-.55*step(q.y,.42)*step(.5,noise(floor(uv*vec2(5.,1.)))))*(1.-.6*shade),fine);
  room+=mix(.33,on,fine)*lampTone*inside*(.34+.42*id)*(1.-.9*day*(1.-.5*overcast));
  if(shop){
-  // Lit displays: a back wall, shelves of goods and a bright ceiling line.
-  float open=smoothstep(7.,9.,pc.cycle.x)*(1.-smoothstep(22.5,23.5,pc.cycle.x))*step(.14,id);
-  vec2 deep=uv+vec2(dot(v.xz,alongZ?vec2(0.,1.):vec2(1.,0.)),v.y)*.30/max(.25,abs(dot(v,normal)));
-  vec2 shelf=deep*vec2(9.,6.);
-  float goods=noise(floor(shelf)+tile*13.)*step(.18,fract(shelf.y))*step(.12,fract(shelf.x));
-  vec3 stock=mix(vec3(.85,.42,.20),mix(vec3(.25,.50,.62),vec3(.80,.74,.60),id2),noise(floor(shelf)*1.3+9.));
-  vec3 paintwork=mix(vec3(.30,.22,.16),vec3(.17,.22,.25),step(.5,id2));
-  float rack=step(q.y,.66)*step(.12,fract(tile.x*.37+id));
-  vec3 back=lampTone*(.16+.84*smoothstep(.05,.95,q.y))*mix(paintwork,stock*.75,goods*fine*rack);
-  back*=1.-.55*fine*rack*(1.-step(.10,fract(shelf.y)));
-  back+=lampTone*.9*smoothstep(.80,.83,q.y)*(1.-smoothstep(.85,.88,q.y))*step(.25,fract(deep.x*2.5))*fine;
-  room=vec3(.016)+back*open*(.95-.68*day*(1.-.5*overcast));
+  float open;
+  vec3 inward=vec3(alongZ?v.z:v.x,v.y,max(.05,abs(dot(v,normal))));
+  vec3 inside_=store(wall,inward,floor(noise(floor(p.xz*.004))*64.)+(alongZ?17.:0.),width,open);
+  room=vec3(.012)+mix(inside_*inside_*1.35,inside_*.62,.45)*(.95-.60*day*(1.-.5*overcast));
  }
  if(shop&&fine>0.){
   // Every third bay is the entrance: a solid lower panel and a push bar.

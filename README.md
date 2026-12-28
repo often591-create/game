@@ -2,7 +2,12 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.39（開發中，尚未發布）
+## 原生 Vulkan 0.40（開發中，尚未發布）
+
+- 街邊店面有立體的室內：咖啡店、書店、便利商店、花店、麵館、服飾店，各有陳設、客人和櫥窗霓虹。
+- 店家依時間開關燈，便利商店整夜營業。
+
+## 原生 Vulkan 0.39
 
 - 方向鍵以最後按下的手指為準。手指滑出按鍵範圍仍持續轉向，直到放開。
 - 按鍵貼近螢幕邊緣時，系統返回手勢不再中斷操作。
