@@ -175,10 +175,12 @@ vec3 sky(vec3 v){
 #else
  vec3 c=atmosphereSeen(v)+mix(vec3(.055,.115,.229),vec3(.006,.011,.056),smoothstep(-.045,.54,h))*night;
 #endif
+ bool lit_=pc.params.y>230.;
+ if(lit_)c+=vec3(.150,.088,.034)*exp(-max(h,0.)*4.2)*night;
  if(dusk<1.&&h>.06){
   vec2 stars=v.xz*390./(h+.4);
   float star=step(.9977,noise(floor(stars)))*(1.-smoothstep(.06,.48,length(fract(stars)-.5)));
-  c+=vec3(.56,.796,1.)*star*night*smoothstep(.06,.21,h);
+  c+=vec3(.56,.796,1.)*star*night*(lit_?.28:1.)*smoothstep(.06,.21,h);
  }
  vec3 sunlight=mix(vec3(.37,.68,.97),mix(AIR(airBeam),vec3(1.),.18),dusk);
  float moon=step(pc.sunlight.w,-.001);
@@ -201,7 +203,7 @@ vec3 sky(vec3 v){
  float nearKm=(floorKm-eye.y)/max(h,.01),farKm=min(30.,nearKm+thickness/max(h,.01));
  float jitter=fract(52.982*fract(dot(skyPixel,vec2(.06711056,.00583715)))+pc.base.x);
  float forward=exp(-r*3.52);
- vec3 ambient=mix(AIR(airDome),AIR(airSide),.30)*mix(.82,1.02,day)+vec3(.030,.052,.115)*night;
+ vec3 ambient=mix(AIR(airDome),AIR(airSide),.30)*mix(.82,1.02,day)+(lit_?vec3(.125,.098,.098):vec3(.030,.052,.115))*night;
  ambient*=1.-.44*overcast;
 #ifndef SKY_REFERENCE
  if(CLOUD_DOME){

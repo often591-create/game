@@ -6,6 +6,7 @@
 #include "Stream.h"
 #include <vector>
 #include <map>
+#include <array>
 namespace ND {
 static void foliage(const Box& b,std::vector<V>& out,int detail);
 namespace Real {
@@ -43,11 +44,45 @@ struct Share {std::map<int,std::vector<Seg>> segs;std::map<int,std::vector<int>>
    houses[key(Stream::grid(x/b.corners),Stream::grid(z/b.corners))].push_back(int(i));}
  }
 };
+// A tiled roof with upturned eaves over a hall with n sides.
+inline void pagoda(Painter& p,float x,float z,float turn,float w,float l,float y,float wall,float rise,uint32_t tile,int lod,int sides=4){
+ const float s=std::sin(turn),k=std::cos(turn);
+ auto at=[&](int i,float grow,float h){float a,b;
+  if(sides==4){a=(i%4==0||i%4==3?-1:1)*(w+grow);b=(i%4<2?-1:1)*(l+grow);}
+  else{const float t=6.2831853f*i/sides;a=std::sin(t)*(w+grow);b=-std::cos(t)*(l+grow);}
+  return P3{x+a*k+b*s,y+h,z-a*s+b*k};};
+ const float ridge=sides==4?std::max(-w,-l*.62f):-w*.55f;
+ for(int i=0;i<sides;i++){
+  const P3 a=at(i,0,0),b=at(i+1,0,0),c=at(i+1,0,wall),d=at(i,0,wall);p.quad(a,d,c,b,0x9c3f22);
+  const float dx=b.x-a.x,dz=b.z-a.z,q=.06f/std::max(1e-4f,std::hypot(dx,dz));
+  p.quad({a.x+dz*q,a.y+wall*.18f,a.z-dx*q},{a.x+dz*q,a.y+wall*.8f,a.z-dx*q},{b.x+dz*q,b.y+wall*.8f,b.z-dx*q},{b.x+dz*q,b.y+wall*.18f,b.z-dx*q},0xffc06a,3);
+  const P3 e=at(i,2.2f,wall-.1f),f=at(i+1,2.2f,wall-.1f),g=at(i,.5f,wall+rise*.28f),h=at(i+1,.5f,wall+rise*.28f);
+  p.quad(e,g,h,f,tile);
+  P3 m,n;if(sides==4){const float r=std::min(w,l);m=at(i,-r,wall+rise);n=at(i+1,-r,wall+rise);}else{m=at(i,ridge,wall+rise);n=at(i+1,ridge,wall+rise);}
+  p.quad(g,m,n,h,tile);
+  p.quad({e.x,e.y-.2f,e.z},e,f,{f.x,f.y-.2f,f.z},0xffb648,3);if(!lod)p.quad(d,e,f,c,0x6a3a22);
+ }
+}
 constexpr uint32_t facades[]={0x6d7580,0x8b8175,0x54606d,0x9a8f84,0x3d5062,0x77706a,0x8f9aa3,0x6a5a52,0x46586b,0xa39a8c};
 inline void house(Painter& p,const City& c,const Building& b,int lod){
  constexpr uint32_t dressed[]={0,0x9a5a2c,0x8d4a34,0x8a2f24,0x8fa3b0,0xb9b0a2,0x9fb8c8,0};
  const int style=b.style();const uint32_t rgb=style?dressed[style]:facades[(b.seed>>9)%10];const float ny=(b.front+64.f)/1024.f;
  auto at=[&](int k,float y){const auto& q=c.corners[b.corner+k%b.corners];return P3{q[0],y,q[1]};};
+ if(style==5){
+  // The Liberation Monument: an octagonal shaft with four clocks.
+  float x=0,z=0;for(int i=0;i<b.corners;i++){x+=at(i,0).x/b.corners;z+=at(i,0).z/b.corners;}
+  auto ring=[&](float r0,float y0,float r1,float y1,uint32_t rgb,uint32_t kind=0){for(int i=0;i<8;i++){const float u=.7853982f*(i+.5f),v=u+.7853982f;
+   p.quad({x+std::sin(u)*r0,y0,z-std::cos(u)*r0},{x+std::sin(u)*r1,y1,z-std::cos(u)*r1},{x+std::sin(v)*r1,y1,z-std::cos(v)*r1},{x+std::sin(v)*r0,y0,z-std::cos(v)*r0},rgb,kind);}};
+  const float g=b.front;for(int i=0;i<4;i++){const float r=8.6f-i*1.1f;ring(r,g-1.f,r,g+.35f*(i+1),0x9a9a96);ring(r,g+.35f*(i+1),r-1.1f,g+.35f*(i+1),0xa8a8a2);}
+  ring(3.6f,g+1.4f,3.4f,g+4.2f,0xb9b5aa);ring(2.75f,g+4.2f,2.45f,g+21.5f,0xc9c4b6);ring(3.4f,g+4.2f,2.75f,g+4.2f,0xb0aca0);
+  ring(2.45f,g+21.5f,3.3f,g+22.4f,0xb9b5aa);ring(3.3f,g+22.4f,3.3f,g+23.2f,0xffc878,3);ring(3.3f,g+23.2f,2.2f,g+23.2f,0xb9b5aa);ring(2.2f,g+23.2f,2.0f,g+26.f,0xc9c4b6);ring(2.0f,g+26.f,.1f,g+27.5f,0x9a968a);
+  for(int i=0;i<4;i++){const float u=1.5707963f*i,sx=std::sin(u),sz=-std::cos(u),r=2.52f,h=1.05f;const P3 c0{x+sx*r,g+19.8f,z+sz*r};
+   for(int j=0;j<12;j++){const float m=.5235988f*j,n=m+.5235988f;auto q=[&](float a,float s_,float o){return P3{c0.x+sz*-std::sin(a)*s_+sx*o,c0.y+std::cos(a)*s_,c0.z+sx*std::sin(a)*s_+sz*o};};
+    p.face(q(0,0,0),q(m,h,0),q(n,h,0),0xfff1d6,3);}
+   auto hand=[&](float a,float l,float w){const float s_=std::sin(a),k_=std::cos(a);auto q=[&](float t,float o){return P3{c0.x-sz*(s_*t+k_*o)+sx*.05f,c0.y+k_*t-s_*o,c0.z+sx*(s_*t+k_*o)+sz*.05f};};p.quad(q(-.1f,-w),q(l,-w),q(l,w),q(-.1f,w),0x1a1a1a);};
+   hand(5.27f,.62f,.06f);hand(1.05f,.9f,.04f);}
+  return;
+ }
  for(int k=0;k<b.corners;k++){
   const P3 a=at(k,b.base),d=at(k+1,b.base),e=at(k+1,b.top),f=at(k,b.top);
   // Corners run clockwise seen from above, so the outside is to the left.
@@ -67,12 +102,37 @@ inline void house(Painter& p,const City& c,const Building& b,int lod){
    p.quad({e0.x,e0.y-.16f,e0.z},e0,e1,{e1.x,e1.y-.16f,e1.z},0xffb648,3);
    if(lod==0){p.quad({a.x+nx*.05f,y-1.5f,a.z+nz*.05f},{a.x+nx*.05f,y-1.25f,a.z+nz*.05f},{d.x+nx*.05f,y-1.25f,d.z+nz*.05f},{d.x+nx*.05f,y-1.5f,d.z+nz*.05f},0xffd27a,3);
     // Lanterns under the eaves.
-    const float len=1.f/l;for(float u=2.5f;u<len-1.f;u+=5.f){const float X=a.x+dx*l*u+nx*1.1f,Z=a.z+dz*l*u+nz*1.1f;p.bar({X-.22f,y-1.7f,Z},{X+.22f,y-1.7f,Z},.22f,0,.6f,0xff3a1e,3);}}
+    const float len=1.f/l;for(float u=2.5f;u<len-1.f;u+=5.f){const float X=a.x+dx*l*u+nx*1.1f,Z=a.z+dz*l*u+nz*1.1f;const float w=.24f*l;p.quad({X-dx*w,y-1.75f,Z-dz*w},{X-dx*w,y-1.1f,Z-dz*w},{X+dx*w,y-1.1f,Z+dz*w},{X+dx*w,y-1.75f,Z+dz*w},0xff3a1e,3);}}
+  }
+ }
+ if(style&&lod<2){
+  // The box around the longest wall, for what stands on the roof.
+  float best=0,s=0,k=1;for(int i=0;i<b.corners;i++){const P3 q=at(i,0),r=at(i+1,0);const float l=std::hypot(r.x-q.x,r.z-q.z);if(l>best){best=l;k=(r.x-q.x)/l;s=-(r.z-q.z)/l;}}
+  float a0=1e9f,a1=-1e9f,b0=1e9f,b1=-1e9f;for(int i=0;i<b.corners;i++){const P3 q=at(i,0);const float u=q.x*k-q.z*s,v=q.x*s+q.z*k;a0=std::min(a0,u);a1=std::max(a1,u);b0=std::min(b0,v);b1=std::max(b1,v);}
+  const float turn=std::atan2(s,k),len=a1-a0,deep=b1-b0;
+  auto spot=[&](float u,float v){return P3{u*k+v*s,b.top,-u*s+v*k};};
+  if(style==1)for(int i=0,n=std::max(1,int(len/24.f));i<n;i++){
+   // Halls of different height, the way the roofs step along the cliff.
+   const P3 q=spot(a0+len*(i+.5f)/n,.5f*(b0+b1)+(i%2?-2.f:2.f));const float w=len/n*(i%2?.34f:.42f),l=std::min(deep*.3f,11.f);const bool high=i%3!=1;
+   pagoda(p,q.x,q.z,turn,w,l,b.top,high?6.f:3.6f,5.5f,0x34393e,lod);if(high)pagoda(p,q.x,q.z,turn,w*.55f,l*.55f,b.top+10.f,3.4f,4.2f,0x34393e,lod);
+  }
+  if(style==2&&b.top-b.front>40.f){
+   const P3 q=spot(.5f*(a0+a1),.5f*(b0+b1));float r=.46f*std::min(len,deep),y=b.top;
+   for(int i=0;i<3;i++){pagoda(p,q.x,q.z,0,r,r,y,4.2f,r*.36f,0x2f6b4c,lod,12);y+=4.2f+r*.30f;r*=.66f;}
+   p.bar({q.x-.3f,y,q.z},{q.x+.3f,y,q.z},.3f,0,7.f,0xe0b050,3,true);
+  }
+  if(style==3)for(int i=0;i<b.corners;i++){
+   // Black and red beams laid across each other like chopsticks.
+   const P3 q=at(i,0),r=at(i+1,0);const float dx=r.x-q.x,dz=r.z-q.z,l=std::hypot(dx,dz);if(l<6.f)continue;
+   for(float y=b.front+5.f,o=0;y<b.top+3.f;y+=2.6f,o+=1.7f)for(float u=1.5f+std::fmod(o,4.f);u<l-1.f;u+=5.2f){
+    const P3 m{q.x+dx*u/l,y,q.z+dz*u/l};const float nx=-dz/l,nz=dx/l,far=2.f+2.6f*float(int(u*7+y*3)%5)/4.f;
+    p.bar({m.x-nx*1.f,y,m.z-nz*1.f},{m.x+nx*far,y,m.z+nz*far},.42f,0,.85f,int(u+y)%3?0xa32018:0x1d1c1e,0,true);
+   }
   }
  }
  // Lights along the crown of a tower, and up the corners of some.
- const float tall=b.top-b.front;constexpr uint32_t glow[]={0xffc36b,0x59f8ff,0xff5a8a,0xffe2b0,0x6f9bff,0xffa24a,0xc9f0ff};
- if(tall>42.f&&(b.seed>>5&3)!=0){
+ const float tall=b.top-b.front;constexpr uint32_t glow[]={0xffc36b,0xffe2b0,0xfff0d8,0xffb35a,0x6f9bff,0xff5a4a,0xc9f0ff};
+ if(!style&&tall>42.f&&(b.seed>>5&3)!=0){
   const uint32_t tint=glow[(b.seed>>15)%7];const float band=lod==0?.35f:lod==1?.6f:1.3f;
   for(int k=0;k<b.corners;k++){
    const P3 a=at(k,b.top),d=at(k+1,b.top);const float dx=d.x-a.x,dz=d.z-a.z,l=1.f/std::max(1e-4f,std::hypot(dx,dz)),nx=-dz*l*.06f,nz=dx*l*.06f;
@@ -107,12 +167,40 @@ inline void lamp(Painter& p,P3 q,float rx,float rz,float side,bool bridge){
  p.bar({tip.x-ix*.55f,tip.y-.12f,tip.z-iz*.55f},{tip.x+ix*.45f,tip.y-.10f,tip.z+iz*.45f},.13f,0,.09f,0x3a3f46);
  p.quad({tip.x-ix*.5f-rx*0.f+rz*.11f,tip.y-.125f,tip.z-iz*.5f-rx*.11f},{tip.x+ix*.4f+rz*.11f,tip.y-.105f,tip.z+iz*.4f-rx*.11f},{tip.x+ix*.4f-rz*.11f,tip.y-.105f,tip.z+iz*.4f+rx*.11f},{tip.x-ix*.5f-rz*.11f,tip.y-.125f,tip.z-iz*.5f+rx*.11f},0xffe3b8,26);
 }
+// Camphor and banyan: a forked trunk under several clumps of leaf sprays.
+// Normals point away from the middle of a clump, so light wraps around it.
 inline void tree(Painter& p,P3 q,float size,uint32_t seed,int detail){
- constexpr uint32_t leaf[]={0x2f5a34,0x3a6a38,0x2a5038,0x45703a,0x52763c};
- const float h=size*(.85f+.3f*float(seed>>4&15)/15.f),w=h*(.62f+.2f*float(seed>>8&15)/15.f);
- if(detail!=1)p.bar({q.x-.13f,q.y-.4f,q.z},{q.x+.13f,q.y-.4f,q.z},.13f,0,h*.5f,0x5b4a3c,0,true);
- Box b{q.x-p.ox,q.y+h*.68f,q.z-p.oz,w,h*.66f,w,float(seed&255)*.0246f,leaf[(seed>>12)%5],9,0,0};
- foliage(b,p.out,detail);
+ constexpr uint32_t leaf[]={0x35582f,0x416430,0x2f4f31,0x4b6a35,0x3b5a2a};
+ uint32_t r=seed*2654435761u|1u;auto rnd=[&]{r^=r<<13;r^=r>>17;r^=r<<5;return float(r>>8)/16777216.f;};for(int i=0;i<3;i++)rnd();
+ const float h=size*(.85f+.3f*rnd()),spread=h*(.30f+.10f*rnd()),bare=h*.34f;const uint32_t bark=0x4d4237,tone=leaf[(seed>>7)%5];
+ auto limb=[&](P3 a,P3 b,float wa,float wb,int sides){
+  for(int i=0;i<sides;i++){const float u=6.2831853f*i/sides,v=6.2831853f*(i+1)/sides;const float cu=std::cos(u),su=std::sin(u),cv=std::cos(v),sv=std::sin(v);
+   const P3 A{a.x+cu*wa,a.y,a.z+su*wa},B{a.x+cv*wa,a.y,a.z+sv*wa},C{b.x+cv*wb,b.y,b.z+sv*wb},D{b.x+cu*wb,b.y,b.z+su*wb};
+   p.tri(A,D,C,bark,0,cu,0,su);p.tri(A,C,B,bark,0,cv,0,sv);}
+ };
+ const float lean=(rnd()-.5f)*.5f,lead=(rnd()-.5f)*.5f;const P3 fork{q.x+lean,q.y+bare,q.z+lead};
+ if(detail)limb({q.x,q.y-.5f,q.z},fork,.035f*h,.024f*h,detail>1?6:4);
+ const int clumps=detail>1?7:detail?5:3,sprays=detail>2?30:detail>1?17:detail?9:7;const float card=(detail>2?.40f:detail>1?.55f:detail?.85f:1.1f)*h/7.f;
+ const float turn=rnd()*6.28f;
+ for(int k=0;k<clumps;k++){
+  const float a=turn+k*2.399963f,o=k?spread*(.42f+.30f*rnd()):0.f,R=spread*(k?.52f+.16f*rnd():.68f);
+  const P3 m{fork.x+std::cos(a)*o,q.y+(k?h*(.52f+.22f*rnd()):h*.80f),fork.z+std::sin(a)*o};
+  if(detail>1)limb(fork,{m.x,m.y-R*.2f,m.z},.017f*h,.006f*h,3);
+  const float light=.80f+.40f*rnd();
+  for(int i=0;i<sprays;i++){
+   // Even over the sphere, a few inside it.
+   const float y=1.f-2.f*(i+.5f)/sprays,f=std::sqrt(std::max(0.f,1.f-y*y)),t=i*2.399963f+k,deep=.72f+.34f*rnd();
+   const float nx=f*std::cos(t),nz=f*std::sin(t);const P3 c{m.x+nx*R*deep,m.y+y*R*.78f*deep,m.z+nz*R*deep};
+   // Each spray hangs a little and is turned at random.
+   const float w=card*(.7f+.6f*rnd()),g=rnd()*6.28f,tilt=.5f+.7f*rnd();
+   float ux=std::cos(g),uz=std::sin(g),vx=-uz*(1-tilt*.5f)+nx*.3f,vz=ux*(1-tilt*.5f)+nz*.3f,vy=-tilt*.75f;
+   const uint32_t rgb=shade(tone,light*(.74f+.30f*(y*.5f+.5f)+.22f*rnd()));
+   const float N=1.f/std::max(1e-4f,std::sqrt(nx*nx+(y+.45f)*(y+.45f)+nz*nz));
+   auto at=[&](float s,float e){return V{c.x+ux*w*s+vx*w*e-p.ox,c.y+vy*w*e+.12f*w*std::abs(s),c.z+uz*w*s+vz*w*e-p.oz,rgb,nx*N,(y+.45f)*N,nz*N,9};};
+   const V tip=at(0,1.25f),lft=at(-.72f,.1f),top=at(0,-.95f),rgt=at(.72f,.1f);
+   p.out.push_back(tip);p.out.push_back(lft);p.out.push_back(top);p.out.push_back(tip);p.out.push_back(top);p.out.push_back(rgt);
+  }
+ }
 }
 // Distance from a point to the edge of the nearest road on the ground there.
 inline float roadside(const City& c,float x,float z,float y){
@@ -128,6 +216,7 @@ inline float houseAt(const City& c,float x,float z){
  // Distance to the nearest wall, and minus one inside a building.
  float best=99;int crossings=0;
  for(const auto& w:c.walls[c.bucket(x,z)]){
+  if(w.high-w.low<2.5f)continue; // A parapet.
   const float vx=w.x1-w.x0,vz=w.z1-w.z0,t=sat(((x-w.x0)*vx+(z-w.z0)*vz)/std::max(1e-4f,vx*vx+vz*vz));best=std::min(best,std::hypot(x-w.x0-t*vx,z-w.z0-t*vz));
  }
  (void)crossings;return best;
@@ -174,7 +263,7 @@ inline void road(Painter& p,const City& c,const Seg& s,int lod){
   const bool shut=!c.opens(s.edge,px,my,pz,.05f);
   if(shut&&(lod==0||e.bridge())){
    const P3 i0=L(w0,h),i1=R(w0,h),o0=L(w1,h),o1=R(w1,h);
-   if(side>0)p.quad(i0,i1,o1,o0,0x6c6e71,0);else p.quad(o0,o1,i1,i0,0x6c6e71,0);
+   for(const P3& q:side>0?std::array<P3,6>{i0,i1,o1,i0,o1,o0}:std::array<P3,6>{o0,o1,i1,o0,i1,i0})p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,0x565759,0,0,0,36});
    if(lod==0&&lifted){if(side>0)p.quad(L(w0,0),R(w0,0),i1,i0,0x8c8e90);else p.quad(i0,i1,R(w0,0),L(w0,0),0x8c8e90);}
    if(lod==0&&!e.bridge()&&!e.tunnel()){const P3 d0=L(w1,-.5f),d1=R(w1,-.5f);if(side>0)p.quad(o0,o1,d1,d0,0x77797a);else p.quad(d0,d1,o1,o0,0x77797a);}
   }
@@ -185,7 +274,8 @@ inline void road(Painter& p,const City& c,const Seg& s,int lod){
     p.bar(r0,r1,.15f,-.3f,5.1f,0xb9b7ae);p.bar({r0.x-ax*side*.25f,r0.y,r0.z-az*side*.25f},{r1.x-bx*side*.25f,r1.y,r1.z-bz*side*.25f},.06f,4.3f,4.42f,0xffe2b0,3);
    }else{
     p.bar(r0,r1,.12f,-DeckDepth,.42f,0x9b9d9c);if(lod==0){p.bar(r0,r1,.045f,.92f,1.0f,0xc9ccce);p.bar(r0,{r0.x+.12f*(r1.x-r0.x),r0.y+.12f*(r1.y-r0.y),r0.z+.12f*(r1.z-r0.z)},.05f,.42f,.95f,0xb4b7b9);
-     p.bar({r0.x,r0.y+.0f,r0.z},r1,.13f,.36f,.42f,side<0?0x59f8ff:0xff3665,3);}
+     // Only the great river bridges are dressed in light, a warm gold.
+     if(c.names[e.name].find("\xe5\xa4\xa7\xe6\xa1\xa5")!=std::string::npos)p.bar(r0,r1,.135f,.30f,.36f,0xffc27a,3);}
    }
   }
  }
@@ -247,8 +337,10 @@ inline void earth(Painter& p,const City& c,int ix,int iz,int lod){
   // Whatever is neither street nor yard is overgrown in this climate.
   auto lay=[&](const P3& q){
    const float r=roadside(c,q.x,q.z,q.y),h=houseAt(c,q.x,q.z);const bool park=c.covered(q.x,q.z)==1;
-   const float g=sat((std::min(r-(park?1.5f:5.5f),(h-(park?1.f:3.f))*1.6f))/4.f);
-   p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,0x5c5e60,g,q.y<2.5f?1.f:0.f,0,36});
+   // The centre is paved from wall to wall; green clings to what is steep.
+   float gx=0,gz=0;c.terrain(q.x,q.z,&gx,&gz);const float steep=sat((std::hypot(gx,gz)-.10f)/.22f),far=sat((std::hypot(q.x+300,q.z-350)-650.f)/500.f);
+   const float g=sat((std::min(r-(park?1.5f:5.5f),(h-(park?1.f:3.f))*1.6f))/4.f)*(park?1.f:std::max(steep,.75f*far));
+   p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,0x525355,g,q.y<2.5f?1.f:0.f,0,36});
   };
   for(const P3& q:{a,d,e,a,e,b})lay(q);
   if(cover==2||a.y<1||e.y<1)p.quad({a.x,0,a.z},{d.x,0,d.z},{e.x,0,e.z},{b.x,0,b.z},0x3f6b62,12);
@@ -275,7 +367,7 @@ inline void mesh(const Stream::TileRef& ref,std::vector<V>& out){
  const auto h=share.houses.find(Share::key(ref.x,ref.z));
  if(h!=share.houses.end()){
   auto order=h->second;
-  std::sort(order.begin(),order.end(),[&](int a,int b){auto w=[&](int i){const auto& q=c.buildings[i];return (q.top-q.front)*(q.tris+4.f)*0.f+(q.top-q.front);};return w(a)>w(b);});
+  std::sort(order.begin(),order.end(),[&](int a,int b){auto w=[&](int i){const auto& q=c.buildings[i];return q.top-q.front+(q.style()?900.f:0.f);};return w(a)>w(b);});
   for(int i:order)add([&](Painter& q){house(q,c,c.buildings[i],ref.lod);});
  }
 if(ref.lod==0&&r!=share.segs.end()){
@@ -289,9 +381,10 @@ if(ref.lod==0&&r!=share.segs.end()){
   const float x=p.ox+(i+.2f+.6f*float(h&255)/255.f)*Stream::width/28,z=p.oz+(j+.2f+.6f*float(h>>8&255)/255.f)*Stream::width/28,y=c.terrain(x,z);
   if(y<2.f||c.covered(x,z)==2)continue;
   const bool park=c.covered(x,z)==1;if(!park&&(h>>16&3)==0)continue;
+  if(!park){float gx=0,gz=0;c.terrain(x,z,&gx,&gz);if(std::hypot(gx,gz)<.16f&&(h>>22&7)!=0)continue;}
   if(roadside(c,x,z,y)<(park?3.5f:7.f)||houseAt(c,x,z)<3.6f)continue;
   const float size=6.f+4.5f*float(h>>18&15)/15.f;
-  if(!add([&](Painter& q){tree(q,{x,y,z},size,h,ref.lod?1:3);}))break;
+  if(!add([&](Painter& q){tree(q,{x,y,z},size,h,ref.lod?0:2);}))break;
  }
  out=std::move(kept);
 }

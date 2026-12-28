@@ -166,6 +166,26 @@ bool prepareFine(unsigned slot,const Visibility::View& view,DrawPlan::Camera cam
  }
  return true;
 }
+// Cells of the skyline wherever no detailed tile stands.
+std::vector<DrawPlan::Command> horizon;unsigned horizonSolid=0;
+void prepareHorizon(bool real,const Visibility::View& view){
+ horizon.clear();horizonSolid=0;if(!real||!distantReady)return;
+ const auto& far=Real::skyline();const int lx=cache.live.x,lz=cache.live.z,cx=Real::Skyline::CX-lx,cz=Real::Skyline::CZ-lz;
+ const uint32_t shift=(uint32_t(cx)&255u)|((uint32_t(cz)&255u)<<8);
+ for(const auto& c:far.cells){
+  if(!c.count||(std::abs(c.x-lx)<=4&&std::abs(c.z-lz)<=4))continue;
+  const float x=(c.x-lx)*Stream::width,z=(c.z-lz)*Stream::width;
+  if(fine.classify(view,{x-60,-30,z-60,x+310,c.top,z+310})==Visibility::Outside)continue;
+  const uint32_t first=Stream::maxVertices+c.first;
+  if(!horizon.empty()&&horizon.back().firstVertex+horizon.back().vertexCount==first)horizon.back().vertexCount+=c.count;
+  else horizon.push_back({c.count,1,first,shift});
+ }
+ horizonSolid=unsigned(horizon.size());
+ horizon.push_back({uint32_t(far.verts.size())-far.water,1,Stream::maxVertices+far.water,shift});
+}
+void drawHorizon(unsigned first,unsigned end){
+ for(;first<end;first++){const auto& d=horizon[first];vkCmdDraw(cb,d.vertexCount,1,d.firstVertex,d.firstInstance);}
+}
 void drawFine(unsigned slot,unsigned first,unsigned end){
  if(!multiCity){
   for(unsigned i=first;i<end;i++){

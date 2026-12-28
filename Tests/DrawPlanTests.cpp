@@ -14,8 +14,8 @@ namespace {
 
 // Mirror GLSL bitfieldExtract on a signed 32-bit InstanceIndex.
 float translate(uint32_t code){
- const int n=int(code&15u);
- return float(n>=8?n-16:n)*250.f;
+ const int n=int(code&255u);
+ return float(n>=128?n-256:n)*250.f;
 }
 void compare(const Stream::Set& live,const Camera& c,const std::vector<Command>& output){
  // Original camera-space culling and stream-order direct draws.
@@ -30,7 +30,7 @@ void compare(const Stream::Set& live,const Camera& c,const std::vector<Command>&
   assert(cmd.vertexCount==t.count&&cmd.instanceCount==1&&cmd.firstVertex==t.offset());
   assert(cmd.firstVertex+cmd.vertexCount<=Stream::mobileStart);
   assert(translate(cmd.firstInstance)==live.dx(t));
-  assert(translate(cmd.firstInstance>>4)==live.dz(t));
+  assert(translate(cmd.firstInstance>>8)==live.dz(t));
  }
  assert(output.size()==emitted);
 }
@@ -54,7 +54,7 @@ int main(){
    for(uint32_t i=0;i<push.count;i++){
     auto& cmd=mapped[push.first+i];
     const float dx=translate(cmd.firstInstance)+125.f-push.camera.x;
-    const float dz=translate(cmd.firstInstance>>4)+125.f-push.camera.z;
+    const float dz=translate(cmd.firstInstance>>8)+125.f-push.camera.z;
     const float ahead=dx*push.camera.sa+dz*push.camera.ca;
     const float side=dx*push.camera.ca-dz*push.camera.sa;
     const float limit=ahead*push.camera.tanFov+push.margin+52.f;

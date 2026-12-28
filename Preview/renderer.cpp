@@ -19,6 +19,7 @@ using namespace ND;
 #include "Pace.h"
 #include "RenderPolicy.h"
 #include "Visibility.h"
+#include "Skyline.h"
 #include "Headlights.h"
 #include "Weather.h"
 #include "BeamLayers.h"
@@ -166,13 +167,15 @@ struct Renderer {
  Img target[2],depth,clouds;VkSampler sampler{},cloudSampler{};VkFramebuffer fb[2]{};Buf town,instances,scratch;VkDeviceAddress scratchAddress{};
  // Each frame has its own host-visible instance region and vertex range.
  // GPU scratch and acceleration structures are ordered by begin() and configure().
- static constexpr uint32_t rtCapacity=10;
+ static constexpr uint32_t rtCapacity=20;
  static constexpr size_t instanceStride=rtCapacity*sizeof(VkAccelerationStructureInstanceKHR);
  static_assert(instanceStride%16==0);
  size_t instanceOffset=0;
  std::array<VkAccelerationStructureInstanceKHR,rtCapacity> scene{};
  uint32_t fixedCount=0;
- Acc blas[Stream::base[1]],vehicles,tlas;bool rt=false;std::string model;
+ static constexpr uint32_t maxRoad=331200;
+ Acc blas[Stream::base[1]],vehicles,tlas,distant[maxRoad/Stream::tileVerts(0)];int distantCount=0;bool distantReady=false;
+ bool rt=false;std::string model;
  PFN_vkGetBufferDeviceAddress addressOf{};
  PFN_vkCreateAccelerationStructureKHR makeAS{};
  PFN_vkGetAccelerationStructureBuildSizesKHR getSizes{};
@@ -190,7 +193,6 @@ struct Renderer {
  float sinceSaved=0;bool wasMeasured=false;
  uint32_t roadVertices=0;
  float roadX=0,roadZ=0;
- static constexpr uint32_t maxRoad=61440;
  std::vector<V> ribbon;
  bool loadRoute(const std::vector<float>& xy,int style){
   Tour next;
@@ -222,7 +224,6 @@ struct Renderer {
  }
  void commitRoute(){
   constexpr uint32_t block=Stream::tileVerts(0);
-  static_assert(maxRoad<=block*3);
   fixedCount=0;
   for(uint32_t first=0;first<roadVertices;first+=block){
    const uint32_t base=Stream::maxVertices+first;
@@ -351,19 +352,43 @@ struct Renderer {
   scratch=buffer(bytes+align,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,false);
   scratchAddress=(addr(scratch)+align-1)&~(align-1);
  }
+ // The skyline shares the vertices of the tour, which never runs beside it.
+ void loadSkyline(){
+  auto& far=Real::skyline();far.build(Real::city(),130000);
+  if(far.verts.size()>maxRoad)throw std::runtime_error("Skyline capacity");
+  memcpy((V*)town.ptr+Stream::maxVertices,far.verts.data(),far.verts.size()*sizeof(V));
+  roadVertices=0;roadPart=-1;distantReady=true;distantCount=0;
+ }
+ void commitSkyline(){
+  constexpr uint32_t block=Stream::tileVerts(0);
+  const uint32_t n=uint32_t(Real::skyline().water);distantCount=0;
+  for(uint32_t first=0;first<n;first+=block){
+   auto& part=distant[distantCount++];const uint32_t count=std::min(block,n-first);
+   if(!part.h)configure(part,triangles(Stream::maxVertices+first,count),block/3,true);
+   configure(part,triangles(Stream::maxVertices+first,count),count/3,false);
+  }
+ }
  // Translate the nine closest BLAS into the same local frame as the rasterizer.
  void commitScene(){
   fixedCount=0;
   for(const auto& t:cache.live.chunks)if(!t.lod){
    if(fixedCount>=rtCapacity-1)throw std::runtime_error("Scene instance capacity");
-   scene[fixedCount++]=instanceFor(blas[t.slot],t.offset(),cache.live.dx(t),cache.live.dz(t));
+   scene[fixedCount]=instanceFor(blas[t.slot],t.offset(),cache.live.dx(t),cache.live.dz(t));
+   scene[fixedCount++].mask=1;
+  }
+  if(sim.real()&&distantReady){
+   if(!distantCount)commitSkyline();
+   for(int i=0;i<distantCount;i++){
+    scene[fixedCount]=instanceFor(distant[i],Stream::maxVertices+i*Stream::tileVerts(0),(Real::Skyline::CX-cache.live.x)*Stream::width,(Real::Skyline::CZ-cache.live.z)*Stream::width);
+    scene[fixedCount++].mask=2;
+   }
   }
  }
  void commitVehicles(unsigned slot,uint32_t first,uint32_t count,bool cut){
   if(!count||count%3||count>Stream::dynamicSlots)throw std::runtime_error("Dynamic geometry");
   // Exclude transparent light sprites, ghosts and the full-screen triangle.
   configure(vehicles,triangles(first,count),count/3,false,vehicleRefit.use(count/3,cut));
-  scene[fixedCount]=instanceFor(vehicles,first);
+  scene[fixedCount]=instanceFor(vehicles,first);scene[fixedCount].mask=1;
   auto* dest=static_cast<unsigned char*>(instances.ptr)+instanceOffset+slot*instanceStride;
   memcpy(dest,scene.data(),sizeof(scene[0])*(fixedCount+1));
   configure(tlas,topGeometry(slot),fixedCount+1,false,sceneRefit.use(fixedCount+1,cut));
@@ -964,9 +989,12 @@ struct Renderer {
    const bool city=gateway==6&&openCity();
    float px=dest.x,pz=dest.z,pa=dest.yaw;
 #ifdef HOST_VIEW
-   if(const char* at=getenv("AT"))sscanf(at,"%f,%f,%f",&px,&pz,&pa);
+   const char* at=getenv("AT");if(at)sscanf(at,"%f,%f,%f",&px,&pz,&pa);
 #endif
    if(gateway!=6||city)sim.teleport(px,pz,pa,city?Real::Region:0,0);
+#ifdef HOST_VIEW
+   if(at&&getenv("RAW")){sim.sx=sim.x=px;sim.sz=sim.z=pz;sim.heading=sim.angle=sim.track=pa;sim.alt=Real::city().terrain(px,pz)+.2f;}
+#endif
    sim.setTime(dest.hour,true);
    __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Drive stop %d at %.1f %.1f heading %.2f hour %.2f",gateway,sim.x,sim.z,sim.angle,sim.hour);
   }
@@ -1172,7 +1200,7 @@ struct Renderer {
    bool refresh=part!=roadPart;
    if(refresh){
     tourMesh(tour,part,ribbon,roadX,roadZ,theme);
-    if(ribbon.empty()||ribbon.size()%3||ribbon.size()>maxRoad)throw std::runtime_error("Route geometry");
+    if(ribbon.empty()||ribbon.size()%3||ribbon.size()>61440)throw std::runtime_error("Route geometry");
     routeBounds.build(ribbon);
     roadVertices=uint32_t(ribbon.size());roadPart=part;
     syncPrevious();
@@ -1238,6 +1266,8 @@ struct Renderer {
     }
    }
   }
+  if(!touring&&sim.real()&&!distantReady){syncPrevious();loadSkyline();changed=true;}
+  if(touring)distantReady=false;
   if(changed)cityPlan.reset(cache.live);
   if(sim.regionX!=lastRX||sim.regionZ!=lastRZ){
    lastRX=sim.regionX;lastRZ=sim.regionZ;
@@ -1498,7 +1528,7 @@ struct Renderer {
    __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Headlights mode=%d high=%d car=%d",mode,int(lamps.raised),carId);
   }
   Frame constants{{X,eyeY,Z,a},{focal,float(size.width)/size.height,view.clock,shift},
-   {view.x-ox,view.z-oz,view.boosting?1.f:0.f,0},{float(quality),220.f,0,0},
+   {view.x-ox,view.z-oz,view.boosting?1.f:0.f,0},{float(quality),real?241.f:220.f,0,0},
    {0,0,ox,oz},{light,preview?0.f:Wetness::pack(rain,wetness.soak,wetness.fill),view.angle+view.slip,0},
    {lx*norm,ly*norm,lz*norm,moon*star},{hour,preview?-1.f:cloud,float(axisNS),float(axisEW)}};
   // Only mix two full native-resolution sky samples. Previous surfaces
@@ -1514,6 +1544,7 @@ struct Renderer {
   if(!refined&&!preview&&!touring)prepareCity(slot,X,Z,sa,ca,tanFov,reference);
   if(refined&&recorded[slot])__android_log_print(ANDROID_LOG_INFO,"NeonDrive",
     "Visibility draws=%u outside=%u hidden=%u vertices/pass",fine.count,fine.outside,fine.hidden);
+  prepareHorizon(real,{X,eyeY,Z,constants.eye[3],focal,aspect,shift});
   const bool splitReflection=split&&sceneTimer.reflectionTurn()&&controlPipe&&rt&&rays&&!reference;
   const bool splitSky=split&&!splitReflection;
   sample[slot].reflection=splitReflection;
@@ -1615,6 +1646,12 @@ struct Renderer {
      }else if(refined)drawFine(slot,movingDraws,fine.count);
      else if(!preview&&touring)vkCmdDraw(cb,roadVertices,1,Stream::maxVertices,0);
      else if(!preview)drawCity(slot,reference);
+     if(real){
+      if(refined&&(profile||control)&&prefill&&solidPipe)vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,solidPipe);
+      drawHorizon(0,horizonSolid);
+      if(refined&&(profile||control)&&prefill&&solidPipe)vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,control?controlPipe:rayPipe);
+      drawHorizon(horizonSolid,unsigned(horizon.size()));
+     }
     };
     auto resume=[&](VkRenderPass next){
      VkMemoryBarrier sync{VK_STRUCTURE_TYPE_MEMORY_BARRIER};

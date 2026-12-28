@@ -31,7 +31,7 @@ public:
    float x=live.dx(t),z=live.dz(t);
    int i=int(x/Stream::width),j=int(z/Stream::width);
    if(std::abs(i)>4||std::abs(j)>4)throw std::runtime_error("City draw coordinates");
-   uint32_t packed=(uint32_t(i)&15u)|((uint32_t(j)&15u)<<4);
+   uint32_t packed=(uint32_t(i)&255u)|((uint32_t(j)&255u)<<8);
    source[size]={t.count,1,t.offset(),packed};
    tiles[size++]={x+125.f,z+125.f,false};
   }

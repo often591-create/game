@@ -29,6 +29,12 @@ float fb(vec2 p){
  vec2 u=fract(p);u=u*u*(3.-2.*u);p=floor(p);
  return mix(mix(noise(p),noise(p+vec2(1,0)),u.x),mix(noise(p+vec2(0,1)),noise(p+1.),u.x),u.y);
 }
+// Slope of value noise, for waves.
+vec2 slope(vec2 p){
+ vec2 f=fract(p),u=f*f*(3.-2.*f),du=6.*f*(1.-f);p=floor(p);
+ float a=noise(p),b=noise(p+vec2(1,0)),c=noise(p+vec2(0,1)),e=noise(p+1.);
+ return du*vec2(b-a+(a-b-c+e)*u.y,c-a+(a-b-c+e)*u.x);
+}
 // Which spots dry first: crests and wheel tracks early, the gutter last.
 float dampness(vec2 p,float track,float gutter){
  float order=.12+.52*fb(p*.23+4.)+.24*fb(p*1.7)+.20*track-.30*gutter;
@@ -79,6 +85,8 @@ void readAir(){
 #define AIR(t) now_##t
 vec3 haze(float toward){
  vec3 air=AIR(airSide)*(1.-.35*night)+vec3(.034,.075,.157)*night;
+ // Millions of lamps in the river mist.
+ if(pc.params.y>230.)air+=vec3(.105,.066,.030)*night;
  air+=(AIR(airWarm)*1.15+vec3(.19,.24,.36)*night)*toward;
  return mix(air,vec3(.115,.188,.292)+vec3(.45,.455,.452)*light,overcast*.58);
 }
@@ -375,7 +383,10 @@ vec3 pane(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
  vec3 room=vec3(.014,.018,.024)+shade*.10*lit*fine;
  float hours=smoothstep(4.,8.,pc.cycle.x)*(1.-smoothstep(21.,24.,pc.cycle.x));
  float on=smoothstep(.80-.24*hours,.84-.24*hours,id);
+ // Hongyadong keeps every window lit.
+ bool golden=c.r>.58&&c.b<.19;if(golden)on=.55+.45*id;
  vec3 lampTone=mix(vec3(1.,.56,.24),vec3(.72,.86,1.),step(.66,noise(vec2(tile.y,floor(wall.x/21.)))));
+ if(golden)lampTone=vec3(1.,.60,.22);
  // Ceiling light falls off towards the sill, furniture breaks the lower half.
  float inside=mix(.62,(.35+.85*q.y)*(1.-.55*step(q.y,.42)*step(.5,noise(floor(uv*vec2(5.,1.)))))*(1.-.6*shade),fine);
  room+=mix(.33,on,fine)*lampTone*inside*(.34+.42*id)*(1.-.9*day*(1.-.5*overcast));
@@ -394,16 +405,16 @@ vec3 pane(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
  return mix(wallColor,window,glass);
 }
 #ifdef RAYS
-bool bounce(vec3 start,vec3 dir,out vec3 result){
+bool bounce(vec3 start,vec3 dir,uint layer,float near,float far,out vec3 result){
  rayQueryEXT rq;
- rayQueryInitializeEXT(rq,city,gl_RayFlagsOpaqueEXT,255u,start,.045,dir,280.);
+ rayQueryInitializeEXT(rq,city,gl_RayFlagsOpaqueEXT,layer,start,near,dir,far);
  while(rayQueryProceedEXT(rq)){}
  if(rayQueryGetIntersectionTypeEXT(rq,true)==gl_RayQueryCommittedIntersectionNoneEXT)return false;
  uint index=rayQueryGetIntersectionInstanceCustomIndexEXT(rq,true)+rayQueryGetIntersectionPrimitiveIndexEXT(rq,true)*3u;
  Vertex v=verts[index];float t=rayQueryGetIntersectionTEXT(rq,true);
  vec3 c=vec3(v.color>>16,(v.color>>8)&255u,v.color&255u)/255.;
  float street_=0.;
- if(v.kind==36u&&v.n.x>.5)c=vec3(.235,.335,.175);
+ if(v.kind==36u&&v.n.x>.5)c=vec3(.185,.250,.135);
  if(v.kind==31u||v.kind==36u)v.n=vec3(0.,1.,0.);
  if(v.kind==35u){street_=v.n.y*1024.-64.;v.n.y=0.;}
  vec3 hitN=v.kind==28u||v.kind==29u||v.kind==30u?vec3(0.):faceforward(v.n,dir,v.n);
@@ -420,7 +431,7 @@ bool bounce(vec3 start,vec3 dir,out vec3 result){
  }else if(v.kind==7u||v.kind==5u||v.kind==4u)
   c=develop(c*c*lit+vec3(.03,.045,.065)*(.15+light)*pow(1.-min(abs(dot(dir,hitN)),1.),3.));
  else c=develop(c*c*lit);
- result=mix(c,haze(.2),1.-exp(-.004*t));
+ result=mix(c,haze(.2),1.-exp(-(layer==2u?.0004:.004)*t));
  return true;
 }
 // The sun is a disc, so an edge blurs with its distance from the ground. One
@@ -429,7 +440,7 @@ float shadow(vec3 origin,vec2 disc){
  rayQueryEXT rq;
  vec3 side=normalize(vec3(sunDir.z,0.,-sunDir.x)+vec3(1e-4,0.,0.));
  vec3 to=normalize(sunDir+side*disc.x+cross(sunDir,side)*disc.y);
- rayQueryInitializeEXT(rq,city,gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,255u,origin,.05,to,186.);
+ rayQueryInitializeEXT(rq,city,gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,1u,origin,.05,to,186.);
  while(rayQueryProceedEXT(rq)){}
  return rayQueryGetIntersectionTypeEXT(rq,true)==gl_RayQueryCommittedIntersectionNoneEXT?1.:0.;
 }
@@ -536,7 +547,7 @@ void main(){
   vec3 origin=vec3(pc.eye.x,.03,pc.eye.z)+heading*(5.+uv.y*64.)+side*((uv.x-.5)*20.);
   vec3 hit;
   if(effect==2){
-   bool found=bounce(origin,dir,hit);
+   bool found=bounce(origin,dir,1u,.045,280.,hit);
    frag=vec4(found?hit:vec3(0.),1.);
   }else frag=vec4(vec3(shadow(origin,vec2(0.))),1.);
  }
@@ -555,6 +566,8 @@ void main(){
  }
 #endif
  vec3 v=pos-pc.eye.xyz;float d=length(v);v=normalize(v);
+ // The real city reaches to the horizon; the river valley keeps some mist.
+ const bool wide=pc.params.y>230.;
 #ifndef RAYS
  // Garage and the full-screen sky draw always use the non-ray pipeline.
 #ifdef SKY_ONLY
@@ -596,7 +609,7 @@ void main(){
  if(mat==35u){base_=n.y*1024.-64.;wallDir=vec2(n.z,-n.x);world.y-=base_;}
  if(mat==36u)world.y=.1;
  if(real&&abs(pos.y-pc.climate.w)>4.+.06*length(rel))car=vec2(900.);
- float fog=1.-exp(-(mix(.0024,.00125,day)+.0011*overcast+.0026*rain)*d);
+ float fog=1.-exp(-(mix(.0024,.00125,day)+.0011*overcast+.0026*rain)*(wide?.34:1.)*d);
  float sun=pow(max(dot(v,sunDir),0.),24.)*(1.-overcast*.8)*keyPower;
 #if defined(ROAD_ONLY)
  const bool road=true;
@@ -610,13 +623,13 @@ void main(){
  if(mat==36u){
   // Turf, gravel at the water's edge, and stone where people walk.
   mat=0u;float edge=n.x+.55*(fb(world.xz*.42)-.5)+.22*(fb(world.xz*2.3)-.5);
-  tint_=mix(col*(.92+.16*fb(world.xz*.09)),vec3(.235,.335,.175)*(.8+.5*fb(world.xz*.035)),smoothstep(.36,.52,edge));
+  tint_=mix(col*(.92+.16*fb(world.xz*.09)),vec3(.185,.250,.135)*(.72+.6*fb(world.xz*.035)),smoothstep(.36,.52,edge));
   if(n.y>.01)tint_=mix(tint_,vec3(.42,.39,.34),n.y*.8);
  }
  // Beyond the end of the fog ramp the entire material term has zero
  // weight. Keep the original reflection mask and every in-range ray.
  float aux=.36+.56*min(1.,pc.eye.y*pc.lens.x*gl_FragCoord.w);
- if(d>=862.&&d>=pc.params.y){
+ if(d>=(wide?4200.:862.)&&d>=pc.params.y){
   vec3 air=haze(sun*.81)*(1.-.13*day)+vec3(.26,.104,.051)*sun*(1.-exp(-d*.025))*dusk;
   frag=vec4(air,road?1.:aux);
   return;
@@ -733,6 +746,18 @@ void main(){
  }else if(water){
   vec2 uv=world.xz*vec2(.53,1.63);
   chop=fb(uv+pc.lens.z*.59)+.58*fb(uv*2.87-pc.lens.z*.89)-.79;
+  if(wide){
+   // Swell, wind waves and ripples, each fading once it is finer than a pixel.
+   float px=d*.0011/max(.05,-v.y),t=pc.lens.z;vec2 q=world.xz,g=vec2(0.);
+   g+=.050*slope(q/11.+vec2(t*.11,t*.07))*exp(-px*.05);
+   g+=.075*slope(mat2(.8,-.6,.6,.8)*q/4.1+vec2(-t*.23,t*.29))*exp(-px*.17);
+   g+=.095*slope(mat2(.36,.93,-.93,.36)*q/1.37+vec2(t*.61,t*.45))*exp(-px*.6);
+   g+=.090*slope(q/.41+vec2(-t*1.2,t*.9))*exp(-px*2.);
+   // Gusts roughen some patches and leave others calm.
+   g*=.45+.9*fb(q/47.+t*.02);
+   N=normalize(vec3(-g.x,1.,-g.y));chop=(g.x+g.y)*2.2;
+   ray=reflect(v,N);ray.y=abs(ray.y)+.012;ray=normalize(ray);
+  }else
   ray=normalize(ray+vec3(chop*.1,chop*.21,chop*.077));
  }
  vec3 reflected=vec3(0.);
@@ -740,14 +765,19 @@ void main(){
 #ifdef REFLECTION_CONTROL
  // Diagnostic replay only. Keep the direct shadow query and the normal
  // material work, including road microstructure and the reflected mask.
- traced=(road||paint||water)&&pc.params.x>.5&&d<pc.params.y;
+ traced=(road||paint||water)&&pc.params.x>.5&&d<(water&&wide?2600.:pc.params.y);
 #else
  bool needSky=water||(paint&&d<18.);
 #ifdef RAYS
- if((road||paint||water)&&pc.params.x>.5&&d<pc.params.y){
+ if((road||paint||water)&&pc.params.x>.5&&d<(water&&wide?2600.:pc.params.y)){
   traced=true;
   if(bend>=1.)needSky=false;
-  else needSky=!bounce(pos+N*(road?.029:paint?.041:.08),ray,reflected);
+  else {
+   vec3 from=pos+N*(road?.029:paint?.041:.08);
+   needSky=!bounce(from,ray,1u,.045,280.,reflected);
+   // Across the river: the towers beyond the streets around the car.
+   if(needSky&&wide&&!paint&&ray.y<.75)needSky=!bounce(from,ray,2u,260.,4200.,reflected);
+  }
  }
 #endif
 #ifdef RAYS
@@ -762,15 +792,15 @@ void main(){
  vec3 sunE=sunLight(),up=skyLight();
  float ao=1.,facing=road?max(dot(sunDir,N),0.)*cloudSun*roadVisibility:highlight;
  // Street lighting and the glow of the city, only noticeable after dark.
- const float cityGlow=(.022+.055*fract(pc.base.y)/.9)*lamps;
- extra+=vec3(.92,.84,.90)*cityGlow;
- const float street=fract(pc.base.y)/.9*lamps*(1.-smoothstep(160.,320.,d));
+ const float cityGlow=(wide?.085:.022+.055*fract(pc.base.y)/.9)*lamps;
+ extra+=(wide?vec3(1.,.80,.60)*(.62+.38*N.y):vec3(.92,.84,.90))*cityGlow;
+ const float street=(wide?2.3:1.)*fract(pc.base.y)/.9*lamps*(1.-(wide?smoothstep(420.,900.,d):smoothstep(160.,320.,d)));
  // Lamp light on whatever stands beside the road: from above, warm, fading
  // above the lantern. Cars pass one pool of light after another.
  if(!road&&street>0.&&(mat<20u||mat>30u)&&mat!=3u){
-  float along=abs(mod(world.z+world.x,31.25)-15.625);
-  float below=1.-smoothstep(7.2,9.,world.y);
-  extra+=vec3(1.,.71,.45)*street*(below*(.42+.58*max(N.y,0.))*(.24+.95/(1.+.028*along*along))+.05*exp(-max(0.,world.y-8.)*.07));
+  float along=soil||water?11.:abs(mod(world.z+world.x,31.25)-15.625);
+  float below=wide&&!real?.9:1.-smoothstep(7.2,9.,world.y);
+  extra+=vec3(1.,.71,.45)*street*((water?0.:soil?1.1-.85*smoothstep(.1,.9,n.x):1.)*below*(.42+.58*max(N.y,0.))*(.24+.95/(1.+.028*along*along))+.05*exp(-max(0.,world.y-8.)*.07));
  }
  if(road){
   float x=n.x,z=n.y;
@@ -840,7 +870,7 @@ void main(){
   if(sloped&&n.z<400.){
    float form=mod(n.z,100.),along=abs(mod(z,31.25)-7.8125);along=min(along,31.25-along);
    float side=abs(abs(x)-form+1.8);
-   extra+=vec3(1.,.80,.60)*(.20+1.45/(1.+.030*along*along+.05*side*side))*lamps*mask;
+   extra+=vec3(1.,.80,.60)*(.34+3.6/(1.+.030*along*along+.05*side*side))*lamps*mask;
   }
   // The junction itself is lit by the lamps on its four corners.
   if(mat==11u&&urban)extra+=vec3(1.,.80,.62)*.62*lamps;
@@ -875,7 +905,7 @@ void main(){
   if(pc.params.x>.5&&d<72.&&world.y<17.){
    vec3 seen;bool glass;
    vec3 tilted=paneTilt(world,N,col,glass);
-   if(glass&&bounce(pos+N*.09,reflect(v,tilted),seen))facedBy=vec4(seen,(1.-smoothstep(48.,72.,d))*(1.-smoothstep(12.,17.,world.y)));
+   if(glass&&bounce(pos+N*.09,reflect(v,tilted),1u,.045,280.,seen))facedBy=vec4(seen,(1.-smoothstep(48.,72.,d))*(1.-smoothstep(12.,17.,world.y)));
   }
 #endif
   spec=pane(world,N,col,v,lit,d);
@@ -922,6 +952,12 @@ void main(){
   float f=.03+.97*pow(1.-min(1.,abs(v.y)),4.);
   alb=col*col*.55;
   spec=reflected*reflected*min(1.,f+.05)*(1.+.35*chop);
+  if(wide){
+   // The Jialing is jade green, deeper where one looks straight down.
+   f=.02+.98*pow(1.-max(0.,-dot(v,N)),5.);
+   alb=mix(vec3(.050,.092,.074),vec3(.030,.060,.052),clamp(-v.y*1.4,0.,1.));
+   spec=reflected*reflected*f;
+  }
   spec+=sunE*pow(max(dot(ray,sunDir),0.),180.)*3.*max(.05,chop+.35);
  }else if(mat==9u||(mat>=13u&&mat<=18u)){
   vec2 uv=world.xz+pos.y*vec2(.6,.31);
@@ -969,13 +1005,16 @@ void main(){
     alb*=.92;
    }else{
     // Paving slabs with darker joints; dirt gathers in the joints.
-    vec2 pave=world.xz/vec2(.9,.6);pave.x+=.5*mod(floor(pave.y),2.);
+    vec2 pave=world.xz/(wide?vec2(.6,.3):vec2(.9,.6));
+    // Banks too steep to walk on are faced with courses of dressed stone.
+    bool faced=soil&&N.y<.88;
+    if(faced)pave=vec2(dot(world.xz,normalize(vec2(-N.z,N.x)+1e-4))/1.05,pos.y/.36);pave.x+=.5*mod(floor(pave.y),2.);
     vec2 j=abs(fract(pave)-.5);
-    float w=.02+d*.0016;
+    float w=(wide?.012:.02)+d*(wide?.0024:.0016);
     float joint=max(smoothstep(.485-w,.49,j.x),smoothstep(.475-w,.485,j.y))*(1.-smoothstep(14.,42.,d));
     if(mat==14u||min(col.r,min(col.g,col.b))>.70)joint=0.;
     if(mat==14u)alb*=.62+.76*mix(.5,noise(floor(world.xz*21.)),1.-smoothstep(8.,38.,d));
-    alb*=(.84+.38*patchy+.13*(noise(floor(pave))-.5)*close)*(1.-.38*joint);
+    alb*=(.84+.38*patchy+.13*(noise(floor(pave))-.5)*close)*(1.-(wide&&!faced?.24:.38)*joint);
     // Paving gets wet and dries too; the joints hold the water longest.
     float wetted=dampness(world.xz*1.1+7.,-.55*joint,0.);
     float low=1.-min(1.,abs(v.y));
@@ -1014,7 +1053,7 @@ void main(){
  vec3 E=ambientLight(N,up,sunE)*ao+sunE*facing+extra;
  c=develop(alb*E+spec+mist)+emit;
  c=mix(c,haze(.10),vapour);
- fog=max(fog,smoothstep(640.,862.,d));
+ fog=max(fog,wide?smoothstep(2900.,4200.,d):smoothstep(640.,862.,d));
  c=mix(c,haze(sun*.81)*(1.-.13*day*smoothstep(200.,700.,d)*(road?0.:1.)),fog)+vec3(.26,.104,.051)*sun*(1.-exp(-d*.025))*dusk;
  frag=vec4(c,aux);
 }

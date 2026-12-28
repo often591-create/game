@@ -184,6 +184,11 @@ for e in edges:
         s=near[j0:j1,i0:i1];m=dd<s;s[m]=dd[m];T[j0:j1,i0:i1][m]=h[m]
 k=np.clip((near-4.5)/9,0,1);k=k*k*(3-2*k);H2=np.where(near<13.5,(T-.12)*(1-k)+H*k,H);H2[wet&(near>4)]=-4
 m=abs(H2-H);print('terrain moved by up to',np.round(m.max(),1),'pct 99.9',np.round(np.percentile(m,99.9),1));H=H2
+# Hongyadong hangs on the cliff: the hill starts behind its rear wall.
+for x in P('building'):
+    if (x['names'] or {}).get('primary')!='洪崖洞':continue
+    q=shapely.buffer(local(x['geometry']),5);xx,zz=np.meshgrid(gx,gz);m=shapely.contains_xy(q,xx,zz)&(near>3)
+    print('cliff cells',m.sum(),'from',H[m].min(),H[m].max());H[m]=np.minimum(H[m],H[m].min()+.5)
 # --- buildings
 road_flat=shapely.union_all([shapely.buffer(shapely.linestrings(pts[e['ids']]),e['w']/2+1.6,cap_style='flat',quad_segs=2) for e in edges if not e['br'] and not e['tu']])
 shapely.prepare(road_flat)
@@ -191,7 +196,7 @@ deck=[(shapely.buffer(shapely.linestrings(pts[[a,b]]),e['w']/2+1.2,cap_style='fl
 dtree=STRtree([q[0] for q in deck]);bl=[];parts=collections.defaultdict(list)
 rows_=P('building');bp=P('building_part')
 # Landmarks: height above the lower street, and a style for the painter.
-MARKS={'洪崖洞':(66,1),'重庆市人民大礼堂':(52,2),'重庆国泰艺术中心':(38,3),'重庆来福士广场':(34,4),'重庆大剧院':(58,4),'抗战胜利纪功碑暨人民解放纪念碑':(27.5,5),'水晶连廊':(276.5,6)}
+MARKS={'洪崖洞':(66,1),'重庆市人民大礼堂':(21,2),'人民大礼堂':(56,2),'重庆国泰艺术中心':(38,3),'重庆来福士广场':(34,4),'重庆大剧院':(58,4),'抗战胜利纪功碑暨人民解放纪念碑':(27.5,5),'水晶连廊':(276.5,6)}
 def add(g,h,key,known,fl,style=0,foot=0):
     if g.is_empty:return
     for q in getattr(g,'geoms',[g]):
@@ -203,7 +208,7 @@ def add(g,h,key,known,fl,style=0,foot=0):
         if len(c)<3:continue
         if shapely.is_ccw(q.exterior):c=c[::-1]
         gy=ground(c[:,0],c[:,1]);b=float(gy.min())-1.0;front=float(gy.max());hh=h
-        for i in dtree.query(q,predicate='intersects'):
+        for i in [] if style else dtree.query(q,predicate='intersects'):
             if q.intersection(deck[i][0]).area<3:continue
             yy=deck[i][1]
             if deck[i][2]:
@@ -218,8 +223,8 @@ def add(g,h,key,known,fl,style=0,foot=0):
 for x in rows_:
     g=shapely.make_valid(local(x['geometry']))
     if not g.intersects(box) or not box.contains(g.centroid) or x['is_underground']:continue
-    if x['has_parts'] and any(shapely.intersects(local(p['geometry']),g) for p in bp):continue
-    if g.intersects(road_flat):g=g.difference(road_flat)
+    if x['has_parts'] and (x['names'] or {}).get('primary') not in MARKS and any(shapely.intersects(local(p['geometry']),g) for p in bp):continue
+    if g.intersects(road_flat) and '纪功碑' not in ((x['names'] or {}).get('primary') or ''):g=g.difference(road_flat)
     if g.is_empty or g.intersects(water) and g.intersection(water).area>.5*g.area:continue
     a=g.area;c=g.centroid;k=x['id'];h=x['height'];known=h is not None
     nm=(x['names'] or {}).get('primary') or '';style=0
@@ -235,7 +240,8 @@ for x in rows_:
     add(g,h,k,known,x['num_floors'],style,(x['min_height'] or (250 if style==6 else 0)))
 for x in bp:
     g=shapely.make_valid(local(x['geometry']))
-    if box.contains(g.centroid):add(g,x['height'] or (x['num_floors'] or 6)*3.2,x['id'],True,0)
+    nm=(x['names'] or {}).get('primary') or '';m=MARKS.get(nm,(0,0))
+    if box.contains(g.centroid):add(g,m[0] or x['height'] or (x['num_floors'] or 6)*3.2,x['id'],True,0,m[1])
 # A street through a building gets its passage.
 def cut(b):
     q=shapely.Polygon(b[0]);hit=[]
