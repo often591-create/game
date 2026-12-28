@@ -4,6 +4,7 @@
 // point in any direction. For a facade, ny carries the height of its street.
 #include "../Source/NeonDrive/RealCity.h"
 #include "Stream.h"
+#include "SignGlyphs.h"
 #include <vector>
 #include <map>
 #include <array>
@@ -64,6 +65,8 @@ inline void pagoda(Painter& p,float x,float z,float turn,float w,float l,float y
  }
 }
 constexpr uint32_t facades[]={0x6d7580,0x8b8175,0x54606d,0x9a8f84,0x3d5062,0x77706a,0x8f9aa3,0x6a5a52,0x46586b,0xa39a8c};
+inline float roadside(const City& c,float x,float z,float y);
+inline bool tallShop(const City&,const Building& b){return b.top-b.front>9.f&&b.corners>=3;}
 inline void house(Painter& p,const City& c,const Building& b,int lod){
  constexpr uint32_t dressed[]={0,0x9a5a2c,0x8d4a34,0x8a2f24,0x8fa3b0,0xb9b0a2,0x9fb8c8,0};
  const int style=b.style();const uint32_t rgb=style?dressed[style]:facades[(b.seed>>9)%10];const float ny=(b.front+64.f)/1024.f;
@@ -130,6 +133,40 @@ inline void house(Painter& p,const City& c,const Building& b,int lod){
    }
   }
  }
+ // Shop signs: a board over the windows, and upright boxes that stick out
+ // over the pavement, the way every street here is lit.
+ if(!style&&lod==0&&tallShop(c,b)){
+  constexpr uint32_t ink[]={0xffe9c0,0xffd23c,0xffffff,0xff5a3c,0x6fe0ff,0x9dff8a,0xffb0d0,0xffc060};
+  uint32_t r=b.seed|1u;auto rnd=[&]{r^=r<<13;r^=r>>17;r^=r<<5;return float(r>>8)/16777216.f;};for(int i=0;i<4;i++)rnd();
+  auto board=[&](P3 a,float ux,float uz,float w,float h,int word,uint32_t col,bool upright,float nx,float nz){
+   // a: lower corner, (ux,uz) along it. The letters run up to the far edge.
+   const auto& t=Signs::Word[word];const float n=float(t.length);
+   auto put=[&](float s,float v,float U,float V){p.out.push_back({a.x+ux*w*s+nx-p.ox,a.y+h*v,a.z+uz*w*s+nz-p.oz,col,U,V,float(t.first)+(upright?0.f:100.f)+n*200.f,37});};
+   const float q[6][2]={{0,0},{0,1},{1,1},{0,0},{1,1},{1,0}};
+   for(auto& i:q)put(i[0],i[1],upright?i[0]:i[0]*n,upright?(1-i[1])*n:1-i[1]);
+  };
+  for(int k=0;k<b.corners;k++){
+   const P3 a=at(k,b.front),d=at(k+1,b.front);const float dx=d.x-a.x,dz=d.z-a.z,len=std::hypot(dx,dz);if(len<7.f)continue;
+   const float fx=dx/len,fz=dz/len,nx=-fz,nz=fx,mx=.5f*(a.x+d.x)+nx*3.f,mz=.5f*(a.z+d.z)+nz*3.f;
+   const float ground=c.terrain(mx,mz);if(roadside(c,mx,mz,ground)>27.f||std::abs(ground-b.front)>7.f)continue;
+   const float base=std::max(ground,b.front)+4.45f;if(base+6.f>b.top)continue;
+   for(float u=1.2f+2.f*rnd();u<len-2.5f;u+=2.4f+4.6f*rnd()){
+    const int word=int(rnd()*Signs::Words)%Signs::Words,n=Signs::Word[word].length;const uint32_t col=ink[int(rnd()*8)&7];
+    if(rnd()<.55f){ // Upright, seen from both ways along the street.
+     const float w=.95f,h=n*1.02f+.1f,y=base+.4f+2.6f*rnd();if(y+h>b.top-.5f)continue;
+     const P3 o{a.x+fx*u+nx*.3f,y,a.z+fz*u+nz*.3f},far{o.x+nx*w,y,o.z+nz*w};
+     board(o,nx,nz,w,h,word,col,true,fx*.13f,fz*.13f);board(far,-nx,-nz,w,h,word,col,true,-fx*.13f,-fz*.13f);
+     p.quad({far.x-fx*.13f,y,far.z-fz*.13f},{far.x-fx*.13f,y+h,far.z-fz*.13f},{far.x+fx*.13f,y+h,far.z+fz*.13f},{far.x+fx*.13f,y,far.z+fz*.13f},0x23262c);
+    }else{
+     const float h=1.15f,w=std::min(n*1.25f,len-u-1.f);if(w<n*.9f)continue;
+     const P3 o{a.x+fx*(u+w),base,a.z+fz*(u+w)};
+     board(o,-fx,-fz,w,h,word,col,false,nx*.22f,nz*.22f);
+     p.quad({o.x,base+h,o.z},{o.x+nx*.22f,base+h,o.z+nz*.22f},{o.x-fx*w+nx*.22f,base+h,o.z-fz*w+nz*.22f},{o.x-fx*w,base+h,o.z-fz*w},0x23262c);
+     u+=w;
+    }
+   }
+  }
+ }
  // Lights along the crown of a tower, and up the corners of some.
  const float tall=b.top-b.front;constexpr uint32_t glow[]={0xffc36b,0xffe2b0,0xfff0d8,0xffb35a,0x6f9bff,0xff5a4a,0xc9f0ff};
  if(!style&&tall>42.f&&(b.seed>>5&3)!=0){
@@ -180,7 +217,7 @@ inline void tree(Painter& p,P3 q,float size,uint32_t seed,int detail){
  };
  const float lean=(rnd()-.5f)*.5f,lead=(rnd()-.5f)*.5f;const P3 fork{q.x+lean,q.y+bare,q.z+lead};
  if(detail)limb({q.x,q.y-.5f,q.z},fork,.035f*h,.024f*h,detail>1?6:4);
- const int clumps=detail>1?7:detail?5:3,sprays=detail>2?30:detail>1?17:detail?9:7;const float card=(detail>2?.40f:detail>1?.55f:detail?.85f:1.1f)*h/7.f;
+ const int clumps=detail>1?7:detail?5:3,sprays=detail>2?46:detail>1?17:detail?9:7;const float card=(detail>2?.30f:detail>1?.55f:detail?.85f:1.1f)*h/7.f;
  const float turn=rnd()*6.28f;
  for(int k=0;k<clumps;k++){
   const float a=turn+k*2.399963f,o=k?spread*(.42f+.30f*rnd()):0.f,R=spread*(k?.52f+.16f*rnd():.68f);

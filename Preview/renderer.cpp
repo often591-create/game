@@ -483,6 +483,13 @@ struct Renderer {
     if(cloudPass.march)spare.march=screenPipeline("cloud.vert.spv","cloud_march.spv",layout,cloudPass.pass);
    }catch(...){forCity=false;throw;}
    forCity=false;cityMade=true;
+   // The characters on the shop signs lie behind the clouds' own numbers.
+   static_assert(sizeof(Signs::Glyph)==396*16&&sizeof(CloudPass::View)==48);
+   VkMemoryBarrier m{VK_STRUCTURE_TYPE_MEMORY_BARRIER};m.srcAccessMask=VK_ACCESS_UNIFORM_READ_BIT;m.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
+   vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,1,&m,0,nullptr,0,nullptr);
+   vkCmdUpdateBuffer(cb,cloudPass.view.b,sizeof(CloudPass::View),sizeof(Signs::Glyph),Signs::Glyph);
+   m.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;m.dstAccessMask=VK_ACCESS_UNIFORM_READ_BIT;
+   vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,0,1,&m,0,nullptr,0,nullptr);
   }
   std::swap(spare.pipe,pipe);std::swap(spare.ray,rayPipe);std::swap(spare.road,roadPipe);std::swap(spare.solid,solidPipe);std::swap(spare.control,controlPipe);
   std::swap(spare.sky,skyPipe);std::swap(spare.skyBase,baseSkyPipe);std::swap(spare.march,cloudPass.march);

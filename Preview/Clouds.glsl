@@ -132,7 +132,7 @@ vec3 atmosphereSeen(vec3 v){
 // dome. info: older layer, newer layer, blend, filled.
 layout(constant_id=1) const bool CLOUD_DOME=false;
 layout(set=0,binding=9) uniform sampler2DArray cloudDome;
-layout(set=0,binding=10,std140) uniform CloudView{vec4 origin[2];vec4 info;} cloudView;
+layout(set=0,binding=10,std140) uniform CloudView{vec4 origin[2];vec4 info;uvec4 glyph[396];} cloudView;
 // Longitude across, elevation down with more texels near the horizon.
 const float domeFloor=.038;
 #ifdef CLOUD_MARCH

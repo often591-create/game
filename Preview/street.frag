@@ -428,6 +428,7 @@ bool bounce(vec3 start,vec3 dir,uint layer,float near,float far,out vec3 result)
   wallDir=v.kind==35u?vec2(v.n.z,-v.n.x):vec2(0.);
   c=develop(pane(at,hitN,c,dir,lit,t+60.));wallDir=kept;
  }
+ else if(REAL&&v.kind==37u)c*=.12+.55*(1.-day);
  else if(v.kind==3u||v.kind==26u||(v.kind>=28u&&v.kind<=30u))c*=v.kind==3u||v.kind==26u?(1.12+.62*(1.-day))/(1.+.009*max(0.,t-20.)):.95+.35*(1.-day);
  else if(v.kind>=20u&&v.kind<=25u){
   float aspect=v.kind>=23u?pc.cycle.w:pc.cycle.z;
@@ -638,7 +639,7 @@ void main(){
   frag=vec4(air,road?1.:aux);
   return;
  }
- vec3 N=road?vec3(0,1,0):normalize(real&&mat==1u?vec3(n.x,0.,n.z):n);
+ vec3 N=road?vec3(0,1,0):REAL&&mat==37u?normalize(cross(dFdx(pos),dFdy(pos))):normalize(real&&mat==1u?vec3(n.x,0.,n.z):n);
  const bool soil=REAL&&material==36u;
  if(soil){N=normalize(cross(dFdx(pos),dFdy(pos)));N*=N.y<0.?-1.:1.;}
  // Streets that climb: the true slope of the asphalt.
@@ -804,7 +805,7 @@ void main(){
  if(!road&&street>0.&&(mat<20u||mat>30u)&&mat!=3u){
   float along=soil||water?11.:abs(mod(world.z+world.x,31.25)-15.625);
   float below=wide&&!real?.9:1.-smoothstep(7.2,9.,world.y);
-  extra+=vec3(1.,.71,.45)*street*((water?0.:soil?1.1-.85*smoothstep(.1,.9,n.x):1.)*below*(.42+.58*max(N.y,0.))*(.24+.95/(1.+.028*along*along))+.05*exp(-max(0.,world.y-8.)*.07));
+  extra+=(REAL?vec3(1.,.82,.63):vec3(1.,.71,.45))*street*((water?0.:soil?1.1-.85*smoothstep(.1,.9,n.x):1.)*below*(.42+.58*max(N.y,0.))*(.24+.95/(1.+.028*along*along))+.05*exp(-max(0.,world.y-8.)*.07));
  }
  if(road){
   float x=n.x,z=n.y;
@@ -922,6 +923,25 @@ void main(){
  }else if(mat>=28u&&mat<=30u){
   alb=vec3(.01);emit=displayArt(n.xy,mat)*(.62+.50*lamps);
   fog*=.71;
+ }else if(REAL&&mat==37u){
+  // A light box with characters: 24 x 24 pixels of two bits each.
+  float code=n.z+.5,len=floor(code/200.);code-=len*200.;bool flat_=code>=100.;if(flat_)code-=100.;
+  vec2 uv=n.xy;float along=flat_?uv.x:uv.y;int which=int(clamp(floor(along),0.,len-1.));
+  vec2 q=flat_?vec2(fract(uv.x),uv.y):vec2(uv.x,fract(uv.y));
+  q=(q-.5)*1.12+.5;vec2 px=q*24.-.5,fr=fract(px);ivec2 at=ivec2(floor(px));float ink=0.;
+  for(int k=0;k<4;k++){
+   ivec2 c2=at+ivec2(k&1,k>>1);if(any(lessThan(c2,ivec2(0)))||any(greaterThan(c2,ivec2(23))))continue;
+   int bit=c2.y*24+c2.x,word=bit>>4;uint bits=cloudView.glyph[(int(code)+which)*9+(word>>2)][word&3]>>uint((bit&15)*2)&3u;
+   ink+=float(bits)*(((k&1)==1?fr.x:1.-fr.x)*((k>>1)==1?fr.y:1.-fr.y))/3.;
+  }
+  float px2=fwidth(uv.x)+fwidth(uv.y);
+  ink=mix(smoothstep(.30,.70,ink),.34,smoothstep(.10,.45,px2));
+  vec2 rim=flat_?vec2(min(uv.x,len-uv.x),min(uv.y,1.-uv.y)):vec2(min(uv.x,1.-uv.x),min(uv.y,len-uv.y));
+  float edge=1.-smoothstep(.02,.05,min(rim.x,rim.y));
+  // Some boxes glow all over with dark letters, most have lit letters.
+  bool solid_=fract(code*.37+len*.21)>.62;vec3 back=solid_?col*.75:mix(vec3(.10,.012,.012),vec3(.012,.03,.07),step(col.r,col.b));
+  vec3 face_=mix(back,solid_?vec3(.09,.01,.01):col*1.25,ink);face_=mix(face_,col*.9,edge*.7);
+  alb=face_*face_*.5;emit=face_*(.18+1.25*lamps);fog*=.7;
  }else if(mat==26u){
   alb*=.5;emit=col*1.35*smoothstep(.62,.90,lamps);
  }else if(mat==3u){

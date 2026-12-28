@@ -22,7 +22,7 @@ struct CloudPass {
 // The descriptors need the image and buffer, so this runs before descriptors().
 void initCloudImages(){
  auto& c=cloudPass;
- c.view=buffer(sizeof(CloudPass::View),VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT,false);
+ c.view=buffer(sizeof(CloudPass::View)+sizeof(ND::Signs::Glyph),VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT,false);
  VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
  ci.imageType=VK_IMAGE_TYPE_2D;ci.format=VK_FORMAT_R16G16B16A16_SFLOAT;ci.extent={CloudPass::width,CloudPass::height,1};
  ci.mipLevels=1;ci.arrayLayers=CloudPass::layers;ci.samples=VK_SAMPLE_COUNT_1_BIT;ci.tiling=VK_IMAGE_TILING_OPTIMAL;
