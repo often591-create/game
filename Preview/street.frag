@@ -394,9 +394,17 @@ void main(){
 #ifdef RAYS
  // Finish the shadow query before the reflection query. Keep road visibility
  // separate: it affects only the road key, not the common dusk multiplier.
- if(pc.params.x>.5&&d<pc.params.y&&cloudSun>.003&&(road||(highlight>.0&&mat<20u&&mat!=3u))){
+ // Street lamps drown the moon, so its shadows are neither seen nor traced in
+ // town. Outside they are traced nearby and fade out with distance.
+ float moonlit=1.;
+ if(pc.sunlight.w<0.){
+  moonlit=(1.-fract(pc.base.y)/.9)*(1.-smoothstep(60.,95.,d));
+  if(road)roadVisibility=1.-fract(pc.base.y)/.9;else highlight*=1.-fract(pc.base.y)/.9;
+ }
+ if(moonlit>.01&&pc.params.x>.5&&d<pc.params.y&&cloudSun>.003&&(road||(highlight>.0&&mat<20u&&mat!=3u))){
   float direct=shadow(pos+(mat==7u||mat==4u?face*.06:N*(road?.03:.034)));
-  if(road)roadVisibility=direct;
+  direct=mix(1.,direct,pc.sunlight.w<0.?min(1.,moonlit*1.2):1.);
+  if(road)roadVisibility*=direct;
   else{highlight*=direct;cloudSun*=direct;}
  }
 #endif
@@ -422,7 +430,7 @@ void main(){
   // Standing water collects in broad shallow dips. Rain joins them up.
   wet=.62*fb(world.xz*.137)+.38*fb(world.xz*vec2(.83,.61));
   float night=1.-day;
-  pool=smoothstep(.60-.12*night-.42*rain,.72-.05*night-.34*rain,wet);
+  pool=smoothstep(.60-.27*night-.42*rain,.72-.16*night-.34*rain,wet);
   float close=1.-smoothstep(26.,90.,d);
   grain=mix(.5,noise(floor(world.xz*58.)),close);
   // Coarse aggregate scatters the mirror image, a water film settles it.
@@ -433,7 +441,7 @@ void main(){
   ray=normalize(ray);
   // Dry asphalt seen from above mirrors under 3% in daylight. Fade that part
   // to the average sky and save its ray for the wet and glancing road.
-  bend=(1.-smoothstep(.0,.02,pool))*smoothstep(.0,.05,abs(v.y)-mix(.21,.12,day));
+  bend=(1.-smoothstep(.0,.02,pool))*day*smoothstep(.0,.05,abs(v.y)-.12);
  }else if(paint){
   N=faceforward(N,v,N);
   // Smoothed normals can aim the mirror ray into the flat face behind them.
@@ -519,7 +527,7 @@ void main(){
   vec3 mirror=traced?reflected:haze(.05)*(.49+.16*wet);
   mirror=mix(mirror,haze(.05)*mix(.5,.8,day),bend);
   mirror*=mirror;
-  float sheen=mix(.10*pow(glance,9.)+.012,min(1.,f*1.18+.045+.05*night),pool);
+  float sheen=mix(.10*pow(glance,9.)+.012+.045*night*(1.-dusk*.4),min(1.,f*1.18+.045+.10*night),pool);
   sheen*=1.-.55*marking*(1.-pool);
   if(pc.sunlight.w<0.)mirror/=1.+1.6*max(mirror.b-.12,0.);
   spec=mirror*sheen*(1.+.5*night);
@@ -529,21 +537,29 @@ void main(){
   if(urban||world.x>31250.){
    // Lamps on both kerbs, 31.25 m apart, 8 m high.
    float along=abs(mod(z,31.25)-15.625),side=abs(abs(x)-7.);
-   extra+=vec3(1.,.70,.43)*(.45+2.3/(1.+.030*along*along+.05*side*side))*lamps*mask;
+   extra+=vec3(1.,.80,.62)*(.26+1.55/(1.+.030*along*along+.05*side*side))*lamps*mask;
    float line=abs(abs(x)-9.9);
-   extra+=mix(vec3(.10,.62,.80),vec3(.85,.07,.26),step(0.,x))*exp(-line*.62)*.55*lamps*mask;
+   extra+=mix(vec3(.10,.62,.80),vec3(.85,.07,.26),step(0.,x))*(exp(-line*.95)*1.5+exp(-line*.30)*.42)*lamps*mask;
   }
   // The junction itself is lit by the lamps on its four corners.
-  if(mat==11u&&urban)extra+=vec3(1.,.70,.43)*.97*lamps;
+  if(mat==11u&&urban)extra+=vec3(1.,.80,.62)*.62*lamps;
   if(urban){
    float aspect=mat==10u?pc.cycle.w:pc.cycle.z;
    vec3 tint=aspect<.5?vec3(1.,.044,.043):aspect>1.5?vec3(.105,.92,.62):vec3(.95,.54,.071);
    float approach=abs(mod((mat==10u?world.x:world.z)+125.,250.)-125.);
    extra+=tint*exp(-abs(approach-18.)*.16-abs(abs(x)-5.3)*.68)*1.1*lamps*mask;
   }
+  // Damp asphalt smears lights into soft streaks, on top of the sharp mirror
+  // image. This broad lobe does not depend on how dark the stone is.
+  float film=lamps*(.45+.55*pool)*(.80+.40*grain);
+  if(urban){
+   float kerb=max(0.,9.9-abs(x));
+   spec+=mix(vec3(.05,.42,.56),vec3(.62,.05,.20),step(0.,x))*(exp(-kerb*.42)*.135+exp(-kerb*1.6)*.12)*film*mask;
+  }
+  spec+=vec3(.95,.020,.022)*exp(-max(0.,-car.y-2.2)*.62-abs(abs(car.x)-.62)*1.9)*smoothstep(1.4,2.9,-car.y)*.27*film;
   // Light of the tail lamps on the road behind the car, and its contact
   // shadow, which is what makes the tyres sit on the surface.
-  extra+=vec3(1.,.03,.03)*exp(-abs(car.y+3.1)*.85-abs(abs(car.x)-.62)*2.1)*(.05+.85*lamps);
+  extra+=vec3(1.,.03,.03)*exp(-abs(car.y+3.1)*.85-abs(abs(car.x)-.62)*2.1)*(.05+1.9*lamps);
   vec2 foot=max(abs(car)-vec2(.62,1.75),0.);
   float under=exp(-dot(foot,foot)*5.5);
   ao=1.-.90*under;facing*=1.-.85*under;spec*=1.-.75*under;
