@@ -2,7 +2,14 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.45（開發中，尚未發布）
+## 原生 Vulkan 0.46（開發中，尚未發布）
+
+- 重慶的道路放寬一倍。整座城市的平面放大為 2 倍，高度放大為 1.3 倍，可行駛範圍為 12 × 8.5 公里；車輛與行人維持原尺寸，因此距離不再是 1:1。
+- 坡度變緩，彎道更平順，車流速度提高。
+- 老式住宅加入瓷磚牆、水漬、防盜窗和冷氣外機。
+- 地圖檔損毀時會拒絕載入，不會閃退。
+
+## 原生 Vulkan 0.45
 
 - 重慶加入軌道交通：2 號線沿嘉陵江走高架，3、6、10 號線從跨江大橋的下層通過，長江索道在兩岸間往返。線形和索道位置來自 OpenStreetMap，高度與班次為估計。
 - 街上有中文招牌和行人。行人的身形改為圓潤並有關節，舊地圖同步更新。

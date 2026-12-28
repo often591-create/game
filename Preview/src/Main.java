@@ -607,7 +607,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   String zone(){return real()?paper.street((int)s[STREET]).isEmpty()?"渝中半島":paper.street((int)s[STREET]):current.zone(s[21],s[22]);}
   String layers(){
    int under=(int)s[STREET+2],over=(int)s[STREET+3];
-   return "海拔 "+Math.round(paper.level+s[STREET+1])+" m"+(under+over==0?"":"  ·  "+(under>0?"腳下還有 "+under+" 層路":"")+(under>0&&over>0?"，":"")+(over>0?"頭頂還有 "+over+" 層":""));
+   return "海拔 "+Math.round(paper.level+s[STREET+1]/RealMap.TALL)+" m"+(under+over==0?"":"  ·  "+(under>0?"腳下還有 "+under+" 層路":"")+(under>0&&over>0?"，":"")+(over>0?"頭頂還有 "+over+" 層":""));
   }
   void openPaper(){hold();paper.load(getAssets());paper.open=true;consumed=true;}
   void paperTap(float x,float y){
@@ -918,7 +918,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    if(real()){
     paper.load(getAssets());RectF on=new RectF(16,14,134,110);
     clip.rewind();clip.addRoundRect(on,11,11,Path.Direction.CW);c.save();c.clipPath(clip);
-    paper.draw(c,on,s[21],s[22],clamp(.17f-Math.abs(s[2])*.0005f,.095f,.17f));
+    paper.draw(c,on,s[21],s[22],clamp(.12f-Math.abs(s[2])*.00035f,.06f,.12f));
     circle(c,75,62,12,0x64152732);arrow(c,75,62,(float)Math.toDegrees(s[23]),8.5f);
     circle(c,122,26,8,dark);text(c,"N",122,29,9,white,true,true);
     rect(c,16,93,118,17,0xc4071124,0);text(c,zone(),22,105,9.5f,white,false,false);text(c,"© OSM",105,105,7.5f,gray,false,false);
@@ -1217,7 +1217,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    }
    rect(c,18,250,410,42,0xff4a1f1a,10);rect(c,27,259,3,24,gold,1.5f);
    text(c,"真實重慶  ·  渝中半島",40,276,15,white,true,false);
-   type(c,"公開地圖做的 1:1 立體城市  ›",416,275,11.5f,gold,face,Paint.Align.RIGHT);
+   type(c,"公開地圖  ·  寬闊道路  ›",416,275,11.5f,gold,face,Paint.Align.RIGHT);
    c.restore();
   }
   void pickStop(float x,float y){

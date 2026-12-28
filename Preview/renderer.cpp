@@ -1324,7 +1324,7 @@ struct Renderer {
    else if(sim.launchTest)duel.track(objects);
    emit(objects,vertices);
   }
-  const bool real=!preview&&!touring&&sim.real();wearCity(real);
+  const bool real=!preview&&!touring&&sim.real();wearCity(real);DrawPlan::Camera::reach=real?480.f:180.f;
   if(real)for(auto& v:vertices)v.y+=view.lift;
   const size_t playerFirst=vertices.size();
   // A shift at high revs spits a short flame, in the colour of unburnt fuel.

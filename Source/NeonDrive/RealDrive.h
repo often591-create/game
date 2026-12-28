@@ -10,7 +10,7 @@
   if(c.ready&&c.nearest(X,alt,Z,e,k,t,220.f,.02f)){
    const auto p=c.along(e,k,t);float a=c.heading(e,k);
    if(!c.edges[e].oneway()&&std::cos(a-face)<0)a=rad(a+RoadPi);
-   const float side=c.edges[e].oneway()?0.f:c.edges[e].width*.25f;
+   const float side=realLane(c.edges[e],c.edges[e].oneway()?.5f:.99f);
    sx=p.x+std::cos(a)*side;sz=p.z-std::sin(a)*side;x=float(sx);z=float(sz);alt=p.y+.1f;track=angle=heading=a;offset=side;roadEdge=e;
   }
   fall=0;airborne=false;sinking=0;speed=0;junction=-1;distanceToCrossing=-1;
@@ -31,7 +31,7 @@
   helpX=x;helpZ=z;helpAt=clock;
   if(e<0&&!c.nearest(x,alt,z,e,k,t,400.f))return;
   const auto p=c.along(e,k,t);float a=c.heading(e,k);if(!c.edges[e].oneway()&&std::cos(a-heading)<0)a=rad(a+RoadPi);
-  const float side=c.edges[e].oneway()?0.f:c.edges[e].width*.25f;
+  const float side=realLane(c.edges[e],c.edges[e].oneway()?.5f:.99f);
   sx=p.x+std::cos(a)*side;sz=p.z-std::sin(a)*side;x=float(sx);z=float(sz);alt=p.y+.1f;heading=angle=track=a;
   body.u=1.5f;body.w=body.r=0;fall=0;airborne=false;sinking=0;backing=retry=pinned=0;attempts=0;rescued++;
  }
@@ -151,12 +151,12 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
   impact=std::max(0.f,impact-dt);
  }
  // --- traffic on the real streets
- static float realPace(const Real::Edge& e){constexpr float v[]={19.f,15.f,13.f,11.f,8.5f,5.5f};return v[std::min<int>(5,e.kind)]*(e.link()?.7f:1.f);}
+ static float realPace(const Real::Edge& e){constexpr float v[]={23.f,18.5f,16.f,13.f,10.f,6.5f};return v[std::min<int>(5,e.kind)]*(e.link()?.7f:1.f);}
  float realLane(const Real::Edge& e,float lane)const{
   // Metres right of the middle, looking the way the car goes.
   const float half=e.width*.5f;
-  if(e.oneway()){const int n=std::max(1,int(e.width/3.35f+.35f));const float w=e.width/n;return -half+w*(.5f+std::floor(sat(lane)*(n-.01f)));}
-  const int n=std::max(1,int(half/3.35f+.35f));const float w=half/n;return w*(.5f+std::floor(sat(lane)*(n-.01f)));
+  if(e.oneway()){const int n=std::max(1,int(e.width/Real::LaneWidth+.35f));const float w=e.width/n;return -half+w*(.5f+std::floor(sat(lane)*(n-.01f)));}
+  const int n=std::max(1,int(half/Real::LaneWidth+.35f));const float w=half/n;return w*(.5f+std::floor(sat(lane)*(n-.01f)));
  }
  void realPut(Entity& e){
   const auto& c=Real::city();const auto& r=c.edges[e.edge];

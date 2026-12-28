@@ -18,7 +18,8 @@ public:
   bool operator==(const Camera& b)const{
    return x==b.x&&z==b.z&&sa==b.sa&&ca==b.ca&&tanFov==b.tanFov;
   }
-  float margin()const{return 180.f*std::sqrt(1.f+tanFov*tanFov);}
+  static inline float reach=180.f; // Larger where houses overhang their tile.
+  float margin()const{return reach*std::sqrt(1.f+tanFov*tanFov);}
  };
  struct Push {Camera camera;float margin;uint32_t first,count;};
  static_assert(sizeof(Push)==32&&offsetof(Push,first)==24);

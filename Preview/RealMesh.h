@@ -283,7 +283,7 @@ inline void road(Painter& p,const City& c,const Seg& s,int lod){
  const float half=e.width*.5f,up=.014f*(6-e.kind)+.0021f*(s.edge%6)+(lod?.10f*lod:0.f);
  auto L=[&](float w,float h){return P3{a.x+ax*w,a.y+h,a.z+az*w};};auto R=[&](float w,float h){return P3{b.x+bx*w,b.y+h,b.z+bz*w};};
  // Markings stop short of a junction.
- const bool plain=(s.k<2&&c.arms[c.ids[e.first]].size()>2)||(s.k+3>=e.count-0&&c.arms[c.ids[e.first+e.count-1]].size()>2)||e.kind==5;
+ const bool plain=(s.k<3&&c.arms[c.ids[e.first]].size()>2)||(s.k+4>=e.count&&c.arms[c.ids[e.first+e.count-1]].size()>2)||e.kind==5;
  float run=0;for(int k=0;k<s.k;k++)run+=std::hypot(c.at(e,k+1).x-c.at(e,k).x,c.at(e,k+1).z-c.at(e,k).z);
  const float len=std::hypot(b.x-a.x,b.z-a.z);
  // Half width, plus 100 for one way, plus 200 without markings.
@@ -351,7 +351,7 @@ inline void road(Painter& p,const City& c,const Seg& s,int lod){
  }
 }
 inline void earth(Painter& p,const City& c,int ix,int iz,int lod){
- const int step=lod==0?1:lod==1?5:10,n=int(Stream::width/c.cell);
+ const int step=lod?5:1,n=int(Stream::width/c.cell);
  const int i0=int(std::lround((ix*Stream::width-c.x0)/c.cell)),j0=int(std::lround((iz*Stream::width-c.z0)/c.cell));
  auto h=[&](int i,int j){
   if(!lod)return c.sample(i,j);
@@ -376,7 +376,7 @@ inline void earth(Painter& p,const City& c,int ix,int iz,int lod){
   auto lay=[&](const P3& q){
    const float r=roadside(c,q.x,q.z,q.y),h=houseAt(c,q.x,q.z);const bool park=c.covered(q.x,q.z)==1;
    // The centre is paved from wall to wall; green clings to what is steep.
-   float gx=0,gz=0;c.terrain(q.x,q.z,&gx,&gz);const float steep=sat((std::hypot(gx,gz)-.10f)/.22f),far=sat((std::hypot(q.x+300,q.z-350)-650.f)/500.f);
+   float gx=0,gz=0;c.terrain(q.x,q.z,&gx,&gz);const float steep=sat((std::hypot(gx,gz)-.10f)/.22f),far=sat((std::hypot(q.x+600,q.z-700)-1300.f)/1000.f);
    const float g=sat((std::min(r-(park?1.5f:5.5f),(h-(park?1.f:3.f))*1.6f))/4.f)*(park?1.f:std::max(steep,.75f*far));
    p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,0x525355,g,q.y<2.5f?1.f:0.f,0,36});
   };

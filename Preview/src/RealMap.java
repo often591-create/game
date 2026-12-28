@@ -18,6 +18,8 @@ final class RealMap extends Board {
  static final String[] PLACE={"洪崖洞","千廝門大橋","解放碑","朝天門","東水門大橋","重慶大劇院","人民大禮堂","長江濱江路","黃花園大橋","解放碑地下環道","菜園壩大橋下層","輕軌高架","長江索道"};
  static final String[] NOTE={"懸崖上的十二層燈火","開上橋，回頭看洪崖洞","鐘樓就在前面的廣場","兩條江在這裡會合","從南岸看渝中半島","江北嘴，對岸是朝天門","三層圓頂的老禮堂","沿著長江的夜路","嘉陵江上的老橋","地底下還有一圈路","輕軌 3 號線就在旁邊跑","2 號線從頭頂開過去","抬頭看紅色纜車過江"};
  static final float[][] AT={{-237,810},{-171,1110},{-372,288},{700,1250},{1000,347},{31,1688},{-2617,761},{763,742},{-1363,1427},{-854,114},{-2895,-940},{-2073,1230},{700,63}};
+ // The drive is stretched, see Wide and Tall in RealCity.h.
+ static final float WIDE=2,TALL=1.3f;
  private static final float M=2.5f; // Metres in one pixel of the drawn map.
  private Bitmap sheet;private String[] names={};float level,x0,x1,z0,z1;
  boolean open;int picked;
@@ -52,6 +54,7 @@ final class RealMap extends Board {
  String street(int i){return i>=0&&i<names.length?names[i]:"";}
  void draw(Canvas c,RectF to,float x,float z,float scale){
   if(sheet==null)return;
+  x/=WIDE;z/=WIDE;scale*=WIDE;
   // scale: display units per metre. The part of the sheet that shows there.
   float w=to.width()/scale/M,h=to.height()/scale/M,u=(x-x0)/M-w/2,v=(z1-z)/M-h/2;
   Rect from=new Rect((int)Math.floor(u),(int)Math.floor(v),(int)Math.ceil(u+w),(int)Math.ceil(v+h));
@@ -62,10 +65,10 @@ final class RealMap extends Board {
  private void place(float W,float H){wide=Math.min(W-216,(H-46)*(x1-x0)/Math.max(1,z1-z0));high=wide*(z1-z0)/Math.max(1,x1-x0);left=(W-wide-196)/2;top=(H-high)/2-4;}
  void page(Canvas c,float W,float H,boolean here,float x,float z,float turn){
   c.drawColor(0xee060d19);place(W,H);float s=wide/(x1-x0);
-  draw(c,new RectF(left,top,left+wide,top+high),(x0+x1)/2,(z0+z1)/2,s);frame(c,left,top,wide,high,LINE,4,1);
+  draw(c,new RectF(left,top,left+wide,top+high),(x0+x1)/2*WIDE,(z0+z1)/2*WIDE,s/WIDE);frame(c,left,top,wide,high,LINE,4,1);
   for(int i=0;i<AT.length;i++){float a=left+(AT[i][0]-x0)*s,b=top+(z1-AT[i][1])*s;
    box(c,a-7,b-7,14,14,i==picked?GOLD:0xee10263a,7);word(c,String.valueOf(i+1),a,b+3.6f,9.5f,i==picked?DARK:WHITE,true,M_);}
-  if(here){float a=left+(x-x0)*s,b=top+(z1-z)*s;c.save();c.translate(a,b);c.rotate((float)Math.toDegrees(turn));path.rewind();path.moveTo(0,-8);path.lineTo(5.5f,6);path.lineTo(0,3);path.lineTo(-5.5f,6);path.close();
+  if(here){x/=WIDE;z/=WIDE;float a=left+(x-x0)*s,b=top+(z1-z)*s;c.save();c.translate(a,b);c.rotate((float)Math.toDegrees(turn));path.rewind();path.moveTo(0,-8);path.lineTo(5.5f,6);path.lineTo(0,3);path.lineTo(-5.5f,6);path.close();
    p.setStyle(Paint.Style.FILL);p.setColor(MINT);c.drawPath(path,p);c.restore();}
   word(c,CREDIT,left+4,top+high+13,8.5f,MUTED,false,L);
   float r=left+wide+12;word(c,"真實重慶",r,top+16,18,WHITE,true,L);button(c,"返回",r+130,top-2,54,26,CARD,WHITE);

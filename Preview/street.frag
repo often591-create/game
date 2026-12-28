@@ -638,7 +638,7 @@ void main(){
  if(REAL&&mat==35u){base_=n.y*1024.-64.;wallDir=vec2(n.z,-n.x);world.y-=base_;}
  if(mat==36u)world.y=.1;
  if(real&&abs(pos.y-pc.climate.w)>4.+.06*length(rel))car=vec2(900.);
- float fog=1.-exp(-(mix(.0024,.00125,day)+.0011*overcast+.0026*rain)*(wide?.34:1.)*d);
+ float fog=1.-exp(-(mix(.0024,.00125,day)+.0011*overcast+.0026*rain)*(wide?.22:1.)*d);
  float sun=pow(max(dot(v,sunDir),0.),24.)*(1.-overcast*.8)*keyPower;
 #if defined(ROAD_ONLY)
  const bool road=true;
@@ -658,7 +658,7 @@ void main(){
  // Beyond the end of the fog ramp the entire material term has zero
  // weight. Keep the original reflection mask and every in-range ray.
  float aux=.36+.56*min(1.,pc.eye.y*pc.lens.x*gl_FragCoord.w);
- if(d>=(wide?4200.:862.)&&d>=pc.params.y){
+ if(d>=(wide?6200.:862.)&&d>=pc.params.y){
   vec3 air=haze(sun*.81)*(1.-.13*day)+vec3(.26,.104,.051)*sun*(1.-exp(-d*.025))*dusk;
   frag=vec4(air,road?1.:aux);
   return;
@@ -794,18 +794,18 @@ void main(){
 #ifdef REFLECTION_CONTROL
  // Diagnostic replay only. Keep the direct shadow query and the normal
  // material work, including road microstructure and the reflected mask.
- traced=(road||paint||water)&&pc.params.x>.5&&d<(water&&wide?2600.:pc.params.y);
+ traced=(road||paint||water)&&pc.params.x>.5&&d<(water&&wide?3600.:pc.params.y);
 #else
  bool needSky=water||(paint&&d<18.);
 #ifdef RAYS
- if((road||paint||water)&&pc.params.x>.5&&d<(water&&wide?2600.:pc.params.y)){
+ if((road||paint||water)&&pc.params.x>.5&&d<(water&&wide?3600.:pc.params.y)){
   traced=true;
   if(bend>=1.)needSky=false;
   else {
    vec3 from=pos+N*(road?.029:paint?.041:.08);
    needSky=!bounce(from,ray,1u,.045,280.,reflected);
    // Across the river: the towers beyond the streets around the car.
-   if(needSky&&wide&&!paint&&ray.y<.75)needSky=!bounce(from,ray,2u,260.,4200.,reflected);
+   if(needSky&&wide&&!paint&&ray.y<.75)needSky=!bounce(from,ray,2u,260.,6200.,reflected);
   }
  }
 #endif
@@ -842,7 +842,7 @@ void main(){
   if(sloped){
    // Lanes of about 3.4 m over whatever width the street has.
    float form=n.z,plain=step(200.,form);form-=200.*plain;float single=step(100.,form);form-=100.*single;
-   float lanes=max(1.,floor(form*(1.+single)/3.35+.35)),wide=form*(1.+single)/lanes,at=single>.5?x+form:abs(x);
+   float lanes=max(1.,floor(form*(1.+single)/4.2+.35)),wide=form*(1.+single)/lanes,at=single>.5?x+form:abs(x);
    float line=abs(mod(at+.5*wide,wide)-.5*wide),inner=step(.6*wide,at)*step(at,wide*lanes-.6*wide);
    dash=(1.-smoothstep(.060,.066+blur,line))*(1.-smoothstep(4.-blur,4.+blur,mod(z+1.,9.)))*inner*(1.-plain);
    border=(1.-smoothstep(.065,.072+blur,abs(abs(x)-form+.28)))*(1.-plain);
@@ -1101,7 +1101,7 @@ void main(){
  vec3 E=ambientLight(N,up,sunE)*ao+sunE*facing+extra;
  c=develop(alb*E+spec+mist)+emit;
  c=mix(c,haze(.10),vapour);
- fog=max(fog,wide?smoothstep(2900.,4200.,d):smoothstep(640.,862.,d));
+ fog=max(fog,wide?smoothstep(4400.,6200.,d):smoothstep(640.,862.,d));
  c=mix(c,haze(sun*.81)*(1.-.13*day*smoothstep(200.,700.,d)*(road?0.:1.)),fog)+vec3(.26,.104,.051)*sun*(1.-exp(-d*.025))*dusk;
  frag=vec4(c,aux);
 }

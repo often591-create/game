@@ -175,7 +175,7 @@ void prepareHorizon(bool real,const Visibility::View& view){
  for(const auto& c:far.cells){
   if(!c.count||(std::abs(c.x-lx)<=4&&std::abs(c.z-lz)<=4))continue;
   const float x=(c.x-lx)*Stream::width,z=(c.z-lz)*Stream::width;
-  if(fine.classify(view,{x-60,-30,z-60,x+310,c.top,z+310})==Visibility::Outside)continue;
+  if(fine.classify(view,{x-355,-30,z-355,x+605,c.top,z+605})==Visibility::Outside)continue;
   const uint32_t first=Stream::maxVertices+c.first;
   if(!horizon.empty()&&horizon.back().firstVertex+horizon.back().vertexCount==first)horizon.back().vertexCount+=c.count;
   else horizon.push_back({c.count,1,first,shift});

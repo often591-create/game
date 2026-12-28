@@ -29,11 +29,11 @@ int main(){
  CHECK(wrong<points/200&&stacked>800);
  // Trains keep to rails that hang together and clear the streets they cross.
  {std::ifstream q("Preview/assets/yuzhong-rail.bin",std::ios::binary);std::vector<uint8_t> r((std::istreambuf_iterator<char>(q)),{});auto& t=Real::rails();CHECK(!t.load(r.data(),r.size()/2));CHECK(t.load(r.data(),r.size())&&t.tracks.size()>10);
-  int low=0,all=0;for(const auto& k:t.tracks){for(size_t i=0;i+1<k.points.size();i++){const auto& a=k.points[i];const auto& b=k.points[i+1];CHECK(std::hypot(a.x-b.x,a.z-b.z)<12&&std::abs(a.y-b.y)<3.5f);
+  int low=0,all=0;for(const auto& k:t.tracks){for(size_t i=0;i+1<k.points.size();i++){const auto& a=k.points[i];const auto& b=k.points[i+1];CHECK(std::hypot(a.x-b.x,a.z-b.z)<24&&std::abs(a.y-b.y)<4.6f);
     if(i>4&&i+6<k.points.size())for(const auto& s:c.segs[c.bucket(a.x,a.z)]){const auto& e=c.edges[s.edge];if(e.tunnel())continue;const auto& u=c.at(e,s.k);const auto& v=c.at(e,s.k+1);const float vx=v.x-u.x,vz=v.z-u.z,w=sat(((a.x-u.x)*vx+(a.z-u.z)*vz)/std::max(1e-4f,vx*vx+vz*vz)),gap=a.y-u.y-w*(v.y-u.y);
      if(std::hypot(a.x-u.x-w*vx,a.z-u.z-w*vz)<e.width*.5f){all++;low+=gap>-4.4f&&gap<5.5f;}}}}
   std::printf("%zu tracks, %d of %d crossings too close\n",t.tracks.size(),low,all);CHECK(low*25<all);
-  size_t most=0;std::vector<V> cars;for(double k=0;k<900;k+=1.3){cars.clear();Real::Trains::draw(c,k,true,-2200,1150,-1,0,cars,18000);most=std::max(most,cars.size());for(const auto& v:cars)CHECK(std::isfinite(v.x+v.y+v.z+v.nx));}
+  size_t most=0;std::vector<V> cars;for(double k=0;k<900;k+=1.3){cars.clear();Real::Trains::draw(c,k,true,-4150,2460,-1,0,cars,18000);most=std::max(most,cars.size());for(const auto& v:cars)CHECK(std::isfinite(v.x+v.y+v.z+v.nx));}
   CHECK(most>900&&most<=Real::Trains::Most);const auto a=Real::Ropeway::at(c,0,1),b=Real::Ropeway::at(c,1,1);CHECK(a.y>c.terrain(a.x,a.z)+10&&b.y>c.terrain(b.x,b.z)+10);for(int i=1;i<40;i++){const auto q=Real::Ropeway::at(c,i/40.f,1);CHECK(q.y-7>c.terrain(q.x,q.z)&&q.y>25);}}
  // Every start has ground, a car that can move off, and stays out of walls.
  for(const auto& q:Real::Places){
@@ -47,18 +47,18 @@ int main(){
  }
  // Tiles fit, and the landmarks are never what is left out.
  size_t most[3]{};std::vector<V> mesh;
- for(int lod=0;lod<3;lod++)for(int z=-9;z<10;z++)for(int x=-15;x<11;x++){
+ for(int lod=0;lod<3;lod++)for(int z=-17;z<19;z++)for(int x=-29;x<21;x++){
   Stream::TileRef t{x,z,lod};t.rx=Real::Region;generateMesh(t,mesh);CHECK(!mesh.empty()&&mesh.size()%3==0&&mesh.size()<=size_t(Stream::tileVerts(lod)));most[lod]=std::max(most[lod],mesh.size());
-  for(const auto& v:mesh)if(!std::isfinite(v.x+v.y+v.z+v.nx+v.ny+v.nz)||std::abs(v.x)>420||std::abs(v.z)>420||v.y<-30||v.y>560){std::printf("vertex %.1f %.1f %.1f kind %u tile %d %d\n",v.x,v.y,v.z,v.kind,x,z);CHECK(false);}
+  for(const auto& v:mesh)if(!std::isfinite(v.x+v.y+v.z+v.nx+v.ny+v.nz)||std::abs(v.x-125)>480||std::abs(v.z-125)>480||v.y<-30||v.y>700){std::printf("vertex %.1f %.1f %.1f kind %u tile %d %d\n",v.x,v.y,v.z,v.kind,x,z);CHECK(false);}
  }
- Stream::TileRef cliff{-1,3,0};cliff.rx=Real::Region;generateMesh(cliff,mesh);int gold=0;for(const auto& v:mesh)gold+=v.kind==3&&v.rgb==0xffb648;CHECK(gold>300);
+ Stream::TileRef cliff{-2,6,0};cliff.rx=Real::Region;generateMesh(cliff,mesh);int gold=0;for(const auto& v:mesh)gold+=v.kind==3&&v.rgb==0xffb648;CHECK(gold>300);
  auto& far=Real::skyline();far.build(c,130000);CHECK(far.verts.size()<331200&&far.water>100000&&far.water<far.verts.size());
  uint32_t next=0;for(const auto& q:far.cells){CHECK(q.first==next);next+=q.count;}CHECK(next==far.water);
  std::printf("largest tiles %zu %zu %zu, skyline %zu\n",most[0],most[1],most[2],far.verts.size());
  // Two minutes each with drivers who keep to the road and some who do not.
  double metres=0;int help=0,careful=0;
  for(int seed=0;seed<12;seed++){
-  auto g=std::make_unique<Game>();g->reset();g->cruise=true;g->loose=true;g->trafficLevel=1+seed%3;g->model=seed%16;Rng r{uint32_t(seed*771+5)};g->teleport(-2600+r.next()*4600,-1400+r.next()*3000,r.next()*6.28f,Real::Region,0);
+  auto g=std::make_unique<Game>();g->reset();g->cruise=true;g->loose=true;g->trafficLevel=1+seed%3;g->model=seed%16;Rng r{uint32_t(seed*771+5)};g->teleport(-5200+r.next()*9200,-2800+r.next()*6000,r.next()*6.28f,Real::Region,0);
   CarMotion m;float s=0;const bool road=seed%3!=0;
   for(int i=0;i<60*90;i++){
    bool gas=true,br=false;

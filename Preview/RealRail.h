@@ -18,6 +18,7 @@ struct Rails {
   tracks.clear();int count=0;auto take=[&](void* to,size_t n){if(size<n)return false;std::memcpy(to,p,n);p+=n;size-=n;return true;};
   char magic[4];if(!take(magic,4)||std::memcmp(magic,"NDRL",4)||!take(&count,4)||count<0||count>200)return false;
   for(int i=0;i<count;i++){int h[2];if(!take(h,8)||h[1]<2||h[1]>4000)return false;Track t;t.line=h[0];t.points.resize(size_t(h[1]));if(!take(t.points.data(),t.points.size()*12))return false;
+   for(auto& q:t.points){q.x*=Wide;q.z*=Wide;q.y*=Tall;}
    t.run.push_back(0);for(size_t k=1;k<t.points.size();k++)t.run.push_back(t.run.back()+std::hypot(t.points[k].x-t.points[k-1].x,t.points[k].z-t.points[k-1].z));tracks.push_back(std::move(t));}
   return size==0;
  }
@@ -25,13 +26,13 @@ struct Rails {
 inline Rails& rails(){static Rails r;return r;}
 // The cable car: both ropes, from the station by Xinhua Road to Shangxin Street.
 struct Ropeway {
- static constexpr float ax=188,az=345,bx=1218,bz=-218,Apart=4.2f;
+ static constexpr float ax=188*Wide,az=345*Wide,bx=1218*Wide,bz=-218*Wide,Apart=4.6f,Span=1174.f*Wide;
  static P3 at(const City& c,float t,float side){
   const float a=c.terrain(ax,az)+19.f,b=c.terrain(bx,bz)+17.f,dx=bx-ax,dz=bz-az,l=std::hypot(dx,dz);
-  return {ax+dx*t+dz/l*side*Apart,a+(b-a)*t-4.f*19.f*t*(1-t),az+dz*t-dx/l*side*Apart};
+  return {ax+dx*t+dz/l*side*Apart,a+(b-a)*t-4.f*24.f*t*(1-t),az+dz*t-dx/l*side*Apart};
  }
  // Four minutes there and back, slow at both ends. The cars pass midway.
- static float place(double clock){const float u=float(std::fmod(clock/240.,1.)),w=u<.5f?u*2:2-u*2,t=sat((w-.06f)/.88f);return t*t*(3-2*t);}
+ static float place(double clock){const float u=float(std::fmod(clock/300.,1.)),w=u<.5f?u*2:2-u*2,t=sat((w-.06f)/.88f);return t*t*(3-2*t);}
 };
 template<class Painter> void railway(Painter& p,const City& c,int ix,int iz,int lod){
  const auto mine=[&](float x,float z){return Stream::grid(x)==ix&&Stream::grid(z)==iz;};
@@ -44,21 +45,21 @@ template<class Painter> void railway(Painter& p,const City& c,int ix,int iz,int 
   float deck=1e9f;bool street=false;
   for(const auto& s:c.segs[c.bucket(a.x,a.z)]){const auto& e=c.edges[s.edge];const P3& u=c.at(e,s.k);const P3& v=c.at(e,s.k+1);const float vx=v.x-u.x,vz=v.z-u.z,q=sat(((a.x-u.x)*vx+(a.z-u.z)*vz)/std::max(1e-4f,vx*vx+vz*vz)),d=std::hypot(a.x-u.x-q*vx,a.z-u.z-q*vz)-e.width*.5f,y=u.y+q*(v.y-u.y);
    if(d<3.f&&y>a.y+3.f)deck=std::min(deck,y);if(d<1.3f&&y<a.y-2.f&&!e.tunnel())street=true;}
-  if(deck<a.y+12.f){ // Steel frame under the road deck.
+  if(deck<a.y+15.f){ // Steel frame under the road deck.
    for(int s:{-1,1}){const P3 o{a.x+rx*3.f*s,a.y,a.z+rz*3.f*s},o2{b.x+rx*3.f*s,b.y,b.z+rz*3.f*s};
     p.bar({o.x-.18f,o.y,o.z},{o.x+.18f,o.y,o.z},.18f,-.8f,deck-a.y-1.1f,0xa43a2c);p.bar(o,o2,.2f,-1.f,-.5f,0xa43a2c);
     if(!lod){const P3 hi{o2.x,o2.y+deck-a.y-1.4f,o2.z};p.quad({o.x,o.y-.6f,o.z},{o.x,o.y-.2f,o.z},{hi.x,hi.y,hi.z},{hi.x,hi.y-.4f,hi.z},0xa43a2c);}}
    continue;
   }
-  if(k%2||street||a.y-earth<2.5f||(earth<-1&&k%6))continue;
+  if(street||a.y-earth<2.5f||(earth<-1&&k%4))continue;
   const float r=earth<-1?1.4f:.85f;p.bar({a.x-r,earth-2,a.z},{a.x+r,earth-2,a.z},r,0,a.y-(t.mono()?1.5f:.75f)-earth+2,0x9a9993,0,true);
   p.bar({a.x-rx*1.3f,a.y,a.z-rz*1.3f},{a.x+rx*1.3f,a.y,a.z+rz*1.3f},.7f,t.mono()?-2.4f:-1.6f,t.mono()?-1.45f:-.7f,0xa09f99,0,true);
  }
  // Ropes in short straight pieces, a hall and a gantry at each end.
- for(int side:{-1,1})for(int k=0;k<48;k++){const P3 a=Ropeway::at(c,k/48.f,float(side)),b=Ropeway::at(c,(k+1)/48.f,float(side));if(!mine(.5f*(a.x+b.x),.5f*(a.z+b.z)))continue;
+ for(int side:{-1,1})for(int k=0;k<96;k++){const P3 a=Ropeway::at(c,k/96.f,float(side)),b=Ropeway::at(c,(k+1)/96.f,float(side));if(!mine(.5f*(a.x+b.x),.5f*(a.z+b.z)))continue;
   const float w=lod?.17f:.055f;for(float o:{-.45f,.45f})if(!lod||o<0)p.bar({a.x+o*.48f,a.y,a.z+o*.88f},{b.x+o*.48f,b.y,b.z+o*.88f},w,-w,w,0x2e3136);}
  for(int end:{0,1}){const P3 q=Ropeway::at(c,float(end),0);if(!mine(q.x,q.z))continue;const float g=c.terrain(q.x,q.z);
-  const float dx=(Ropeway::bx-Ropeway::ax)/1175.f,dz=(Ropeway::bz-Ropeway::az)/1175.f,out=end?1.f:-1.f;const P3 back{q.x+dx*out*13.f,q.y,q.z+dz*out*13.f};
+  const float dx=(Ropeway::bx-Ropeway::ax)/Ropeway::Span,dz=(Ropeway::bz-Ropeway::az)/Ropeway::Span,out=end?1.f:-1.f;const P3 back{q.x+dx*out*13.f,q.y,q.z+dz*out*13.f};
   p.bar({q.x,g,q.z},{back.x,g,back.z},8.5f,-1,q.y-g+3.f,0xb9b2a4,0,true);p.bar({q.x-dx*out*.2f,q.y,q.z-dz*out*.2f},{back.x,q.y,back.z},8.8f,3.f,3.7f,0x7e2f28,0,true);
   p.bar({q.x-dz*8.6f,q.y+2.5f,q.z+dx*8.6f},{q.x+dz*8.6f,q.y+2.5f,q.z-dx*8.6f},.3f,-.2f,.2f,0xffc36b,3,true);}
 }
@@ -93,14 +94,14 @@ struct Trains {
   auto seen=[&](const P3& q,float far){const float dx=q.x-x,dz=q.z-z,d=dx*sa+dz*ca;return dx*dx+dz*dz<far*far&&d>-25.f&&std::abs(dx*ca-dz*sa)<(d+45.f)*1.5f;};
   int n=0;for(const auto& t:rails().tracks){n++;
    const int cars=t.mono()?6:6;const float each=t.mono()?14.6f:19.6f,whole=cars*each,loop=t.length()+whole+260.f+70.f*(n%4);
-   const float head=float(std::fmod(clock*(t.mono()?15.5:17.)+n*431.,loop));
+   const float head=float(std::fmod(clock*(t.mono()?21.:23.)+n*431.,loop));
    for(int k=0;k<cars;k++){const float s1=head-k*each,s0=s1-each+.5f;if(s0<0||s1>t.length())continue;
-    const P3 a=t.at(s0),b=t.at(s1);if(!seen(a,700.f)&&!seen(b,700.f))continue;if(out.size()+900>limit)return;
+    const P3 a=t.at(s0),b=t.at(s1);if(!seen(a,1100.f)&&!seen(b,1100.f))continue;if(out.size()+900>limit)return;
     const float d=std::hypot(a.x-x,a.z-z);car(out,a,b,paint(t.line),dark,k==0,k==cars-1,t.mono(),d<150.f?0:1);}
   }
   const float t=Ropeway::place(clock);
-  for(int side:{-1,1}){const P3 q=Ropeway::at(c,side<0?t:1-t,float(side));if(!seen(q,900.f)||out.size()+700>limit)continue;
-   const float dx=(Ropeway::bx-Ropeway::ax)/1175.f,dz=(Ropeway::bz-Ropeway::az)/1175.f;const P3 a{q.x-dx*2.6f,q.y-5.1f,q.z-dz*2.6f},b{q.x+dx*2.6f,q.y-5.1f,q.z+dz*2.6f};
+  for(int side:{-1,1}){const P3 q=Ropeway::at(c,side<0?t:1-t,float(side));if(!seen(q,1500.f)||out.size()+700>limit)continue;
+   const float dx=(Ropeway::bx-Ropeway::ax)/Ropeway::Span,dz=(Ropeway::bz-Ropeway::az)/Ropeway::Span;const P3 a{q.x-dx*2.6f,q.y-5.1f,q.z-dz*2.6f},b{q.x+dx*2.6f,q.y-5.1f,q.z+dz*2.6f};
    car(out,a,b,0xc8372d,dark,false,false,false,0);
    auto post=[&](P3 lo,P3 hi,float w){const P3 e[4]={{lo.x-w,lo.y,lo.z},{lo.x+w,lo.y,lo.z},{hi.x+w,hi.y,hi.z},{hi.x-w,hi.y,hi.z}},f[4]={{lo.x,lo.y,lo.z-w},{lo.x,lo.y,lo.z+w},{hi.x,hi.y,hi.z+w},{hi.x,hi.y,hi.z-w}};for(auto* s:{e,f})for(int i:{0,1,2,0,2,3})out.push_back({s[i].x,s[i].y,s[i].z,0x3a3f45,0,0,1,0});};
    post({q.x,q.y-1.6f,q.z},{q.x,q.y+.1f,q.z},.16f);post({q.x-dx*1.6f,q.y,q.z-dz*1.6f},{q.x+dx*1.6f,q.y+.02f,q.z+dz*1.6f},.14f);}

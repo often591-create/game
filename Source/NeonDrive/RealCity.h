@@ -11,8 +11,12 @@
 namespace ND { namespace Real {
 constexpr int64_t Region=7000000; // regionX of the city, regionZ is 0.
 inline bool here(int64_t rx,int64_t rz){return rx==Region&&rz==0;}
-constexpr float Kerb=1.9f,KerbRise=.14f,DeckDepth=1.3f,Clear=4.6f;
+constexpr float Kerb=2.6f,KerbRise=.14f,DeckDepth=1.3f,Clear=4.6f;
 
+// The map is true to scale, the drive is not: twice as wide in every direction,
+// so that streets have room for a fast car, and a third higher. The data file
+// stays in real metres; load() stretches it.
+constexpr float Wide=2.f,Tall=1.3f,LaneWidth=4.2f;
 struct P3 {float x,y,z;};
 struct Edge {int first;uint16_t count;uint8_t kind,flags;float width;int16_t name;int16_t pad;
  bool oneway()const{return flags&1;}bool bridge()const{return flags&2;}bool tunnel()const{return flags&4;}bool link()const{return flags&8;}};
@@ -27,9 +31,9 @@ struct Ground {float y=0,nx=0,ny=1,nz=0;int edge=-1,k=0;float t=0,lateral=0;bool
 // Where one can start: x, z, heading, hour, and whether it is off the road.
 // Same order as RealMap.PLACE.
 inline constexpr float Places[][5]={
- {-323,834,1.36f,20.f},{-254,1324,2.77f,19.6f},{-385,262,.35f,19.2f,1},{789,960,0,18.2f},{1240,275,-1.28f,19.3f},
- {-89,1753,-2.58f,20.f},{-2634,582,1.79f,10.f},{763,742,0,17.5f},{-1363,1427,.11f,16.f},{-854,114,-2.66f,21.f},
- {-2895,-940,.03f,17.f},{-2073,1230,1.82f,19.4f},{497,47,.62f,17.5f}
+ {-646,1668,1.36f,20.f},{-508,2648,2.77f,19.6f},{-770,524,.35f,19.2f,1},{1578,1920,0,18.2f},{2480,550,-1.28f,19.3f},
+ {-178,3506,-2.58f,20.f},{-5268,1164,1.79f,10.f},{1526,1484,0,17.5f},{-2726,2854,.11f,16.f},{-1708,228,-2.66f,21.f},
+ {-5790,-1880,.03f,17.f},{-4146,2460,1.82f,19.4f},{994,94,.62f,17.5f}
 };
 struct City {
  bool ready=false;
@@ -60,10 +64,33 @@ struct City {
   for(const auto& e:edges)if(e.first<0||e.count<2||size_t(e.first)+e.count>Q.size()||e.name<0||e.name>=h[9])return false;
   for(const auto& b:buildings)if(b.corner<0||b.tri<0||b.corners<3||size_t(b.corner)+b.corners>corners.size()||size_t(b.tri)+b.tris>tris.size())return false;
   names.clear();for(size_t i=0;i<text.size();){names.emplace_back(&text[i]);i+=names.back().size()+1;}
+  stretch();
   arms.assign(points.size(),{});
   for(size_t i=0;i<edges.size();i++){const auto& e=edges[i];arms[ids[e.first]].push_back({int(i),true});arms[ids[e.first+e.count-1]].push_back({int(i),false});}
   index();
   return ready=true;
+ }
+ void stretch(){
+  x0*=Wide;z0*=Wide;cell*=Wide;for(auto& p:points){p.x*=Wide;p.z*=Wide;p.y*=Tall;}
+  // Houses grow a little less than the streets between them.
+  for(auto& b:buildings){
+   float x=0,z=0;for(int k=0;k<b.corners;k++){x+=corners[b.corner+k][0]/b.corners;z+=corners[b.corner+k][1]/b.corners;}
+   const float grow=b.style()?Wide:Wide*.92f;for(int k=0;k<b.corners;k++){auto& q=corners[b.corner+k];q={x*Wide+(q[0]-x)*grow,z*Wide+(q[1]-z)*grow};}
+   b.base*=Tall;b.top*=Tall;b.front*=Tall;
+  }
+  // A point between every two, on a curve through its neighbours, so bends
+  // stay as smooth as they were.
+  std::vector<int> all;all.reserve(ids.size()*2);
+  for(auto& e:edges){
+   const int from=int(all.size()),n=e.count;auto p=[&](int k){return points[ids[e.first+std::clamp(k,0,n-1)]];};
+   for(int k=0;k<n;k++){
+    all.push_back(ids[e.first+k]);if(k+1==n)break;
+    const P3 a=p(k-1),b=p(k),c=p(k+1),d=p(k+2);auto mid=[](float a,float b,float c,float d){return (9.f*(b+c)-a-d)/16.f;};
+    all.push_back(int(points.size()));points.push_back({mid(a.x,b.x,c.x,d.x),mid(a.y,b.y,c.y,d.y),mid(a.z,b.z,c.z,d.z)});
+   }
+   e.first=from;e.count=uint16_t(all.size()-from);e.width*=Wide;
+  }
+  ids=std::move(all);
  }
  int bucket(float x,float z)const{
   const int i=std::clamp(int((x-x0)/Bucket),0,bx-1),j=std::clamp(int((z-z0)/Bucket),0,bz-1);return j*bx+i;
@@ -120,7 +147,7 @@ struct City {
   const float g=terrain(mx,mz);
   return e.tunnel()?g>my+1.2f:g<my-1.0f;
  }
- float sample(int i,int j)const{return heights[size_t(std::clamp(j,0,nz-1))*nx+std::clamp(i,0,nx-1)]*.02f;}
+ float sample(int i,int j)const{return heights[size_t(std::clamp(j,0,nz-1))*nx+std::clamp(i,0,nx-1)]*(.02f*Tall);}
  float terrain(float x,float z,float* gx=nullptr,float* gz=nullptr)const{
   const float u=sat((x-x0)/cell,0.f,nx-1.001f),v=sat((z-z0)/cell,0.f,nz-1.001f);const int i=int(u),j=int(v);const float s=u-i,t=v-j;
   const float a=sample(i,j),b=sample(i+1,j),c=sample(i,j+1),d=sample(i+1,j+1);
