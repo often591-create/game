@@ -88,6 +88,9 @@ constexpr DriveProfile driveProfiles[]={
  {310.f/3.6f,310.f/3.6f,0,10.85f,12.10f,1.09f,3.0f,.87f}  // Huracan STO
 };
 struct Game {
+ // A real constructor: GCC 13 fails internally when it builds a record of
+ // this size as a temporary from its default member values alone.
+ Game(){}
  int model=0;
  bool launchTest=false;
  const DriveProfile& profile()const{
