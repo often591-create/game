@@ -184,6 +184,12 @@ void main(){
   float drops=(1.-smoothstep(.04,.28,abs(fract(x)-.5)))*(1.-smoothstep(.024,.33,y))*step(.61,seed);
   c+=vec3(.11,.149,.166)*rain*drops;
  }
+ // Lightning lights the clouds first, and everything below them for a moment.
+ float bolt=pc.climate.z;
+ if(bolt>.004){
+  float above=step(.957,scenePixel.a)*(1.-uv.y);
+  c=c*(1.+1.15*bolt)+vec3(.085,.105,.155)*bolt+vec3(.44,.50,.66)*bolt*above;
+ }
  if(pc.action.z>.5){
   c+=sampleAt(uv-q*.022)*dot(q,q)*.28;
   c+=vec3(.04,.28,.48)*pow(length(q)*1.31,4.);

@@ -31,6 +31,8 @@ using namespace ND;
 #include "TyreTrails.h"
 #include "Spray.h"
 #include "RoadMemory.h"
+#include "Walkers.h"
+#include "Storm.h"
 #include "../Source/NeonDrive/Race.h"
 #include "build/jni/tw_neondrive_Main.h"
 struct P3 {float x,y,z;};
@@ -181,7 +183,7 @@ struct Renderer {
  int weather=0;
  Tour tour;
  bool touring=false,restoreCity=false,lastPreview=false;
- int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
+ int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
  // The look of the player's car: parts, paint and the lights below it.
  uint32_t paint=0,underglow=0;uint32_t stockPaint[16]{};
  float sinceSaved=0;bool wasMeasured=false;
@@ -1114,6 +1116,8 @@ struct Renderer {
   timing.sample(elapsed);
   sim.loose=(keys&tw_neondrive_Main_FREE_DRIVE)&&sim.cruise&&stage.id<0&&!sim.launchTest&&!touring&&!powerRun&&!bench;
   if(!paused&&!bench){
+   peopleClock+=std::min(elapsed,.12f);
+   storm.tick(std::min(elapsed,.12f),touring||powerRun?0.f:Wetness::rainfall(weather,skyTime));
    skyTime=std::fmod(skyTime+std::min(elapsed,.12f),Weather::period);
    for(float left=std::min(elapsed,.12f);left>0;left-=.008333333f){
     float dt=std::min(left,.008333333f);
@@ -1290,6 +1294,16 @@ struct Renderer {
     visible[shown++]={depth,rr,i};
   }
   std::sort(visible.begin(),visible.begin()+shown,[](const Visible& a,const Visible& b){return a.range2<b.range2;});
+  // People fill whatever the cars leave free in this frame's buffer.
+  if(!preview&&!touring&&sim.cruise&&!measured){
+   const size_t cars=std::min(shown,12)*2610u+std::min(std::max(shown-12,0),26)*560u+std::max(shown-38,0)*192u;
+   const size_t taken=vertices.size()+glows.size()+cars+shown*6u+12000u;
+   Walkers::Person people[Walkers::most];
+   const int n=Walkers::gather(sim,view,peopleClock,Wetness::rainfall(weather,skyTime),TrafficClock::daylight(sim.hour),sa,ca,people,Walkers::most);
+   std::sort(people,people+n,[](const auto& a,const auto& b){return a.range<b.range;});
+   size_t left=taken<size_t(Stream::dynamicSlots)?size_t(Stream::dynamicSlots)-taken:0;
+   for(int i=0;i<n&&left>=Walkers::cost(people[i].range);i++){const size_t was=vertices.size();Walkers::draw(people[i],vertices);left-=std::min(left,vertices.size()-was);}
+  }
   std::array<uint32_t,Game::Count+1> carStarts;
   carStarts[0]=uint32_t(vertices.size());
   for(int k=0;k<shown;k++){
@@ -1452,6 +1466,8 @@ struct Renderer {
     constants.params[0]=internal.height<size.height?1.f:0.f;
     constants.climate[3]=std::abs(view.speed);
     constants.action[3]=std::max(0.f,view.flash);
+    // Post-processing has no use for the heading, so lightning travels here.
+    constants.climate[2]=preview||paused?0.f:storm.flash();
     if(photo){
      constants.base[0]=float((keys>>11)&3);
      constants.base[1]=float(((keys>>13)&7)-2)*.5f;
@@ -1614,7 +1630,7 @@ struct Renderer {
    float(sim.gearbox.gear),sim.gearbox.rpm(),float(sim.gearbox.ups),float(sim.gearbox.downs),float(sim.gearbox.refused),
    float(sim.gearbox.limiter),float(sim.gearbox.manual),
    float(sim.loose),sim.loose?tyreNoise():0.f,sim.loose?sim.body.angle()*57.29578f:0.f,sim.driftScore*(sim.driftTime>.3f),
-   float(sim.impacts),sim.impactPower,float(sim.loose&&sim.scraping),preview?0.f:spray.force,preview?0.f:spray.hiss,wetness.soak,wetness.fill,float(sim.faults),float(rubber.marks.size()),
+   float(sim.impacts),sim.impactPower,float(sim.loose&&sim.scraping),preview?0.f:spray.force,preview?0.f:spray.hiss,wetness.soak,wetness.fill,float(sim.faults),float(rubber.marks.size()),float(storm.strikes),storm.far,
    float(race.state),float(race.kind),race.count,race.clock,race.limit,race.score,float(race.next),float(race.gates),
    race.routed()&&race.active()?std::max(0.f,race.gate[race.next].at-race.progress):0.f,raceTurn(),raceBearing(),
    float(race.place),float(race.rivals+1),race.cargo,float(race.medal),race.length>0?race.progress/race.length:0.f,

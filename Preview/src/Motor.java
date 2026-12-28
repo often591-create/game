@@ -21,8 +21,8 @@ final class Motor {
  private static final float[] BANG={1,.62f,.85f,.60f,.80f,.70f,.80f,1,.45f,.40f,1,.95f,.42f,.80f,1,1};
  private static final float[] TONE={1.08f,1.1f,1.02f,1.12f,1,.92f,1,.82f,.86f,.84f,1.12f,1.06f,1.16f,.94f,1.12f,1.08f};
  // Water is recorded, not generated. See docs/THIRD-PARTY.md.
- private static final String[] WATER={"wetroad","rainfall","splash0","splash1","splash2","splash3"};
- private static final int WET=ShiftSounds.COUNT,RAIN=WET+1,SPLASH=WET+2,SPLASHES=4;
+ private static final String[] WATER={"wetroad","rainfall","splash0","splash1","splash2","splash3","thunder0","thunder1"};
+ private static final int WET=ShiftSounds.COUNT,RAIN=WET+1,SPLASH=WET+2,SPLASHES=4,THUNDER=WET+6;
  private boolean requested,closed,preview;
  private volatile boolean allowed=true;
  private long previous,shift,rev,lift;
@@ -38,6 +38,7 @@ final class Motor {
  private int seenHits=-1;
  private float splashAgo=9,deepest;
  private boolean in;
+ private int strikes=-1;private float thunderIn=-1,thunderFar;
  private int lastSplash;
  private void bed(int k,float volume,float pitch,float dt){
   bedGain[k]+=(volume-bedGain[k])*Math.min(1,dt*(volume>bedGain[k]?16:9));
@@ -69,6 +70,14 @@ final class Motor {
    in=true;splashAgo=0;deepest=water;
   }
   if(in)deepest=Math.max(deepest,water);
+  int flashes=showing?strikes:(int)s[Main.STRIKES];
+  if(strikes>=0&&flashes>strikes){thunderFar=s[Main.STRIKE_FAR];thunderIn=thunderFar/343;}
+  strikes=flashes;
+  if(thunderIn>=0&&(thunderIn-=dt)<0){
+   // Near: loud and sharp. Far away only the low rumble arrives.
+   float near=1-Math.min(1,thunderFar/3000);
+   shot(THUNDER+random.nextInt(2),.28f+.62f*near,.74f+.30f*near);thunderIn=-1;
+  }
   int hits=loose?(int)s[Main.IMPACTS]:-1;
   if(seenHits>=0&&hits>seenHits){
    float hard=Math.min(1,s[Main.IMPACT]/16);

@@ -2,7 +2,12 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.37（開發中，尚未發布）
+## 原生 Vulkan 0.38（開發中，尚未發布）
+
+- 市區人行道有行人：依時段增減，早晚尖峰最多、深夜最少。會走路、停下看街、滑手機，下雨時撐傘。
+- 大雨時有閃電，雷聲依距離延後。雷聲取自真實錄音，來源見 [第三方內容](docs/THIRD-PARTY.md)。
+
+## 原生 Vulkan 0.37
 
 - 新增賽事：15 場生涯賽事與每日 3 題，分為對手賽、限時衝刺、甩尾、快遞、貼身超車。難度分五級，以獎牌解鎖。
 - 對手賽有三台 AI 車，會避車、搶內線、在彎前煞車，實力依玩家車款調整。

@@ -42,7 +42,7 @@ SPDX-License-Identifier: BSD-3-Clause
 ## Water recordings
 
 `Preview/assets/rainfall.wav`, `wetroad.wav` and `splash0.wav` to `splash3.wav`
-were cut, filtered, layered and looped for this game from recordings collected by
+and `thunder0.wav`, `thunder1.wav` were cut, filtered, layered and looped for this game from recordings collected by
 [Blanket](https://github.com/rafaelmardojai/blanket/blob/master/SOUNDS_LICENSING.md)
 (edited there by Porrumentzio where noted). `Tests/Tools/water_sounds.py` shows how.
 
@@ -51,4 +51,5 @@ were cut, filtered, layered and looped for this game from recordings collected b
 | [Rain](https://freesound.org/people/alex36917/sounds/524605/) (edited) | alex36917 | [CC BY](https://creativecommons.org/licenses/by/4.0/) |
 | [Waves](https://freesound.org/people/Luftrum/sounds/48412/) (edited) | Luftrum | [CC BY](https://creativecommons.org/licenses/by/4.0/) |
 | [Boat](https://freesound.org/people/Falcet/sounds/439365/) (edited) | Falcet | CC0 |
+| [Storm](https://freesound.org/people/digifishmusic/sounds/41739/) (edited) | Digifish music | [CC BY](https://creativecommons.org/licenses/by/4.0/) |
 | [Stream](https://freesound.org/people/gluckose/sounds/333987/) | gluckose | CC0 |
