@@ -122,9 +122,9 @@ final class Diary {
   int n=t.way.size();float[] X=new float[n],Y=new float[n];
   for(int i=0;i<n;i++){float[] q=t.way.get(i);X[i]=mx+(turn?q[1]-cz:q[0]-cx)*k;Y[i]=my+(turn?q[0]-cx:-(q[1]-cz))*k;}
   p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);p.setStyle(Paint.Style.STROKE);
-  path.rewind();path.moveTo(X[0],Y[0]);for(int i=1;i<n;i++)path.lineTo(X[i],Y[i]);
+  path.rewind();path.moveTo(X[0],Y[0]);for(int i=1;i<n;i++)if(t.way.get(i)[3]==4)path.moveTo(X[i],Y[i]);else path.lineTo(X[i],Y[i]);
   p.setStrokeWidth(9);p.setColor(0xff1b3047);c.drawPath(path,p);
-  for(int i=1;i<n;i++){p.setStrokeWidth(3.4f);p.setColor(pace(t.way.get(i)[2]));c.drawLine(X[i-1],Y[i-1],X[i],Y[i],p);}
+  for(int i=1;i<n;i++)if(t.way.get(i)[3]!=4){p.setStrokeWidth(3.4f);p.setColor(pace(t.way.get(i)[2]));c.drawLine(X[i-1],Y[i-1],X[i],Y[i],p);}
   for(int i=1;i<n;i++)if(t.way.get(i)[3]==1){p.setStrokeWidth(7.5f);p.setColor(GOLD);c.drawLine(X[i-1],Y[i-1],X[i],Y[i],p);}
   for(int i=1;i<n;i++)if(t.way.get(i)[3]==2){
    p.setStrokeWidth(2.2f);p.setColor(ROSE);c.drawLine(X[i]-4,Y[i]-4,X[i]+4,Y[i]+4,p);c.drawLine(X[i]-4,Y[i]+4,X[i]+4,Y[i]-4,p);

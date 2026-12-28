@@ -9,7 +9,7 @@ import java.util.Random;
 /** Short generated sounds for the overtaking chain. UI thread only. */
 final class Effects {
  private static final int RATE=24000;
- private final AudioTrack rush,bank,crash;
+ private final AudioTrack rush,bank,crash,beep;
  Effects(){
   float[] a=new float[RATE*36/100],b=new float[RATE*42/100],c=new float[RATE*38/100];
   Random random=new Random(7);
@@ -31,7 +31,13 @@ final class Effects {
    low+=.16f*((random.nextFloat()*2-1)-low);
    c[i]=(float)(Math.exp(-s*13)*(low*1.5+.5*Math.sin(2*Math.PI*(62-40*s)*s)));
   }
-  rush=load(a);bank=load(b);crash=load(c);
+  // The start lights: three low notes and a high one.
+  float[] d=new float[RATE*30/100];
+  for(int i=0;i<d.length;i++){
+   float s=i/(float)RATE;
+   d[i]=(float)((Math.sin(2*Math.PI*587*s)*.42+Math.sin(2*Math.PI*1174*s)*.12)*Math.min(1,s*300)*Math.exp(-Math.max(0,s-.10)*22));
+  }
+  rush=load(a);bank=load(b);crash=load(c);beep=load(d);
  }
  private static float tone(float s,float hz){
   return (float)(Math.sin(2*Math.PI*hz*s)*Math.exp(-s*11)*Math.min(1,s*400));
@@ -62,5 +68,6 @@ final class Effects {
  void pass(int grade,int multiplier){play(rush,.35f+.2f*grade,.85f+.1f*grade+.02f*multiplier);}
  void bank(){play(bank,.6f,1);}
  void crash(){play(crash,.9f,1);}
- void release(){for(AudioTrack t:new AudioTrack[]{rush,bank,crash})if(t!=null)t.release();}
+ void light(boolean go){play(beep,go?.85f:.6f,go?1.5f:1);}
+ void release(){for(AudioTrack t:new AudioTrack[]{rush,bank,crash,beep})if(t!=null)t.release();}
 }

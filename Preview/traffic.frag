@@ -57,6 +57,30 @@ void main(){
   return;
  }
  float night=1.-smoothstep(.14,.87,pc.climate.x);
+ if(mat>=80u&&mat<=84u){
+  vec2 p=n.xy;float a=0.;vec3 c=col;
+  if(mat==80u){
+   // Lights under the sills: brightest along the edge of the car.
+   vec2 q=abs(p*vec2(2.6,4.1))-vec2(.72,1.95);
+   float d=length(max(q,0.))+min(max(q.x,q.y),0.);
+   a=exp(-max(d,0.)*2.1)*smoothstep(-.55,.10,d)*(1.-smoothstep(1.25,1.85,d))*(.10+.44*night);
+  }else if(mat==81u){
+   // A chevron that points the way.
+   float w=abs(p.y),e=p.x-.42+w*.78;
+   a=smoothstep(-.52,-.42,e)*(1.-smoothstep(-.06,.04,e))*(1.-smoothstep(.86,.95,w))*n.z*1.35;
+  }else if(mat==84u){
+   float edge=1.-abs(p.x);
+   a=(edge*edge*.55+smoothstep(.62,.98,edge)*.75)*pow(1.-p.y,1.35)*n.z*(.55+.45*night);
+   a*=.86+.14*sin(p.y*34.-pc.lens.z*5.);
+  }else if(mat==83u){
+   a=exp(-p.y*p.y*5.)*(.55+.45*step(.35,fract(p.x*4.-pc.lens.z*.0)))*n.z*.55*(1.-smoothstep(.93,1.,abs(p.x)));
+  }else{
+   // Finish: a chequered band.
+   vec2 cell=floor(vec2(p.x*9.5,p.y*2.));
+   a=(.25+.75*mod(cell.x+cell.y,2.))*(1.-smoothstep(.9,1.,abs(p.y)))*n.z*.8;
+  }
+  frag=vec4(c*c*a*1.6+c*a*.35,0.);return;
+ }
  if(mat>=85u&&mat<=90u){
   float age=col.r,seed=col.g*255.;
   vec2 p=n.xy;

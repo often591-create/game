@@ -30,6 +30,10 @@ int main(){
   CHECK(most>.15f&&most<1.2f);
   for(int i=0;i<180;i++)d.tick(H,0,0,0,false);
   CHECK(std::abs(d.angle())<.12f&&std::abs(d.r)<.12f);
+  // A quarter second on the lever gives a real slide that lasts a while.
+  Chassis t;t.car=car;t.u=21;float deep=0,held=0;
+  for(int i=0;i<150;i++){t.tick(H,i<15?1.f:std::abs(t.angle())>.5f?.25f:.7f,i<15?0:4.f,0,i<15);deep=std::max(deep,std::abs(t.angle()));held+=std::abs(t.angle())>.2f?H:0;}
+  CHECK(deep>.42f&&deep<.95f);CHECK(held>.6f);
   // Left and right are mirror images.
   Chassis l,r;l.car=r.car=car;l.u=r.u=22;
   for(int i=0;i<90;i++){l.tick(H,-.7f,3,0,i>30&&i<60);r.tick(H,.7f,3,0,i>30&&i<60);}

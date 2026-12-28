@@ -31,6 +31,7 @@ using namespace ND;
 #include "TyreTrails.h"
 #include "Spray.h"
 #include "RoadMemory.h"
+#include "../Source/NeonDrive/Race.h"
 #include "build/jni/tw_neondrive_Main.h"
 struct P3 {float x,y,z;};
 static void sportsCar(const Game& g,std::vector<V>& out){
@@ -180,7 +181,10 @@ struct Renderer {
  int weather=0;
  Tour tour;
  bool touring=false,restoreCity=false,lastPreview=false;
- int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;RoadMemory rubber;float sinceSaved=0;bool wasMeasured=false;
+ int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
+ // The look of the player's car: parts, paint and the lights below it.
+ uint32_t paint=0,underglow=0;uint32_t stockPaint[16]{};
+ float sinceSaved=0;bool wasMeasured=false;
  uint32_t roadVertices=0;
  float roadX=0,roadZ=0;
  static constexpr uint32_t maxRoad=61440;
@@ -749,6 +753,7 @@ struct Renderer {
   if(s.touring)s.tour=tour;
   s.theme=theme;s.weather=powerRun?powerWeather:weather;s.rays=rays;s.skyTime=skyTime;
   s.wetness=wetness;
+  if(this->race.state!=Race::Idle){s.sim.trafficLevel=raceLevel;s.sim.autoTime=raceAuto;s.weather=raceWeather;}
   s.valid=true;
  }
  void resume(Session& s){
@@ -763,6 +768,84 @@ struct Renderer {
  }
  std::string memoryPath()const{return rubberPath;}
  std::string rubberPath;
+ // Starts one of the city events. The hour and the weather come back after it.
+ bool startRace(int kind,int number,int city,int tier,int hour,int sky){
+  if(sim.launchTest||stage.id>=0||powerRun||bench)return false;
+  if(touring)leaveRoute();
+  if(race.state==Race::Idle){raceLevel=sim.trafficLevel;raceWeather=weather;raceAuto=sim.autoTime;}
+  if(!race.begin(sim,kind,uint32_t(number),city,tier,sim.model)){endRace();return false;}
+  sim.setTime(float(hour),false);weather=sky;wetness.settle(weather,skyTime,TrafficClock::daylight(sim.hour));
+  Race::clearGrid(sim);race.follow(sim);restoreCity=true;
+  __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Event kind=%d number=%d city=%d tier=%d length=%.0f par=%.1f",kind,number,city,tier,race.length,race.par);
+  return true;
+ }
+ void endRace(){
+  race.end();sim.setTraffic(raceLevel);weather=raceWeather;sim.setTime(sim.hour,raceAuto);
+ }
+ // Swaps the main body colour for the chosen one, wherever it is painted.
+ void repaint(std::vector<V>& mesh,size_t first,int car){
+  if(!stockPaint[car]){
+   std::vector<std::pair<uint32_t,int>> seen;
+   for(size_t i=first;i<mesh.size();i+=3)if(mesh[i].kind==7){
+    auto it=std::find_if(seen.begin(),seen.end(),[&](const auto& s){return s.first==mesh[i].rgb;});
+    if(it==seen.end())seen.push_back({mesh[i].rgb,1});else it->second++;
+   }
+   int most=0;for(const auto& s:seen)if(s.second>most){most=s.second;stockPaint[car]=s.first;}
+  }
+  if(!paint||!stockPaint[car])return;
+  const uint32_t from=stockPaint[car];
+  for(size_t i=first;i<mesh.size();i++)if(mesh[i].kind==7&&mesh[i].rgb==from)mesh[i].rgb=paint;
+ }
+ void raceScene(const Game& view,const Game& flat){
+  if(race.state==Race::Idle)return;
+  const auto place=[&](float x,float z,float a,float& X,float& Z){X=x;Z=z;float d=a;Bends::pose(X,Z,d,flat.regionX,flat.regionZ);return d;};
+  for(int i=0;i<race.rivals;i++){
+   const auto& r=race.rival[i];const auto p=race.pose(r.at,r.side);
+   float X,Z;const float a=place(p.x,p.z,p.dir,X,Z),d=std::hypot(X-view.x,Z-view.z);
+   if(d>420.f)continue;
+   Entity e;e.type=0;e.x=X;e.z=Z;e.dir=a+r.yaw;e.speed=r.speed;e.braking=r.braking;
+   if(d<130.f){
+    static thread_local Game body;
+    body.x=X;body.z=Z;body.angle=a+r.yaw;body.slip=0;body.lean=std::clamp(p.bend*r.speed*r.speed*.0022f,-.05f,.05f);
+    body.dive=std::clamp(-r.wide*.002f,-.02f,.03f);body.wheels=std::atan(2.6f*p.bend);body.meters=float(std::fmod(r.at,4000.f));body.boosting=false;
+    garageCar(body,r.model,vertices);
+   }else trafficCar(e,40+i,vertices,view.clock,1);
+   trafficGlow(e,1.f,glows);
+  }
+  if(!race.routed()||!race.active())return;
+  // The next gates: two shafts of light, a line on the road and arrows where
+  // the way turns.
+  for(int k=race.next;k<std::min(race.gates,race.next+2);k++){
+   const auto& q=race.gate[k];const bool last=k==race.gates-1,now=k==race.next;
+   float X,Z;const float a=place(q.x,q.z,q.dir,X,Z),u=std::sin(a),v=std::cos(a);
+   const uint32_t tint=last?0xffd166:now?0x54ffe0:0x3aa6c8;const float power=now?1.f:.42f;
+   for(int s:{-1,1}){
+    const float px=X+v*8.6f*s,pz=Z-u*8.6f*s;
+    // Shafts face the camera, so they never turn into a line.
+    const float ex=px-view.x,ez=pz-view.z,el=std::max(1.f,std::hypot(ex,ez)),rx=ez/el*.55f,rz=-ex/el*.55f;
+    const float h=last?26.f:17.f;
+    auto at=[&](float i,float j){glows.push_back({px+rx*i,.04f+h*j,pz+rz*i,tint,i,j,power,84});};
+    at(-1,0);at(1,0);at(1,1);at(1,1);at(-1,1);at(-1,0);
+   }
+   auto line=[&](float i,float j){glows.push_back({X+v*8.6f*i+u*.9f*j,.032f,Z-u*8.6f*i+v*.9f*j,tint,i,j,power,last?82u:83u});};
+   line(-1,-1);line(1,-1);line(1,1);line(1,1);line(-1,1);line(-1,-1);
+  }
+  // Arrows hang over the far side of the crossing where the way bends.
+  for(int k=0;k<race.legs;k++){
+   const auto& l=race.leg[k];if(!l.turn)continue;
+   const float o=l.from+l.length;if(o<race.progress-12.f||o>race.progress+330.f)continue;
+   const float fu=std::sin(l.dir),fv=std::cos(l.dir);
+   float X,Z;const float a=place(l.x+fu*(l.length+12.5f),l.z+fv*(l.length+12.5f),l.dir,X,Z),u=std::sin(a),v=std::cos(a);
+   const float big=1.f+std::clamp((std::hypot(X-view.x,Z-view.z)-45.f)/95.f,0.f,2.2f);
+   const float blink=.55f+.45f*std::sin(view.clock*7.f);
+   for(int j=-1;j<=1;j++){
+    const float c=j*3.4f*big,lit=.55f+.45f*std::max(0.f,std::sin(view.clock*7.f-j*l.turn*1.3f));
+    auto at=[&](float i,float t){glows.push_back({X+v*(c+1.6f*big*i),3.f+1.6f*big*(1.f+t),Z-u*(c+1.6f*big*i),0xff5d8f,i*l.turn,t,lit*(.8f+.2f*blink),81});};
+    at(-1,-1);at(1,-1);at(1,1);at(1,1);at(-1,1);at(-1,-1);
+   }
+   break;
+  }
+ }
  void savePipelines(){
   size_t n=0;
   if(!pipelineCache||cachePath.empty()||vkGetPipelineCacheData(dev,pipelineCache,&n,nullptr)!=VK_SUCCESS||!n)return;
@@ -1047,7 +1130,9 @@ struct Renderer {
      if(!done&&sprint.finish>0)__android_log_print(ANDROID_LOG_INFO,"NeonDrive","400m result car=%d 0-100 %.3f s, 400m %.3f s @ %.1f km/h",carId,sprint.split,sprint.finish,sprint.trap);
     }else if(touring)tour.tick(sim,dt,steering,keys&1,keys&2);
     else if(powerRun)sim.handsFree(dt);
+    else if(race.held())sim.step(dt,0,false,false,false);
     else sim.step(dt,steering,keys&1,keys&2,keys&4);
+    if(race.state!=Race::Idle&&!touring&&!powerRun)race.tick(sim,dt);
    }
   }
   if(!preview){
@@ -1111,7 +1196,9 @@ struct Renderer {
   // A shift at high revs spits a short flame, in the colour of unburnt fuel.
   const bool backfire=!preview&&!view.boosting&&view.gearbox.flame>0;
   view.boosting|=backfire;
+  const size_t bodyAt=vertices.size();
   playerMesh(view,vertices,primaryCache);
+  repaint(vertices,bodyAt,std::clamp(view.model,0,15));
   std::vector<V> jets;
   if(view.boosting&&!preview){
    const float at=view.angle+(orbit?yaw:view.look);
@@ -1134,6 +1221,16 @@ struct Renderer {
   float dxCam=sa,dzCam=ca;
   int traffic=0;glows.clear();glows.insert(glows.end(),jets.begin(),jets.end());
   // Tests always start on the same road surface.
+  // Leaving the event's city by any other way ends it.
+  if(race.state!=Race::Idle&&(touring||powerRun||sim.launchTest||stage.id>=0||bench||travel||exploring||visiting||!sim.cruise)){
+   race.end();sim.trafficLevel=raceLevel;weather=raceWeather;sim.autoTime=raceAuto;
+  }
+  raceScene(view,sim);
+  if(underglow&&!touring&&(!orbit||preview||photo)){
+   const float s=sinf(view.angle+view.slip),c=cosf(view.angle+view.slip);
+   auto at=[&](float i,float j){glows.push_back({view.x+c*2.6f*i+s*4.1f*j,.030f,view.z-s*2.6f*i+c*4.1f*j,underglow,i,j,1.f,80});};
+   at(-1,-1);at(1,-1);at(1,1);at(1,1);at(-1,1);at(-1,-1);
+  }
   const bool measured=bench||powerRun||stage.id>=0||sim.launchTest;
   if(!wetness.ready||(measured&&!wasMeasured))wetness.settle(weather,skyTime,TrafficClock::daylight(sim.hour));
   else if(!paused)wetness.tick(std::min(elapsed,.12f),Wetness::rainfall(weather,skyTime),Weather::coverage(weather,skyTime),TrafficClock::daylight(sim.hour));
@@ -1517,9 +1614,27 @@ struct Renderer {
    float(sim.gearbox.gear),sim.gearbox.rpm(),float(sim.gearbox.ups),float(sim.gearbox.downs),float(sim.gearbox.refused),
    float(sim.gearbox.limiter),float(sim.gearbox.manual),
    float(sim.loose),sim.loose?tyreNoise():0.f,sim.loose?sim.body.angle()*57.29578f:0.f,sim.driftScore*(sim.driftTime>.3f),
-   float(sim.impacts),sim.impactPower,float(sim.loose&&sim.scraping),preview?0.f:spray.force,preview?0.f:spray.hiss,wetness.soak,wetness.fill,float(sim.faults),float(rubber.marks.size())};
+   float(sim.impacts),sim.impactPower,float(sim.loose&&sim.scraping),preview?0.f:spray.force,preview?0.f:spray.hiss,wetness.soak,wetness.fill,float(sim.faults),float(rubber.marks.size()),
+   float(race.state),float(race.kind),race.count,race.clock,race.limit,race.score,float(race.next),float(race.gates),
+   race.routed()&&race.active()?std::max(0.f,race.gate[race.next].at-race.progress):0.f,raceTurn(),raceBearing(),
+   float(race.place),float(race.rivals+1),race.cargo,float(race.medal),race.length>0?race.progress/race.length:0.f,
+   race.bronze,race.silver,race.gold,race.finish};
   static_assert(sizeof(data)==tw_neondrive_Main_METRICS*sizeof(float));
   memcpy(stats,data,sizeof(data));
+ }
+ // The next bend of the way: its side, plus its distance in whole metres.
+ float raceTurn()const{
+  if(!race.routed()||!race.active())return 0;
+  for(int k=0;k<race.legs;k++)if(race.leg[k].turn){
+   const float o=race.leg[k].from+race.leg[k].length-race.progress;
+   if(o>-6.f)return race.leg[k].turn*(1.f+std::floor(std::clamp(o,0.f,5000.f)));
+  }
+  return 0;
+ }
+ float raceBearing()const{
+  if(!race.routed()||!race.active())return 0;
+  const auto& q=race.gate[race.next];
+  return rad(std::atan2(q.x-sim.x,q.z-sim.z)-sim.angle);
  }
  // How loudly the tyres complain, 0 to 1.
  float tyreNoise()const{
@@ -1662,6 +1777,28 @@ extern "C" JNIEXPORT jboolean JNICALL Java_tw_neondrive_Main_loadRoute(JNIEnv* e
   e->GetFloatArrayRegion(pairs,0,n,xy.data());
   return !e->ExceptionCheck()&&((Renderer*)p)->loadRoute(xy,theme);
  }catch(const std::exception&){return false;}
+}
+extern "C" JNIEXPORT jboolean JNICALL Java_tw_neondrive_Main_race(JNIEnv*,jclass,jlong p,jint kind,jint number,jint city,jint tier,jint hour,jint sky){
+ if(!p)return false;
+ auto* r=(Renderer*)p;
+ if(kind<0){if(r->race.state!=Race::Idle)r->endRace();return true;}
+ return kind<=Race::Passing&&r->startRace(kind,number,city&3,tier,hour,sky);
+}
+extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_dress(JNIEnv*,jclass,jlong p,jint parts,jint paint,jint glow){
+ if(!p)return;
+ auto* r=(Renderer*)p;auto level=[&](int k){return std::min(3,(parts>>(2*k))&3);};
+ r->sim.parts={level(0),level(1),level(2),level(3)};r->parkedCity.parts=r->sim.parts;
+ r->paint=uint32_t(paint)&0xffffffu;r->underglow=uint32_t(glow)&0xffffffu;
+}
+// The way as pairs of x and z, for the map. Returns how many numbers there are.
+extern "C" JNIEXPORT jint JNICALL Java_tw_neondrive_Main_course(JNIEnv* e,jclass,jlong p,jfloatArray out){
+ if(!p||!out)return 0;
+ const auto& q=((Renderer*)p)->race;float xy[2*Race::mostLegs+4];int n=0;
+ if(q.state==Race::Idle||!q.routed())return 0;
+ for(int k=1;k<q.legs;k++)if(q.leg[k-1].from+q.leg[k-1].length>q.progress+4.f){xy[n++]=q.leg[k].x;xy[n++]=q.leg[k].z;}
+ const auto f=q.pose(q.length,0);xy[n++]=f.x;xy[n++]=f.z;
+ if(e->GetArrayLength(out)<n)return 0;
+ e->SetFloatArrayRegion(out,0,n,xy);return n;
 }
 extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_destroy(JNIEnv*,jclass,jlong p){
  auto* r=(Renderer*)p;

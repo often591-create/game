@@ -32,7 +32,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   ST_NEXT=64,ST_LANE=65,ST_OFFSET=66,ST_GHOST=67,BENCH_MS=68,BEAM=69,WAIT_MS=70,
   CHAIN=WAIT_MS+26,POWERING=CHAIN+8,
   GEAR=CHAIN+9,GEAR_REFUSED=GEAR+4,GEAR_LIMIT=GEAR+5,GEAR_MANUAL=GEAR+6,
-  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,FAULTS=LOOSE+11,MARKS=LOOSE+12,METRICS=LOOSE+13,DAYLIGHT=26,RAINING=27;
+  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,FAULTS=LOOSE+11,MARKS=LOOSE+12,EVENT=LOOSE+13,METRICS=EVENT+20,DAYLIGHT=26,RAINING=27;
  // From GEAR: gear, rpm, upshifts, downshifts, refused requests, limiter, manual.
  // From CHAIN: pending score, multiplier, time left, passes, grade, gain, ended chains, settled score.
  static final int HIDE_GHOST=1<<17,LAMP_SHIFT=18,PANORAMA=1<<20,REFERENCE_TEST=1<<21;
@@ -52,6 +52,23 @@ public class Main extends Activity implements SurfaceHolder.Callback {
  static final String[] STOPS={"都會商店街","階梯樓群","紅瓦小鎮","水田穀倉","山麓果園","夕照農場"};
  static final String[] STOP_TIME={"19:30","14:00","08:00","11:00","15:30","17:33"};
  static final int RUN_SOLO=36,RUN_BACK=RUN_SOLO+5,RUN_ARM=RUN_BACK+1,POWER_RUN=53,POWER_END=54;
+ static native boolean race(long p,int kind,int number,int city,int tier,int hour,int sky);
+ static native void dress(long p,int parts,int paint,int glow);
+ static native int course(long p,float[] out);
+ final Wallet wallet=new Wallet();final Events events=new Events(wallet);final Tuning tuning=new Tuning(wallet);
+ // Asked for by the display, carried out by the drawing thread.
+ final java.util.concurrent.atomic.AtomicReference<int[]> eventAsked=new java.util.concurrent.atomic.AtomicReference<>();
+ volatile float[] ahead={};
+ void startEvent(Events.Event e){
+  if(e==null)return;
+  if(e.kind==Events.DRIFT&&!freeDrive){freeDrive=true;getSharedPreferences("drive",0).edit().putBoolean("freeDrive",true).apply();}
+  diary.finish();events.now=e;events.gain=0;hud.eventPage=false;hud.seenEvent=0;
+  eventAsked.set(new int[]{e.kind,e.number,e.city,e.tier,e.hour,e.sky});
+  hud.navigating=hud.intro=hud.fromDrive=showStats=false;hud.consumed=true;camera=camera==3?0:camera;
+  buttons=0;steering=0;hud.noticeEnd=hud.hintEnd=0;paused=false;
+ }
+ void leaveEvent(){events.now=null;hud.eventPage=false;hud.seenEvent=0;eventAsked.set(new int[]{-1,0,0,0,0,0});}
+ void keepWallet(){if(wallet.dirty)getSharedPreferences("drive",0).edit().putString("wallet",wallet.save()).apply();}
  static native boolean loadRoute(long p,float[] xz,int theme);
  float[] pendingRoute;
  int pendingTheme;
@@ -105,6 +122,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   manualGears=settings.getBoolean("manual",false);
   freeDrive=settings.getBoolean("freeDrive",true);
   coDriver=settings.getBoolean("coDriver",true);
+  wallet.load(settings.getString("wallet",null));
   city.load(settings.getString("city",null));passenger.city=city;
   diary.read(new java.io.File(getFilesDir(),"diary.txt"));
   lampMode=settings.getInt("lamps",0);
@@ -123,6 +141,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
  }
  // Everything the city knows about this driver, on the phone only.
  void remember(){
+  keepWallet();
   if(city.dirty)getSharedPreferences("drive",0).edit().putString("city",city.save()).apply();
   if(diary.now!=null&&diary.now.worth())diary.write(new java.io.File(getFilesDir(),"diary.txt"));
   savedAt=SystemClock.elapsedRealtime();
@@ -132,6 +151,9 @@ public class Main extends Activity implements SurfaceHolder.Callback {
  }
  void back(){
   if(hud.pickingStop){hud.pickingStop=false;hud.invalidate();return;}
+  if(events.open){events.open=false;hud.invalidate();return;}
+  if(garageOpen&&tuning.open){tuning.open=false;keepWallet();return;}
+  if(hud.eventPage){leaveEvent();return;}
   if(diary.open){hud.closeDiary();return;}
   if(albumOpen){if(!album.back())hud.closeAlbum();return;}
   if(photoOpen){photoOpen=false;return;}
@@ -197,7 +219,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     long p=create(target,getAssets(),pipelineStore,built);
     if(p==0){error="無法啟動 Vulkan，請確認裝置支持 Vulkan 1.1";hud.postInvalidate();break;}
     gpu=model(p);
-    int lastControls=-1;
+    int lastControls=-1;long worn=-1,mapped=0;
+    final float[] corners=new float[64];
     long lastChange=0;
     int good=0;
     boolean resize=false;
@@ -219,8 +242,16 @@ public class Main extends Activity implements SurfaceHolder.Callback {
        if(loadRoute(p,trip,theme))paused=false;
        else{hold();hud.post(()->hud.message("道路形狀無法載入，請改用其他路線"));}
       }
+      int[] asked=eventAsked.getAndSet(null);
+      if(asked!=null&&!race(p,asked[0],asked[1],asked[2],asked[3],asked[4],asked[5]))hud.post(()->{leaveEvent();hud.message("這裡現在不能開始賽事");});
       boolean preview=garageOpen;
       int chosen=shownCar,controls=buttons;
+      // Parts, paint and lights follow the car that is shown.
+      long look=wallet.packed(chosen)|(long)wallet.paint[chosen]<<8|(long)wallet.glow[chosen]<<16|(long)chosen<<24;
+      if(look!=worn){worn=look;dress(p,wallet.packed(chosen),Wallet.PAINT[wallet.paint[chosen]],Wallet.GLOW[wallet.glow[chosen]]);}
+      if(status[EVENT]>0&&status[EVENT]<3){
+       if(now-mapped>200000000L){mapped=now;int n=course(p,corners);ahead=n>0?Arrays.copyOf(corners,n):new float[0];}
+      }else if(ahead.length>0)ahead=new float[0];
       boolean still=photoOpen;
       int viewpoint=camera;
       int lens=still?3:viewpoint==3?0:viewpoint;
@@ -235,7 +266,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
       if(still)packed|=(photo.look<<11)|(photo.exposure<<13)|(photo.landscape?1<<16:0);
       // A paused, unchanged background stays on the Surface. Android draws
       // the menu separately. Keep rendering for camera tools and transitions.
-      if(!paused||preview||still||trip!=null||cmd!=0||packed!=lastControls)lastChange=now;
+      if(!paused||preview||still||trip!=null||asked!=null||cmd!=0||packed!=lastControls)lastChange=now;
       lastControls=packed;
       if(now-lastChange>800000000L){
        hud.postInvalidateOnAnimation();
@@ -572,7 +603,26 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   String district=regionLabel(0,0);
   boolean navigating;
   int selected=0,pinned=-1;
-  final float[] routeX=new float[10],routeZ=new float[10];
+  final float[] routeX=new float[24],routeZ=new float[24];
+  boolean eventPage;int seenEvent,lastLight;
+  boolean inEvent(){return s[EVENT]>0&&s[EVENT]<3;}
+  // The result is taken once, when the native state changes to finished.
+  void watchEvent(){
+   int state=(int)s[EVENT];
+   if(state>=3&&seenEvent<3&&seenEvent>0&&events.now!=null){
+    events.finished(s,EVENT);eventPage=true;buttons=0;steering=0;keepWallet();
+    if(soundOn){if(state==3)effects.bank();else effects.crash();}
+    performHapticFeedback(state==3?HapticFeedbackConstants.CONFIRM:HapticFeedbackConstants.REJECT);
+   }
+   int light=state==1?(int)Math.ceil(s[EVENT+Events.COUNT]):0;
+   if(light!=lastLight){
+    if(soundOn&&!paused&&(light>0&&light<=3||light==0&&lastLight==1))effects.light(light==0);
+    if(light<=3)performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+    lastLight=light;
+   }
+   if(state==0&&seenEvent>0&&!eventPage)events.now=null;
+   seenEvent=state;
+  }
   int routeCount;
   float routeMeters;
   int heading;
@@ -1049,7 +1099,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     else if(touring()&&s[41]>0)command.set(35);
     intro=false;paused=false;message(Garage.NAME[drivingCar]+"   ·   "+Garage.TOP[drivingCar]+" km/h");
    }
-   shownCar=drivingCar;garageOpen=false;consumed=true;
+   shownCar=drivingCar;garageOpen=false;tuning.open=false;keepWallet();consumed=true;
   }
   void timeBadge(Canvas c,boolean waiting){
    int minute=(int)(Math.max(0,s[34])*60+.0001f)%1440;
@@ -1064,7 +1114,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    type(c,clockValue,x+47,30,15,white,strong,Paint.Align.CENTER);
    text(c,period+(s[35]>0?"  ·  自動":"  ·  固定"),x+45.5f,44,10,tint,false,true);
    if(waiting&&!showStats){
-    key(c,"城鄉選景    ·    6 處出發點",x,56,180,37,0xff543829,gold);
+    key(c,"城鄉選景",x,56,88,37,0xff543829,gold);key(c,"城市戰鬥",x+94,56,86,37,slate,s[7]>0?white:gray);
     rect(c,x,97,180,22,glass,6);
     text(c,"即時車流目標  "+(int)s[36]+"  /  "+maxCars()+" 輛",x+90,112,11,white,false,true);
     key(c,touring()?"更換路線":"線上路線  ↗",x,124,88,37,0xee104955,cyan);
@@ -1169,9 +1219,12 @@ public class Main extends Activity implements SurfaceHolder.Callback {
      district+"    ·    "+(s[30]>0?"環線巡航":current.zone(s[21],s[22]))+"    ·    "+distance(s[5]);
    text(c,sub,18,91,12,gray,false,false);
    key(c,touring()&&s[41]>0?"再跑一次":end?"再次挑戰":intro?"自由駕駛":"繼續",17,114,128,44,cyan,dark);
-   key(c,touring()?"返回無界":free?"切換戰鬥":"自由兜風",153,114,128,44,slate,white);
+   boolean busy=inEvent();
+   key(c,touring()?"返回無界":busy?"放棄賽事":free?"賽事":"自由兜風",153,114,128,44,!touring()&&free&&!busy?0xff4a3a1c:slate,!touring()&&free&&!busy?gold:white);
+   if(free&&!busy&&!touring()){int left=0;for(int i=0;i<3;i++)if(events.daily(i))left++;if(left>0)circle(c,272,122,4,red);}
    key(c,touring()?"從頭出發":end?"擊落 10 架無人機":"無界圖冊",17,167,128,38,slate,end?gray:gold);
    int mode=trafficMode();
+   type(c,Board.cash(wallet.money),280,64,14,gold,strong,Paint.Align.RIGHT);
    key(c,"車流  "+TRAFFIC[mode]+"  ≤ "+maxCars(),153,167,128,38,slate,mode==3?gold:white);
    key(c,"天氣  ·  "+WEATHER[(int)clamp(s[25],0,3)],17,212,128,36,slate,white);
    key(c,capIndex==0?"幀率  ·  浮動":"上限  "+CAPS[capIndex]+" FPS",153,212,128,36,slate,white);
@@ -1180,6 +1233,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    key(c,QUALITY[qualityIndex],17,296,128,32,slate,cyan);
    key(c,"測功耗  ·  5 分鐘",153,296,128,32,slate,white);c.restore();
   }
+  long today(){return java.time.LocalDate.now().toEpochDay();}
   void menuInput(float x,float y){
    if(!showStats&&x>=W-251&&x<=W-71&&y>=323&&y<=357){
     if(x>=W-153){
@@ -1192,6 +1246,11 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     return;
    }
    if(!showStats&&x>=W-251&&x<=W-71&&y>=56&&y<=93){
+    if(x>=W-160){
+     if(inEvent())message("先結束這場賽事");
+     else if(s[7]>0){command.set(2);navigating=intro=false;paused=false;buttons=0;steering=0;}
+     return;
+    }
     hold();pickingStop=true;return;
    }
    if(!showStats&&x>=W-251&&x<=W-71&&y>=280&&y<=317){
@@ -1220,6 +1279,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    if(y>=114&&y<=158){
     if(touring()&&!left){hold();command.set(34);return;}
     else if(touring()&&s[41]>0)command.set(35);
+    else if(!left&&inEvent()){leaveEvent();message("已放棄賽事");}
+    else if(!left&&s[7]>0){hold();events.show(today());consumed=true;return;}
     else if(!left){command.set(2);navigating=false;}
     else if(s[8]!=0)command.set(1);
     intro=false;paused=false;buttons=0;steering=0;noticeEnd=0;
@@ -1377,7 +1438,9 @@ public class Main extends Activity implements SurfaceHolder.Callback {
      performHapticFeedback(HapticFeedbackConstants.REJECT);
     }else{
      boolean record=settled>bestChain;
-     settleText=(record?"新紀錄  ":"入帳  ")+score(settled)+" 分";settleColor=gold;
+     // Overtakes and slides pay a little everywhere, not only in events.
+     int pay=Math.round(settled*.12f/10)*10;if(!inEvent()&&pay>0){wallet.add(pay);keepWallet();}
+     settleText=(record?"新紀錄  ":"入帳  ")+score(settled)+" 分"+(!inEvent()&&pay>0?"   +"+Board.cash(pay):"");settleColor=gold;
      if(soundOn)effects.bank();
      if(record){bestChain=settled;getSharedPreferences("drive",0).edit().putFloat("bestChain",settled).apply();}
     }
@@ -1386,7 +1449,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   }
   void chain(Canvas c){
    long now=SystemClock.elapsedRealtime();
-   float y=navigating?66:50;
+   float y=inEvent()?72:navigating?66:50;
    if(s[CHAIN]>0){
     int times=(int)s[CHAIN+1];
     rect(c,W/2-84,y,168,43,glass,10);
@@ -1429,6 +1492,11 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     message("已到達"+place(pinned));navigating=false;
    }
    if(navigating)route(destX,destZ);else routeCount=0;
+   float[] way=ahead;
+   if(inEvent()&&way.length>=2){
+    routeX[0]=s[21];routeZ[0]=s[22];routeCount=1;
+    for(int i=0;i+1<way.length&&routeCount<routeX.length;i+=2){routeX[routeCount]=way[i];routeZ[routeCount++]=way[i+1];}
+   }
    if(panorama){
     rect(c,16,14,115,32,0x73101b29,10);
     text(c,"地圖",28,35,11,cyan,false,false);
@@ -1479,7 +1547,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
      text(c,activeLabel,W/2,32,11,white,true,true);
      text(c,s[41]>0?"已抵達  ·  暫停可重跑":"剩餘  "+distance(Math.max(0,s[40]-s[5])),W/2,48,11,gold,true,true);
      rect(c,bx+12,55,144,2,slate,1);rect(c,bx+12,55,144*clamp(s[5]/s[40],0,1),2,cyan,1);
-    }else if(!panorama||s[28]!=0||parked||s[2]<0){
+    }else if(inEvent())events.hud(c,W,H,s,EVENT,SystemClock.elapsedRealtime());
+    else if(!panorama||s[28]!=0||parked||s[2]<0){
     rect(c,bx,14,168,navigating?47:29,glass,10);
     type(c,navigating?nextStep():turn,W/2,33,12,navigating?gold:white,strong,Paint.Align.CENTER);
     if(navigating)text(c,place(pinned)+"    "+distance(routeMeters),W/2,51,11,white,false,true);
@@ -1543,8 +1612,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    if(powerTest.active&&paused){
     powerTest.cancel();command.set(POWER_END);message("功耗測試已取消");
    }
-   feelImpacts();
-   passenger(c,!paused&&s[7]>0&&s[14]==0&&s[STAGE]<0&&s[RUN]<=0&&!powerTest.active&&!garageOpen&&!map&&!photoOpen&&!albumOpen&&!diary.open);
+   feelImpacts();watchEvent();
+   passenger(c,!paused&&s[7]>0&&s[14]==0&&s[STAGE]<0&&s[RUN]<=0&&!powerTest.active&&!garageOpen&&!map&&!photoOpen&&!albumOpen&&!diary.open&&!eventPage&&!events.open);
    watchChain(!paused&&s[7]>0&&s[14]==0&&!touring()&&!racing()&&!powerTest.active&&s[POWERING]==0);
    if(wasRacing&&!racing()){navigating=returnNavigation;returnNavigation=false;}
    if(!touring()&&!racing())projectPlayer();
@@ -1561,10 +1630,12 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     text(c,error.isEmpty()?"正在載入周圍街區":error,W/2,H/2+24,14,white,false,true);
    }else if(visitSlot>=0){
     c.drawColor(0xbd091526);text(c,"前往"+place(selected)+"  ·  "+PERIODS_PHOTO[visitSlot/8],W/2,H/2,18,cyan,true,true);
-   }else if(diary.open)diary.draw(c,W,H);
+   }else if(events.open)events.draw(c,W,H);
+   else if(diary.open)diary.draw(c,W,H);
    else if(albumOpen)album.draw(c,W,H);
    else if(photoOpen)photo.draw(c,W,H,(int)s[SHOT_SLOT],(int)s[SHOT_PERIOD]);
-   else if(garageOpen)garage.draw(c,W,H);
+   else if(garageOpen){if(tuning.open)tuning.draw(c,W,H,garage.selected,SystemClock.elapsedRealtime());else garage.draw(c,W,H);}
+   else if(eventPage)events.page(c,W,H,s,EVENT);
    else if(pickingStage||s[STAGE]>=0)stages.draw(c,W,H,s,drivingCar,paused);
    else if(s[RUN]>0)sprintOverlay(c);
    else if(map)worldMap(c);
@@ -1585,6 +1656,25 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   }
   @Override public boolean onTouchEvent(MotionEvent ev){
    if(visitSlot>=0)return true;
+   if(events.open&&k>0){
+    float ex=(ev.getX()-offsetX)/k,ey=(ev.getY()-offsetY)/k;
+    switch(ev.getActionMasked()){
+     case MotionEvent.ACTION_DOWN:events.down(ey);break;
+     case MotionEvent.ACTION_MOVE:events.drag(ex,ey);break;
+     case MotionEvent.ACTION_UP:if(events.up(ex,ey,W,H)==2)startEvent(events.picked());consumed=true;break;
+    }
+    invalidate();return true;
+   }
+   if(eventPage&&k>0&&!garageOpen&&!diary.open&&!albumOpen&&!photoOpen){
+    if(ev.getActionMasked()==MotionEvent.ACTION_UP){
+     int pick=events.pageTap((ev.getX()-offsetX)/k,(ev.getY()-offsetY)/k,W,H);Events.Event again=events.last;
+     if(pick==1)startEvent(again);
+     else if(pick==2){leaveEvent();hold();events.show(today());}
+     else if(pick==3)leaveEvent();
+     consumed=true;
+    }
+    invalidate();return true;
+   }
    if(diary.open&&k>0){
     float dx=(ev.getX()-offsetX)/k,dy=(ev.getY()-offsetY)/k;
     switch(ev.getActionMasked()){
@@ -1616,11 +1706,17 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    }
    if(garageOpen){
     consumed=true;
+    if(tuning.open&&action==MotionEvent.ACTION_DOWN&&(y<=52||x<=242||x>=W-222)){
+     spinning=false;
+     if(tuning.tap(x,y,W,H,garage.selected,SystemClock.elapsedRealtime())>0)keepWallet();
+     invalidate();return true;
+    }
+    if(!tuning.open&&action==MotionEvent.ACTION_DOWN&&x>=W-116&&y>=80&&y<=122){tuning.open=true;spinning=false;invalidate();return true;}
     if(action==MotionEvent.ACTION_DOWN){
-     spinning=x>=90&&x<=W-90&&y>=88&&y<H-87;
+     spinning=tuning.open||x>=90&&x<=W-90&&y>=88&&y<H-87;
      if(spinning){spinX=x;spinY=y;baseYaw=orbitYaw;baseHeight=orbitHeight;}
      else{
-      int actionCar=garage.tap(x,y,W,H);shownCar=garage.selected;
+      int actionCar=tuning.open?0:garage.tap(x,y,W,H);shownCar=garage.selected;
       if(actionCar!=0)endGarage(actionCar==1);
      }
     }else if(action==MotionEvent.ACTION_MOVE&&spinning){

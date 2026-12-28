@@ -33,7 +33,9 @@ final class Trip {
   if(v.splash>.4f&&!splashing){splashes++;splashing=true;}else if(v.splash<.15f)splashing=false;
   float a=Math.abs(v.angle);if(v.loose&&a>16&&v.kmh>30){slide=Math.max(slide,a);if(mark==0)mark=1;}
   if(v.rx!=rx||v.rz!=rz)return;       // The drawing stays with its first region.
-  if(Math.hypot(v.x-sx,v.z-sz)>=step){
+  double gone=Math.hypot(v.x-sx,v.z-sz);
+  if(gone>=step){
+   if(gone>step+160)mark=4;                // Carried there, not driven.
    way.add(new float[]{v.x,v.z,v.kmh,mark});mark=0;sx=v.x;sz=v.z;
    if(way.size()>POINTS)thin();
   }

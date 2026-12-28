@@ -23,7 +23,7 @@ int main(){
  n.draw(out,q.rx,q.rz,q.x0,q.z0);CHECK(!out.empty()&&out.size()%6==0&&out.size()<=size_t(RoadMemory::visible)*6);
  for(const auto& v:out)CHECK(std::isfinite(v.x)&&v.nz>=0&&v.nz<=1);
  out.clear();n.draw(out,q.rx+1,q.rz,q.x0,q.z0);CHECK(out.empty());
- const float before=n.marks[0].a0;for(int i=0;i<5400;i++)n.tick(1,1);CHECK(n.marks[0].a0<before*.6f&&n.marks[0].a0>before*.4f);
+ const float before=n.marks[0].a1;for(int i=0;i<5400;i++)n.tick(1,1);CHECK(n.marks[0].a1<before*.6f&&n.marks[0].a1>before*.4f);
  for(int i=0;i<30000;i++)n.put({float(i),0,float(i)+1,0,0,1,1,1,0},0,0);
  CHECK(n.marks.size()==RoadMemory::most);n.dirty=true;CHECK(n.save(path));RoadMemory o;CHECK(o.load(path)&&o.next==n.next);
  FILE* f=fopen(path.c_str(),"r+b");fseek(f,500,SEEK_SET);fputc(77,f);fclose(f);RoadMemory bad;CHECK(!bad.load(path)&&bad.marks.empty());

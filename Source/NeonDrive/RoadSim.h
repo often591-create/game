@@ -92,6 +92,9 @@ struct Game {
  // this size as a temporary from its default member values alone.
  Game(){}
  int model=0;
+ // Parts fitted in the garage, 0 to 3 each. Only free steering uses them, so
+ // the timed runs stay comparable.
+ struct Parts {int engine=0,tyres=0,brakes=0,chassis=0;} parts;
  bool launchTest=false;
  const DriveProfile& profile()const{
   return driveProfiles[model>=0&&model<int(sizeof(driveProfiles)/sizeof(*driveProfiles))?model:0];
@@ -257,8 +260,8 @@ struct Game {
  void teleport(float X,float Z,float heading,int64_t rx=0,int64_t rz=0){
   bool quiet=cruise;
   int level=trafficLevel;float h=hour;bool automatic=autoTime;double t=phase;
-  int selected=model;
-  *this=Game{};model=selected;cruise=quiet;trafficLevel=level;regionX=rx;regionZ=rz;
+  int selected=model;const Parts fitted=parts;
+  *this=Game{};model=selected;parts=fitted;cruise=quiet;trafficLevel=level;regionX=rx;regionZ=rz;
   hour=h;autoTime=automatic;phase=t;
   sx=X;sz=Z;rebase();X=x;Z=z;
   const float ring=WorldDetail::ring;
@@ -663,6 +666,8 @@ struct Game {
    driftTime=driftScore=driftGap=0;
   }
   body.car=model;body.u=speed;
+  body.rubber=1.f+.055f*parts.tyres;body.keen=1.f+.10f*parts.chassis;
+  const float pull=1.f+.085f*parts.engine,reach=1.f+.035f*parts.engine,stopping=car.braking*(1.f+.10f*parts.brakes);
   float thrust=0,stop=0;
   if(brake&&body.u<=.4f&&!gas){
    // Held at a standstill, the pedal selects reverse.
@@ -671,11 +676,13 @@ struct Game {
    else thrust=body.u>-9.f?-5.5f:0.f;
   }else{
    if(!brake)brakeTime=0;
-   if(brake)stop=car.braking;
-   else if(gas&&body.u<-1.f)stop=car.braking;
+   if(brake)stop=stopping;
+   else if(gas&&body.u<-1.f)stop=stopping;
    else if(gas){
     const float v=std::max(0.f,body.u);
-    float next=car.production()?car.throttle(v,dt,0):advance(v,boosting?car.boostedTop:car.top,dt*(boosting?car.boostAccel:car.accel));
+    // More power raises both the shove and the speed where it runs out.
+    const float w=v/reach;
+    float next=reach*(car.production()?car.throttle(w,dt*pull/reach,0):advance(w,boosting?car.boostedTop:car.top,dt*pull/reach*(boosting?car.boostAccel:car.accel)));
     if(gearbox.manual)next=gearbox.drive(v,next,dt,true);
     thrust=(next-v)/dt;
    }else{

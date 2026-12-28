@@ -2,7 +2,15 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.36（開發中，尚未發布）
+## 原生 Vulkan 0.37（開發中，尚未發布）
+
+- 新增賽事：15 場生涯賽事與每日 3 題，分為對手賽、限時衝刺、甩尾、快遞、貼身超車。難度分五級，以獎牌解鎖。
+- 對手賽有三台 AI 車，會避車、搶內線、在彎前煞車，實力依玩家車款調整。
+- 新增獎金與改裝：引擎、輪胎、煞車、懸吊各三級，13 種車漆與 7 種車底燈。16 台車維持全部開放。改裝只影響自由駕駛與賽事，不影響直線競速、計時關卡與功耗測試。
+- 修正 0.32 起手煞車幾乎甩不動車尾：短拉四分之一秒即可進入約 40 度的甩尾。
+- 「切換戰鬥」移至暫停選單右上的「城市戰鬥」。
+
+## 原生 Vulkan 0.36
 
 - 城市會記得玩家：甩尾留下的胎痕永久保存，下次開啟仍在原處。最多保留約 9000 段，雨水會慢慢沖淡。
 - 副駕記得撞過車與甩尾過的地點，再次經過時會提起。

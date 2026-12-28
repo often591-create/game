@@ -219,6 +219,7 @@ public final class Garage {
   c.save();c.translate(0,H);c.scale(1,-1);c.drawRect(0,0,W,102,p);c.restore();
   p.setShader(null);
   header(c,W,id);
+  box(c,W-111,84,95,34,10,0xe63a3423);type(c,"改裝",W-63.5f,106,14,0xffffc481,bold,Paint.Align.CENTER);
   arrow(c,ARROW,H*.5f,-1);arrow(c,W-ARROW,H*.5f,1);
   float step=slot(W,stock),top=H-RAIL;
   box(c,W/2-71,top-26,142,21,10,0xc90b1728);
