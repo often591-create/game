@@ -2,7 +2,11 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.26（開發中，尚未發布）
+## 原生 Vulkan 0.27（開發中，尚未發布）
+
+- 路口過彎速度提高：右轉由 44 提高到約 68 km/h，左轉由 54 提高到約 91 km/h。弧線同時放大。
+
+## 原生 Vulkan 0.26
 
 - 修正逆行車。玩家轉彎途中，新車原本會依轉到一半的車頭方向擺放，落到對向車道。現在一律依轉出後的街道擺放。
 - 轉彎重做：弧線加大，前輪會轉，車身往外傾、煞車點頭，鏡頭隨後跟上，進出彎不再跳動。車流變換車道時車頭平順擺出再回正。

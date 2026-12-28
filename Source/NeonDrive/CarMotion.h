@@ -35,7 +35,7 @@ struct CarMotion {
     // The nose eases into the turn, then holds the line of the road.
     yawRate+=h*(-150.f*(yaw-nose)-19.f*(yawRate-rate));yaw+=h*(yawRate-rate);
     // The camera is damped against the world, so it trails a steady turn.
-    viewRate+=h*(-34.f*(view-.28f*yaw)-11.7f*viewRate);view+=h*(viewRate-rate);
+    viewRate+=h*(-46.f*(view-.28f*yaw)-13.6f*viewRate);view+=h*(viewRate-rate);
     leanRate+=h*(-95.f*(lean-roll)-10.5f*leanRate);lean+=h*leanRate;
     diveRate+=h*(-80.f*(dive-pitch)-11.f*diveRate);dive+=h*diveRate;
     wheels+=(lock-wheels)*std::min(1.f,h*11.f);

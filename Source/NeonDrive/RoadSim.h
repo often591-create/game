@@ -295,13 +295,16 @@ struct Game {
  }
  // A circle tangent to the entry and exit lanes keeps the body centre on
  // tarmac. Tiny corrections between simulation ticks do not accumulate.
- static constexpr float arcStart=13.f;
+ // Turn in 15 m before the crossing. From the kerb lane a right turn starts
+ // later, so that the car does not cut across the pavement.
+ float arcStart()const{return 15.f-(turn>0?std::max(0.f,offset-5.f)*.8f:0.f);}
+ static float cornerSpeed(float r){return std::sqrt(36.f*r);}
  void beginArc(){
   float lane=3;
-  radius=sat(distanceToCrossing-turn*lane,2.f,16.f);
+  radius=sat(distanceToCrossing-turn*lane,2.f,18.f);
   centerX=x+turn*radius*std::cos(track);
   centerZ=z-turn*radius*std::sin(track);
-  entry=track;arc=0;speed=sat(speed,5.f,std::sqrt(26.f*radius));vx=0;
+  entry=track;arc=0;speed=sat(speed,5.f,cornerSpeed(radius));vx=0;
  }
  void forwardStep(float dt,float steer,bool gas,bool brake){
   const auto& car=profile();
@@ -309,7 +312,7 @@ struct Game {
   const float ring=WorldDetail::ring;
   if(onRing&&std::abs(std::abs(x)-ring)>10&&std::abs(std::abs(z)-ring)>10)onRing=false;
   if(radius>0){
-   const float pace=std::min(15.f,std::sqrt(15.f*radius));
+   const float pace=cornerSpeed(radius);
    if(speed>pace)speed=advance(speed,pace,dt*24.f);
    arc=advance(arc,Quarter,speed*dt/radius);
    track=angle=rad(entry+turn*arc);
@@ -359,7 +362,7 @@ struct Game {
      else if(rightOpen)turn=1;else if(leftOpen)turn=-1;
     }
    }
-   if(turn&&junction<=arcStart&&junction>1.f){beginArc();return;}
+   if(turn&&junction<=arcStart()&&junction>1.f){beginArc();return;}
   }
   if(speed<-.1f)turn=0;
   if(brake){
@@ -379,7 +382,8 @@ struct Game {
   }
   if(turn&&junction>0){
    // Start braking soon enough for the compact city turn.
-   float cap=std::sqrt(225.f+(car.production()?2.f*car.braking:72.f)*std::max(0.f,junction-arcStart));
+   const float begin=arcStart(),limit=cornerSpeed(begin-turn*3.f);
+   float cap=std::sqrt(limit*limit+(car.production()?2.f*car.braking:72.f)*std::max(0.f,junction-begin));
    speed=std::min(speed,cap);
   }
   // Limit cornering speed on the 125m hairpins. A look-ahead prevents
