@@ -678,6 +678,11 @@ struct Renderer {
   AAsset* data=AAssetManager_open(files,"yuzhong.bin",AASSET_MODE_BUFFER);if(!data)return false;
   std::vector<uint8_t> bytes(size_t(AAsset_getLength(data)));
   const bool ok=AAsset_read(data,bytes.data(),bytes.size())==int(bytes.size());AAsset_close(data);
+  if(AAsset* more=AAssetManager_open(files,"yuzhong-rail.bin",AASSET_MODE_BUFFER)){
+   std::vector<uint8_t> rail(size_t(AAsset_getLength(more)));
+   if(AAsset_read(more,rail.data(),rail.size())!=int(rail.size())||!Real::rails().load(rail.data(),rail.size()))Real::rails().tracks.clear();
+   AAsset_close(more);
+  }
   return ok&&Real::city().load(bytes.data(),bytes.size());
  }
  void init(ANativeWindow* w,AAssetManager* am,bool tryRT){
@@ -1442,6 +1447,7 @@ struct Renderer {
   // People fill whatever the cars leave free in this frame's buffer.
   if(!preview&&!touring&&sim.cruise&&!measured){
    const size_t cars=std::min(shown,12)*2610u+std::min(std::max(shown-12,0),26)*560u+std::max(shown-38,0)*192u;
+   if(sim.real())Real::Trains::draw(Real::city(),peopleClock,TrafficClock::daylight(sim.hour)<.45f,view.x,view.z,sa,ca,vertices,Stream::dynamicSlots/6);
    const size_t taken=vertices.size()+glows.size()+cars+shown*6u+12000u;
    Walkers::Person people[Walkers::most];
    const int n=Walkers::gather(sim,view,peopleClock,Wetness::rainfall(weather,skyTime),TrafficClock::daylight(sim.hour),sa,ca,people,Walkers::most);

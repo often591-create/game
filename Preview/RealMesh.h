@@ -5,6 +5,7 @@
 #include "../Source/NeonDrive/RealCity.h"
 #include "Stream.h"
 #include "SignGlyphs.h"
+#include "RealRail.h"
 #include <vector>
 #include <map>
 #include <array>
@@ -401,6 +402,7 @@ inline void mesh(const Stream::TileRef& ref,std::vector<V>& out){
   if(ref.lod==2&&c.edges[s.edge].kind>3)continue;
   if(!add([&](Painter& q){road(q,c,s,ref.lod);}))break;
  }
+ if(ref.lod<2)add([&](Painter& q){railway(q,c,ref.x,ref.z,ref.lod);});
  const auto h=share.houses.find(Share::key(ref.x,ref.z));
  if(h!=share.houses.end()){
   auto order=h->second;
