@@ -2,7 +2,14 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.28（開發中，尚未發布）
+## 原生 Vulkan 0.29（開發中，尚未發布）
+
+- 檔位改由原生變速箱計算。點速度面板可在自排（D）與手排（M）之間切換，手排在右側顯示升檔、降檔鍵。
+- 手排時檔位影響加速、紅線與引擎煞車。會使引擎超轉的降檔不會執行。直線競速、計時關卡、道路巡遊與功耗測試固定用自排。
+- 換檔聲：升檔斷油與排氣爆裂、降檔補油與回火、渦輪洩壓、手排車的排檔聲，皆由程式產生。
+- 換檔時車身前後頓一下，高轉換檔時排氣管噴出短火焰。轉速表依各車紅線顯示。
+
+## 原生 Vulkan 0.28（由 0.29 取代）
 
 - 左轉與右轉的過彎速度統一為 80 km/h。右轉弧線加大，轉出後落在內側車道中央。
 

@@ -1042,6 +1042,12 @@ struct Renderer {
     else sim.step(dt,steering,keys&1,keys&2,keys&4);
    }
   }
+  if(!preview){
+   sim.gearbox.manual=(keys&tw_neondrive_Main_MANUAL)&&stage.id<0&&!sim.launchTest&&!touring&&!powerRun&&!bench;
+   const int asked=command==tw_neondrive_Main_SHIFT_UP?1:command==tw_neondrive_Main_SHIFT_DOWN?-1:0;
+   if(asked&&!paused)sim.gearbox.request(asked,sim.speed);
+   if(!paused||sim.gearbox.car!=carId)sim.gearbox.tick(carId,paused?0.f:std::min(elapsed,.12f),sim.speed,(keys&1)||bench==1||powerRun);
+  }
   if(!paused&&!bench)motion.tick(sim,std::min(elapsed,.12f),powerRun?0.f:steering);
   begin();
   auto gpuStamp=[&](unsigned i){
@@ -1094,13 +1100,17 @@ struct Renderer {
    emit(objects,vertices);
   }
   const size_t playerFirst=vertices.size();
+  // A shift at high revs spits a short flame, in the colour of unburnt fuel.
+  const bool backfire=!preview&&!view.boosting&&view.gearbox.flame>0;
+  view.boosting|=backfire;
   playerMesh(view,vertices,primaryCache);
   std::vector<V> jets;
   if(view.boosting&&!preview){
    const float at=view.angle+(orbit?yaw:view.look);
    const float lens[3]={view.x-6.4f*sinf(at),2.4f,view.z-6.4f*cosf(at)};
-   TrafficDetail::flames(vertices,playerFirst,lens,jets);
+   TrafficDetail::flames(vertices,playerFirst,lens,jets,backfire?.30f+5.f*view.gearbox.flame:1.f,backfire?0xff9a4a:0x3fbfff);
   }
+  if(backfire)view.boosting=false;
   const bool paired=!preview&&sim.launchTest&&duel.opponentId>=12;
   if(paired&&duel.opponent.z>=view.z-11.f)
    rivalCache.append(duel.opponent,duel.opponentId,vertices);
@@ -1470,7 +1480,9 @@ struct Renderer {
    gpuMs[3],gpuMs[4],gpuMs[5],gpuMs[6],gpuMs[7],gpuMs[8],gpuMs[9],gpuMs[10],gpuMs[11],gpuMs[12],gpuMs[13],
    cloud,rain,hour,static_cast<float>(shown),gpuMs[14],gpuMs[15],gpuMs[16],gpuMs[17],
    sim.nearMiss.pending,float(sim.nearMiss.multiplier()),sim.nearMiss.left/ND::NearMiss::window,float(sim.nearMiss.passes),
-   float(sim.nearMiss.grade),sim.nearMiss.gain,float(sim.nearMiss.ends),sim.nearMiss.settled,float(powerRun)};
+   float(sim.nearMiss.grade),sim.nearMiss.gain,float(sim.nearMiss.ends),sim.nearMiss.settled,float(powerRun),
+   float(sim.gearbox.gear),sim.gearbox.rpm(),float(sim.gearbox.ups),float(sim.gearbox.downs),float(sim.gearbox.refused),
+   float(sim.gearbox.limiter),float(sim.gearbox.manual)};
   static_assert(sizeof(data)==tw_neondrive_Main_METRICS*sizeof(float));
   memcpy(stats,data,sizeof(data));
  }

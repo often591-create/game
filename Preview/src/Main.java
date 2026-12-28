@@ -30,10 +30,13 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   SHOT_SLOT=53,SHOT_PERIOD=54,STAGE=55,ST_LENGTH=56,ST_PROGRESS=57,
   ST_TIME=58,ST_RESULT=59,ST_TRAP=60,ST_PASS=61,ST_MISS=62,ST_COUNT=63,
   ST_NEXT=64,ST_LANE=65,ST_OFFSET=66,ST_GHOST=67,BENCH_MS=68,BEAM=69,WAIT_MS=70,
-  CHAIN=WAIT_MS+26,POWERING=CHAIN+8,METRICS=CHAIN+9;
+  CHAIN=WAIT_MS+26,POWERING=CHAIN+8,
+  GEAR=CHAIN+9,GEAR_REFUSED=GEAR+4,GEAR_LIMIT=GEAR+5,GEAR_MANUAL=GEAR+6,METRICS=GEAR+7;
+ // From GEAR: gear, rpm, upshifts, downshifts, refused requests, limiter, manual.
  // From CHAIN: pending score, multiplier, time left, passes, grade, gain, ended chains, settled score.
  static final int HIDE_GHOST=1<<17,LAMP_SHIFT=18,PANORAMA=1<<20,REFERENCE_TEST=1<<21;
- static final int REPORT_TIMES=1<<22;
+ static final int REPORT_TIMES=1<<22,MANUAL=1<<23,SHIFT_UP=55,SHIFT_DOWN=56;
+ volatile boolean manualGears;
  volatile int lampMode;
  static final int NEXT_LIGHT=43,STAGE_START=44,DESTINATION=47,VISIT=64,PLAN_SITES=425,PLAN_SIZE=PLAN_SITES+16;
  static final int[] CAPS={0,60,45,40,30,90,120};
@@ -95,6 +98,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   SharedPreferences settings=getSharedPreferences("drive",0);
   drivingCar=shownCar=Math.min(15,Math.max(0,settings.getInt("car",12)));
   soundOn=settings.getBoolean("sound",true);
+  manualGears=settings.getBoolean("manual",false);
   lampMode=settings.getInt("lamps",0);
   capIndex=Math.max(0,Math.min(CAPS.length-1,settings.getInt("fpsCap",1)));
   qualityIndex=Math.max(0,Math.min(RENDER_HEIGHTS.length-1,settings.getInt("quality",1)));
@@ -205,6 +209,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
       if(hideGhost)packed|=HIDE_GHOST;
       if(referenceTest)packed|=REFERENCE_TEST;
       if(reports.enabled())packed|=REPORT_TIMES;
+      if(manualGears)packed|=MANUAL;
       packed|=lampMode<<LAMP_SHIFT;
       if(still)packed|=(photo.look<<11)|(photo.exposure<<13)|(photo.landscape?1<<16:0);
       // A paused, unchanged background stays on the Surface. Android draws
@@ -227,7 +232,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
        int mode=measuring?(referenceTest?4:5):status[STAGE]>=0?3:status[RUN]>0?6:status[7]>0?1:2;
        reports.frame(active?mode:0,(int)status[11],(int)status[12],(int)status[9],(int)status[33],cap,status,WAIT_MS);
       }
-      motor.tick(chosen,status[2],(controls&1)!=0||(status[14]==1),(controls&2)!=0,preview,
+      motor.tick(chosen,status,GEAR,(controls&1)!=0||(status[14]==1),(controls&2)!=0,preview,
         visible&&soundOn&&(preview||!paused&&status[8]==0&&status[14]!=2&&status[FINISH]<=0&&status[ST_RESULT]<=0));
       synchronized(values){
        System.arraycopy(status,0,values,0,METRICS);
@@ -1233,6 +1238,37 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   String popText="",settleText="";
   int popColor,settleColor;
   String score(float v){return String.format(Locale.US,"%,d",Math.round(v));}
+  long upFlash,downFlash,shiftFlash;
+  int seenShifts=-1,seenRefused=-1;
+  boolean askedUp;
+  boolean gearButtons(){return s[GEAR_MANUAL]>0&&s[7]>0&&s[14]==0&&!powerTest.active&&!showStats;}
+  void gearReadout(Canvas c,boolean stopped){
+   long now=SystemClock.elapsedRealtime();
+   int shifts=(int)(s[GEAR+2]+s[GEAR+3]),refused=(int)s[GEAR_REFUSED];
+   if(seenShifts>=0&&shifts!=seenShifts){
+    shiftFlash=now+240;
+    if(manualGears)performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+   }
+   if(seenRefused>=0&&refused>seenRefused){
+    message(askedUp?"已是最高檔":motor.gear>1?"轉速過高，降不下去":"已是最低檔");
+    performHapticFeedback(HapticFeedbackConstants.REJECT);
+   }
+   seenShifts=shifts;seenRefused=refused;
+   boolean manual=s[GEAR_MANUAL]>0,reverse=s[2]<0;
+   boolean limit=s[GEAR_LIMIT]>0&&now/70%2==0;
+   String name=reverse?"R":stopped&&!manual?"P":(manual?"M":"D")+(int)s[GEAR];
+   float grow=clamp((shiftFlash-now)/240f,0,1);
+   text(c,name,218,31+grow,14+6*grow,limit?red:grow>0?white:stopped||reverse?gold:cyan,true,true);
+  }
+  // Shift buttons answer the touch itself, also while the throttle is held.
+  boolean gearTap(float x,float y){
+   if(paused||!gearButtons()||y<H-186||y>H-132||x<W-132)return false;
+   boolean up=x>=W-74;askedUp=up;
+   long until=SystemClock.elapsedRealtime()+130;
+   if(up)upFlash=until;else downFlash=until;
+   command.compareAndSet(0,up?SHIFT_UP:SHIFT_DOWN);
+   return true;
+  }
   void watchChain(boolean show){
    int passes=(int)s[CHAIN+3],ends=(int)s[CHAIN+6];
    long now=SystemClock.elapsedRealtime();
@@ -1321,12 +1357,14 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    rect(c,141,14,103,free?71:96,glass,11);
    text(c,Integer.toString(Math.round(Math.abs(s[2]))),150,44,27,white,true,false);
    boolean stopped=Math.abs(s[2])<.36f;
-   text(c,stopped?"P":s[2]<0?"R":"D"+motor.gear,218,30,12,stopped||s[2]<0?gold:cyan,true,true);
+   gearReadout(c,stopped);
    text(c,"km/h",218,44,10,gray,false,true);
    rect(c,151,52,83,4,slate,2);rect(c,151,52,83*clamp(drivingCar>=12?Math.abs(s[2])/Garage.TOP[drivingCar]:s[4]/100,0,1),4,cyan,2);
    text(c,distance(s[5]),151,72,10,white,false,false);
    type(c,Integer.toString(motor.rpm),235,72,9,gold,face,Paint.Align.RIGHT);
-   rect(c,151,76,83,2,slate,1);rect(c,151,76,83*clamp(motor.rpm/9200f,0,1),2,gold,1);
+   float revs=clamp((motor.rpm-850f)/(Motor.redline(drivingCar)-850f),0,1);
+   rect(c,151,76,83,3,slate,1.5f);rect(c,226,76,8,3,0x99ff5a5f,1.5f);
+   rect(c,151,76,83*revs,3,revs>.93f?red:gold,1.5f);
    if(!free){
     rect(c,151,81,83,4,slate,2);rect(c,151,81,83*clamp(s[3]/100,0,1),4,red,2);
     text(c,"擊落  "+(int)s[6]+" / 10",151,100,11,white,false,false);
@@ -1359,6 +1397,11 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     pad(c,"",64,H-60,36,white,steering<-.2f,-1);
     pad(c,"",148,H-60,36,white,steering>.2f,1);
     int shift=free?74:0;
+    if(gearButtons()){
+     long now=SystemClock.elapsedRealtime();
+     pad(c,"升檔",W-44,H-158,24,cyan,now<upFlash,0);
+     pad(c,"降檔",W-104,H-158,24,white,now<downFlash,0);
+    }
     pad(c,"煞車",W-215+shift,H-57,32,white,(buttons&2)!=0,0);
     pad(c,"加速",W-143+shift,H-66,38,cyan,(buttons&1)!=0,0);
     if(!free)pad(c,"開火",W-61,H-74,42,red,(buttons&4)!=0,0);
@@ -1488,6 +1531,20 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     }
     invalidate();return true;
    }
+   if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_POINTER_DOWN){
+    int finger=ev.getActionIndex();
+    if(gearTap((ev.getX(finger)-offsetX)/k,(ev.getY(finger)-offsetY)/k)){
+     if(action==MotionEvent.ACTION_DOWN)consumed=false;
+     return true;
+    }
+   }
+   if(action==MotionEvent.ACTION_DOWN&&!paused&&!showStats&&s[7]>0&&s[8]==0&&s[14]==0&&s[STAGE]<0&&s[RUN]<=0
+     &&!touring()&&x>=141&&x<=244&&y>=14&&y<=85){
+    consumed=true;manualGears=!manualGears;
+    getSharedPreferences("drive",0).edit().putBoolean("manual",manualGears).apply();
+    message(manualGears?"手排  ·  右側按鍵升降檔":"自排");
+    return true;
+   }
    if(action==MotionEvent.ACTION_DOWN){
     consumed=true;
     if(pickingStage||s[STAGE]>=0){
@@ -1531,7 +1588,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    for(int i=0;i<ev.getPointerCount();i++){
     if(i==ignore)continue;
     float px=(ev.getX(i)-offsetX)/k,py=(ev.getY(i)-offsetY)/k;
-    if(py<H-131)continue;
+    if(py<H-131||gearButtons()&&px>=W-132&&py<H-132)continue;
     if(px<208)turn=clamp((px-106)/37,-1,1);
     else if(!free&&px>=W-103)keys|=4;
     else if(px>=W-179+(free?74:0))keys|=1;

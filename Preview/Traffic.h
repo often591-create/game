@@ -255,7 +255,7 @@ inline std::vector<ND::V> shape(int style,int lod=0){
 }
 // Take the solid boost cones off the end of a car mesh and return soft light
 // instead. As geometry they threw black shadows and mirrored as spikes.
-inline void flames(std::vector<ND::V>& car,size_t first,const float* eye,std::vector<ND::V>& glow){
+inline void flames(std::vector<ND::V>& car,size_t first,const float* eye,std::vector<ND::V>& glow,float length=1.f,uint32_t tint=0x3fbfff){
  size_t cut=car.size();
  while(cut>=first+3&&car[cut-1].kind==3&&car[cut-1].rgb==ND::ice)cut-=3;
  for(size_t i=cut;i<car.size();){
@@ -271,10 +271,10 @@ inline void flames(std::vector<ND::V>& car,size_t first,const float* eye,std::ve
   auto unit=[](Point a){const float l=1.f/std::max(1e-5f,std::sqrt(a.x*a.x+a.y*a.y+a.z*a.z));return Point{a.x*l,a.y*l,a.z*l};};
   const Point w=unit(cross(axis,look)),face=unit(look),up=cross(face,w);
   auto card=[&](Point centre,Point u,Point v,float v0,uint32_t kind,float power=1.f){
-   auto at=[&](float a,float b){glow.push_back({centre.x+u.x*a+v.x*b,centre.y+u.y*a+v.y*b,centre.z+u.z*a+v.z*b,0x3fbfff,a,b,power,kind});};
+   auto at=[&](float a,float b){glow.push_back({centre.x+u.x*a+v.x*b,centre.y+u.y*a+v.y*b,centre.z+u.z*a+v.z*b,tint,a,b,power,kind});};
    at(-1,v0);at(1,v0);at(1,1);at(1,1);at(-1,1);at(-1,v0);
   };
-  card(mid,{w.x*r,w.y*r,w.z*r},{axis.x*1.15f,axis.y*1.15f,axis.z*1.15f},0,94);
+  card(mid,{w.x*r,w.y*r,w.z*r},{axis.x*1.15f*length,axis.y*1.15f*length,axis.z*1.15f*length},0,94);
   const float R=r*3.4f;const Point out{mid.x+face.x*.08f,mid.y+face.y*.08f,mid.z+face.z*.08f};
   card(out,{w.x*R,w.y*R,w.z*R},{up.x*R,up.y*R,up.z*R},-1,95);
   // The light it throws on the road behind the car.

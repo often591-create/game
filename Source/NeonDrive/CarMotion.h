@@ -10,13 +10,18 @@ struct CarMotion {
  float lean=0,leanRate=0,dive=0,diveRate=0,wheels=0;
  float track=0,speed=0,vx=0,x=0,z=0;
  bool ready=false,wasArc=false;
+ int seen=0;
 
  void tick(Game& g,float dt,float steer){
   const float turned=rad(g.track-track);
   const float dx=g.x-x,dz=g.z-z;
   // A jump on the map starts from rest. A region change moves by 100 km.
+  // Every gear change nudges the body: back on the way up, forward on the way down.
+  const int shifts=g.gearbox.ups+g.gearbox.downs;
+  if(shifts!=seen&&ready)diveRate-=.17f*g.gearbox.kick;
+  seen=shifts;
   if(!ready||dt<=0||std::abs(turned)>.6f||dx*dx+dz*dz>900.f){
-   *this=CarMotion{};ready=true;
+   *this=CarMotion{};ready=true;seen=shifts;
   }else{
    const bool arc=g.radius>0;
    const float rate=turned/dt,forward=g.speed<0?-1.f:1.f;

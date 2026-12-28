@@ -6,34 +6,37 @@ import android.os.SystemClock;
 import android.util.Log;
 
 // The eight recordings are looped with a crossfade baked at the seam.
-// Only the Vulkan thread updates the gearbox. Pause/release share its lock.
+// Gear and revs come from the native gearbox. Generated bangs, valve hiss and
+// lever noise mark each change. Pause/release share the lock of the Vulkan thread.
 final class Motor {
  private final AudioManager audio;
  private final SoundPool pool;
  private final AudioFocusRequest focus;
  private final int[] clips=new int[8];
  private final boolean[] ready=new boolean[8];
- private static final float[] PITCH={1.02f,.87f,.81f,.97f,1.06f,.90f,.95f,1.05f,.91f,.79f,1.07f,.96f,.88f,1.18f,.93f,.91f};
+ private static final float[] PITCH={1.02f,.87f,.81f,.97f,1.06f,.90f,.95f,1.05f,.91f,.79f,1.07f,.96f,.88f,1.08f,.93f,.91f};
  private static final int[] REDLINE={9200,6650,7300,7850,8200,6800,7000,6900,6200,5400,9000,8800,7500,7000,9000,8500};
- private static final float[] RATIOS={.18f,.29f,.43f,.59f,.76f,1.0f};
- // Normalized upshift points tuned to game speeds. The 8AT includes an overdrive.
- private static final float[][] BOX={
-  {.256f,.449f,.651f,.805f,.94f,1.12f},
-  {.248f,.392f,.61f,.754f,.919f,1.04f,1.28f,1.62f},
-  {.268f,.451f,.564f,.694f,.819f,.93f,1.018f},
-  {.278f,.41f,.541f,.685f,.817f,.936f,1.027f}
- };
+ // How a car changes gear: 0 naturally aspirated, 1 turbo, 2 lever and clutch.
+ private static final int[] STYLE={0,1,1,0,1,0,1,0,0,2,0,0,2,1,0,0};
+ private static final float[] BANG={1,.62f,.85f,.60f,.80f,.70f,.80f,1,.45f,.40f,1,.95f,.42f,.80f,1,1};
+ private static final float[] TONE={1.08f,1.1f,1.02f,1.12f,1,.92f,1,.82f,.86f,.84f,1.12f,1.06f,1.16f,.94f,1.12f,1.08f};
  private boolean requested,closed,preview;
  private volatile boolean allowed=true;
- private long previous,shift,rev;
+ private long previous,shift,rev,lift;
+ private final int[] shots=new int[ShiftSounds.COUNT];
+ private volatile boolean shotsReady;
+ private final java.util.Random random=new java.util.Random();
+ private int seenUp=-1,seenDown,pull;
+ private boolean wasThrottle;
  private int active=-1,stream;
  volatile int gear=1,rpm=850;
+ static int redline(int car){return REDLINE[car];}
  private float rate=.55f,gain;
  Motor(Context c){
   AudioAttributes attrs=new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
   audio=(AudioManager)c.getSystemService(Context.AUDIO_SERVICE);
-  pool=new SoundPool.Builder().setAudioAttributes(attrs).setMaxStreams(2).build();
+  pool=new SoundPool.Builder().setAudioAttributes(attrs).setMaxStreams(6).build();
   focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
    .setAudioAttributes(attrs).setOnAudioFocusChangeListener(v->{
     synchronized(this){allowed=v>0;if(!allowed)stopStream();}
@@ -47,36 +50,63 @@ final class Motor {
   for(int i=0;i<clips.length;i++)try(AssetFileDescriptor fd=c.getAssets().openFd("motor"+i+".wav")){
    clips[i]=pool.load(fd,1);
   }catch(Exception bad){Log.w("NeonDrive","Motor "+i+" unavailable",bad);}
+  // About a tenth of a second of work, off the start-up path.
+  new Thread(()->{
+   try{
+    for(int i=0;i<shots.length;i++){
+     java.io.File file=new java.io.File(c.getCacheDir(),"shift"+i+".wav");
+     ShiftSounds.write(file,ShiftSounds.make(i));
+     synchronized(this){if(closed)return;shots[i]=pool.load(file.getPath(),1);}
+    }
+    shotsReady=true;
+   }catch(java.io.IOException bad){Log.w("NeonDrive","Shift sounds unavailable",bad);}
+  },"Neon.Shift").start();
+ }
+ private void shot(int id,float volume,float pitch){
+  if(!shotsReady||volume<.02f)return;
+  volume=Math.min(1,volume);
+  pool.play(shots[id],volume,volume,1,0,Math.max(.5f,Math.min(2,pitch*(.96f+.08f*random.nextFloat()))));
+ }
+ private void changeUp(int car,float load,boolean throttle){
+  float hard=load*load*(throttle?1:.35f);
+  shot(ShiftSounds.CRACK+random.nextInt(3),BANG[car]*hard*.95f,TONE[car]);
+  if(STYLE[car]==1&&throttle)shot(ShiftSounds.VALVE+random.nextInt(2),.20f+.32f*load,1);
+  if(STYLE[car]==2)shot(ShiftSounds.CLUNK,.42f,1);
+ }
+ private void changeDown(int car,float load){
+  if(load>.42f)shot(ShiftSounds.BURBLE+random.nextInt(3),BANG[car]*load*.80f,TONE[car]);
+  if(STYLE[car]==2)shot(ShiftSounds.CLUNK,.46f,.92f);
  }
  private void stopStream(){if(stream!=0){pool.stop(stream);stream=0;}gain=0;}
  synchronized void quiet(){
   if(closed)return;
-  stopStream();previous=0;preview=false;
+  stopStream();previous=0;preview=false;seenUp=-1;wasThrottle=false;
   if(requested){audio.abandonAudioFocusRequest(focus);requested=false;allowed=true;}
  }
  synchronized void release(){if(!closed){quiet();closed=true;pool.release();}}
- synchronized void tick(int car,float kmh,boolean throttle,boolean brake,boolean showing,boolean play){
+ synchronized void tick(int car,float[] state,int at,boolean throttle,boolean brake,boolean showing,boolean play){
   if(closed)return;
   long now=SystemClock.elapsedRealtime();
   float dt=previous==0?.02f:Math.min(.10f,(now-previous)*.001f);
   previous=now;
-  float speed=Math.abs(kmh)/Garage.TOP[car];
-  float[] ratios=car<12?RATIOS:BOX[car-12];
-  boolean change=active!=car||showing!=preview;
-  if(change){
-   stopStream();rev=now;gear=1;shift=0;active=car;preview=showing;
-   while(gear<ratios.length&&speed>ratios[gear-1])gear++;
+  boolean fresh=active!=car||showing!=preview;
+  if(fresh){stopStream();rev=now;active=car;preview=showing;seenUp=-1;}
+  // In the garage the engine is revved once. On the road it follows the gearbox.
+  float load;
+  if(showing)load=Math.min(1,(now-rev)/320f)*Math.max(0,1-(now-rev-320)/1100f);
+  else{
+   gear=(int)state[at];
+   load=Math.max(0,Math.min(1,(state[at+1]-850)/(REDLINE[car]-850)));
   }
-  int next=gear;
-  if(!showing&&now-shift>285){
-   if(gear<ratios.length&&speed>ratios[gear-1]*(throttle?.965f:.78f))next++;
-   else if(gear>1&&speed<ratios[gear-2]*(throttle?.76f:.62f))next--;
-   if(next!=gear){gear=next;shift=now;}
-  }
-  float load=showing?Math.min(1,(now-rev)/320f)*Math.max(0,1-(now-rev-320)/1100f):
-    Math.min(1,speed/ratios[gear-1]+(throttle?.04f:0));
-  float fraction=Math.min(1,Math.max(0,load));
+  float fraction=load;
   rpm=(int)(850+(REDLINE[car]-850)*fraction);
+  boolean up=false,down=false;
+  if(!showing){
+   int ups=(int)state[at+2],downs=(int)state[at+3];
+   if(seenUp>=0){up=ups>seenUp;down=!up&&downs>seenDown;}
+   seenUp=ups;seenDown=downs;
+   if(up||down){shift=now;pull=up?1:-1;}
+  }
   if(!play){if(stream!=0||requested)quiet();return;}
   int bank=Garage.SOUND[car];
   if(!ready[bank])return;
@@ -87,11 +117,25 @@ final class Motor {
   float desired=Math.max(.5f,Math.min(2,(.55f+1.30f*fraction)*PITCH[car]));
   float volume=showing?.15f+load*.38f:.13f+load*.21f+(throttle?.24f:0);
   if(brake&&!showing)volume*=.66f;
-  if(now-shift<110)volume*=.54f;
-  rate+=(desired-rate)*Math.min(1,dt*12);
-  gain+=(volume-gain)*Math.min(1,dt*14);
+  long after=now-shift;
+  if(!showing&&up)changeUp(car,load,throttle);
+  if(!showing&&down)changeDown(car,load);
+  // Lifting off at high revs crackles, but not again and again.
+  if(!showing&&wasThrottle&&!throttle&&load>.62f&&after>400&&now-lift>2500){
+   lift=now;shot(ShiftSounds.BURBLE+random.nextInt(3),BANG[car]*load*.55f,TONE[car]);
+   if(STYLE[car]==1)shot(ShiftSounds.VALVE,.22f+.25f*load,1);
+  }
+  wasThrottle=throttle;
+  // The spark is cut going up. Going down the driver blips the throttle.
+  int cut=STYLE[car]==2?170:STYLE[car]==1?110:80;
+  boolean changing=!showing&&after<260;
+  if(!showing&&pull>0&&after<cut)volume*=.22f;
+  else if(!showing&&pull<0&&after<190)volume=Math.max(volume,.20f+.30f*load);
+  if(!showing&&state[at+5]>0&&now/42%2==0)volume*=.35f;
+  rate+=(desired-rate)*Math.min(1,dt*(showing?12:34));
+  gain+=(volume-gain)*Math.min(1,dt*(changing||!showing&&state[at+5]>0?55:14));
   if(stream==0){
-   stream=pool.play(clips[bank],gain,gain,1,-1,rate);
+   stream=pool.play(clips[bank],gain,gain,2,-1,rate);
    Log.i("NeonDrive","Motor car="+car+" bank="+bank+" stream="+stream+" rpm="+rpm);
   }else{pool.setRate(stream,rate);pool.setVolume(stream,gain,gain);}
  }

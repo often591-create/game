@@ -2,6 +2,7 @@
 #include "NearMiss.h"
 #include "World.h"
 #include "Bends.h"
+#include "Gearbox.h"
 #include "TrafficClock.h"
 
 namespace ND {
@@ -92,6 +93,7 @@ struct Game {
  // Drawn posture only, written by CarMotion: extra yaw, roll, pitch, front
  // wheel lock and the camera heading, the yaws being relative to angle.
  float slip=0,lean=0,dive=0,wheels=0,look=0;
+ Gearbox gearbox;
  int kills=0,turn=0;
  float junction=-1;
  bool onRing=false,cruise=true,over=false,won=false,boosting=false;
@@ -616,8 +618,11 @@ struct Game {
   if(boosting)boost=std::max(0.f,boost-10.f*dt);
   else if(!gas&&!profile().production())boost=std::min(100.f,boost+6.f*dt);
   const bool cornering=radius>0;
+  const float before=speed;
   ++frame;advanceTime(dt);forwardStep(dt,steer,gas,brake);rebase();
   if(cornering&&radius<=0)regroup();
+  // A gear picked by hand limits the pull. Corners are driven for the player.
+  if(gearbox.manual&&cruise&&!launchTest&&radius<=0&&!turn&&!brake)speed=gearbox.drive(before,speed,dt,gas);
   const Way road=way();
   const float ux=std::sin(road.track),uz=std::cos(road.track);
   trip+=std::abs(speed)*dt;meters=float(trip);
