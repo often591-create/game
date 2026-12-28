@@ -101,7 +101,7 @@ template<class G> bool highland(G& g,float cx,float cz){
    p(21.63f,5.33f,47,.51f,.58f,54,red);
    p(16.77f,.96f,47,.36f,.26f,57,ink);
    for(int k=0;k<6;k++)p(13.88f,.34f,20.5f+k*9.5f,3.5f,1.4f,7.8f,
-                           k%2?0x387950:0x47683f,15,.14f);
+                           k%2?0x3f7440:0x4c6f3a,9,.14f);
   }
   p(18,5.53f,47,.72f,.63f,56,red);
   p(18,5.13f,47,.75f,.14f,56,gold,3);
@@ -132,10 +132,10 @@ template<class G> bool highland(G& g,float cx,float cz){
   if(porch)a=14.42f;
   float h=5.f+1.7f*r.next();
   p(a,h*.45f,b,.61f,h,.64f,wood);
-  p(a,h,b,porch?5.6f:8.7f,4.28f,10.4f,0xf58198,15,porch?0.f:float(k));
+  p(a,h,b,porch?5.6f:8.7f,4.28f,10.4f,0xf58198,9,porch?0.f:float(k));
   if(nearView){
-   p(a-.23f,h+.93f,b+2.85f,5.69f,4.05f,6.8f,0xffc6cf,15,0);
-   p(a+.94f,h+1.13f,b-2.75f,7,3.92f,6.83f,0xff9b9d,15,.21f*k);
+   p(a-.23f,h+.93f,b+2.85f,5.69f,4.05f,6.8f,0xffc6cf,9,0);
+   p(a+.94f,h+1.13f,b-2.75f,7,3.92f,6.83f,0xff9b9d,9,.21f*k);
    p(a,h+.03f,b,1.05f,.41f,5.52f,wood,0,0,.32f);
   }
  }
@@ -144,8 +144,8 @@ template<class G> bool highland(G& g,float cx,float cz){
   float a=26+r.next()*195,b=k%2?221-r.next()*8:21+r.next()*9;
   if(a<49||(inner&&j<0&&a<85))continue;
   float h=9+13*r.next();
-  p(a,h*.48f,b,h*.54f,h,h*.54f,k%2?0x215449:0x307458,13);
-  if(nearView)p(a,h*.3f,b,h*.66f,h*.63f,h*.66f,0x193c38,13);
+  p(a,h*.48f,b,h*.54f,h,h*.54f,k%2?0x2b5a40:0x3a7048,19);
+  if(nearView)p(a,h*.3f,b,h*.66f,h*.63f,h*.66f,0x20452f,19);
  }
  return true;
 }

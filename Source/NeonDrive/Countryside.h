@@ -68,10 +68,20 @@ template<class F> void cottage(const F& f,float u,float v,uint32_t key){
     f.add(window,1.01f,front-.43f,3.32f,.19f,.78f,0xefcea2);
     f.add(u+.44f*w*s,1.47f,front-2.66f,.25f,2.82f,.26f,0x76503d);
     for(int k=1;k<floors;k++)
-     f.add(window,2.05f+3.11f*k,front-.11f,2.55f,1.89f,.25f,key&4?0xffbd75:0x304959,key&4?26:0);
+{
+     // Reveal, pane and glazing bars. Lit panes stay dark until dusk.
+     const float y=2.05f+3.11f*k;
+     f.add(window,y,front-.07f,2.92f,2.24f,.20f,0xe9dcc4);
+     f.add(window,y,front-.11f,2.55f,1.89f,.18f,key&4?0xd99a55:0x304959,key&4?26:5);
+     if(!f.g.lod){
+      f.add(window,y,front-.17f,.09f,1.89f,.12f,0xe9dcc4);
+      f.add(window,y+.28f,front-.17f,2.55f,.08f,.12f,0xe9dcc4);
+      f.add(window,y-1.13f,front-.24f,3.05f,.12f,.44f,0xd8c6a6);
+     }
+    }
     // Side windows are often the first visible face from the road.
-    f.add(u+s*(w*.5f+.08f),2.2f,v,.29f,1.68f,d*.48f,0x344855);
-    if(floors>1)f.add(u+s*(w*.5f+.12f),h-1.92f,v,.32f,1.84f,d*.65f,0x3b5361);
+    f.add(u+s*(w*.5f+.08f),2.2f,v,.29f,1.68f,d*.48f,0x344855,5);
+    if(floors>1)f.add(u+s*(w*.5f+.12f),h-1.92f,v,.32f,1.84f,d*.65f,0x3b5361,5);
    }
    if(balcony){
     f.add(u,4.14f,front-2.73f,w,.22f,.26f,0x6b3d30);
@@ -82,7 +92,7 @@ template<class F> void cottage(const F& f,float u,float v,uint32_t key){
     float bay=u+side*w*.28f;
     f.add(bay,2.04f,front-1.93f,w*.46f,4.28f,4.69f,wall);
     f.add(bay,4.69f,front-2.02f,w*.51f,.46f,5.21f,tile,0,.26f);
-    f.add(bay,2.27f,front-4.37f,w*.31f,1.62f,.23f,0x355066);
+    f.add(bay,2.27f,front-4.37f,w*.31f,1.62f,.23f,0x355066,5);
    }
   }
  }
@@ -94,8 +104,8 @@ template<class F> void poplar(const F& f,float u,float v,float h,uint32_t colour
  bool broad=hash(int(u*7),int(v),f.g.seed)%3==0;
  float w=h*(broad?.65f:.32f);
  f.add(u,h*.28f-.11f,v,h*.047f,h*.57f,h*.047f,0x654333);
- f.add(u,h*.62f,v,w,h*(broad?.68f:.96f),w,colour,15,0,.13f*u);
- if(!f.g.lod&&broad)f.add(u+h*.16f,h*.71f,v+1,w*.84f,h*.55f,w*.81f,0x73924d,15);
+ f.add(u,h*.62f,v,w,h*(broad?.68f:.96f),w,colour,9,0,.13f*u);
+ if(!f.g.lod&&broad)f.add(u+h*.16f,h*.71f,v+1,w*.84f,h*.55f,w*.81f,0x73924d,9);
  f.bind(first);
 }
 
@@ -274,10 +284,10 @@ template<class F> void orchard(const F& f){
    bool blossom=f.reverse&&row%2==0;
    first=g.b.size();
    f.add(u,h*.24f-.08f,v,.71f,h*.5f,.69f,0x5c412c);
-   f.add(u,h*.64f,v,radius,h*.79f,9.8f,blossom?0xa45969:key&8?0x51823d:0x386d36,15,0,.2f*(key%15));
+   f.add(u,h*.64f,v,radius,h*.79f,9.8f,blossom?0xa45969:key&8?0x51823d:0x386d36,9,0,.2f*(key%15));
    if(!g.lod){
-    f.add(u+(key&4?1.66f:-1.66f),h*.84f,v+.91f,8.8f,h*.62f,8.5f,blossom?0xeaacb6:key&16?0x80aa43:0x5e9841,15);
-    for(int s:{-1,1})f.add(u+2.1f*s,h*(s<0?.63f:.55f),v-3.91f,1.07f,.92f,.89f,key&1?0xfba437:0xd83919,15);
+    f.add(u+(key&4?1.66f:-1.66f),h*.84f,v+.91f,8.8f,h*.62f,8.5f,blossom?0xeaacb6:key&16?0x80aa43:0x5e9841,9);
+    if(!blossom)for(int k=0;k<5;k++)f.add(u-3.1f+1.45f*k+.5f*float((key>>k)&1),h*(.50f+.055f*float((key>>(k*3))%5)),v-4.25f-.3f*float((key>>(k+7))&1),.30f,.30f,.30f,key&1?0xfba437:0xd83919,15);
    }
    f.bind(first);
   }

@@ -235,27 +235,38 @@ struct Generator {
   auto add=[&](float u,float r,float height,float w,float h,float d,uint32_t c,uint32_t kind=0,float slope=0.f){
    put(x+(east?u:r),height,z+(east?-r:u),w,h,d,c,kind,heading,slope);
   };
-  uint32_t ink=0x24334d,white=0xffedc6;
+  uint32_t ink=0x34383d,white=0xffedc6;
   for(int s:{-1,1}){
    uint32_t tint=s>0?(sector?palette().beacon:rose):ice;
    if(bridge||highway||urban){
     float mid=125.f,len=228.f;
     if(!junction(x,z)){mid-=5.5f;len+=11.f;}
     if(!junction(x+(east?Tile:0),z+(east?0:Tile))){mid+=5.5f;len+=11.f;}
-    add(mid,10.6f*s,.195f,1.1f,.71f,len,urban?0x39455d:ink);
+    add(mid,10.6f*s,.195f,1.1f,.71f,len,urban?0x7d7f7d:0x676b6e);
     if(lod<2)add(mid,10.03f*s,.474f,.057f,.071f,len,tint,3);
    }
    if(lod==2)continue;
    int count=lod==1?2:urban?8:highway||bridge?5:3;
+   // Loose gravel, then trodden earth, between the asphalt and the grass.
+   if(!lod&&!urban&&!bridge&&!highway&&(type==Fields||type==Coast||type==Alpine)){
+    float mid=125.f,len=228.f;
+    add(mid,10.72f*s,-.02f,1.25f,.066f,len,0x7f786b,14);
+    add(mid,11.66f*s,-.03f,.75f,.076f,len,0x737552,14);
+   }
    for(int j=0;j<count;j++){
     float u=(j+.5f)*Tile/count;
     if(urban||bridge||highway){
      add(u,10.84f*s,4,.22f,8,.24f,ink);
-     if(lod==0)add(u,9.53f*s,8,2.85f,.19f,.34f,0x506783);
+     if(lod==0)add(u,9.53f*s,8,2.85f,.19f,.34f,0x4b5056);
      add(u,9.36f*s,7.89f,2.48f,.09f,.29f,white,26);
     }else{
      add(u,10.87f*s,.53f,.21f,1.15f,.21f,0xc3bad2);
      add(u,10.87f*s,1.19f,.22f,.17f,.22f,0xffb147,3);
+     // Uncut verge between the gravel shoulder and the field.
+     if(lod==0&&(type==Fields||type==Coast||type==Alpine))for(int k=0;k<7;k++){
+      const float at=u+(k-3)*11.7f,out=12.1f+1.9f*float(hash(j*7+k,s+2,seed)%100)*.01f;
+      add(at,out*s,.27f,2.6f,.52f,8.6f,k%3?0x71853c:0x8d9148,9);
+     }
     }
    }
   }
@@ -407,7 +418,7 @@ struct Generator {
    uint32_t light=r.next()<.44f?city.sign:accent[int(r.next()*5)];
    lots[j]={x,z,w,d,height,face,light,style};
    bool garden=height<15&&style==5;
-   if(garden)put(x,1.7f,z,27,4,27,0x285344,15);
+   if(garden)put(x,1.7f,z,27,4,27,0x3c6b3a,9);
    else{
     float body=height;
     if(lod==2){
@@ -424,14 +435,14 @@ struct Generator {
    }
   }
   if(lod==2)return;
-  put(X+125,.013f,Z+125,227,.22f,227,type==Harbour?0x48616a:0x4a5062);
+  put(X+125,.013f,Z+125,227,.22f,227,type==Harbour?0x7d8482:0x84827d);
   for(auto& p:lots){
    float x=p.x,z=p.z,w=p.w,d=p.d,h=p.h;
    uint32_t l=p.light,style=p.style;
    if(h<15&&style==5){
     for(int a:{-1,1})for(int bside:{-1,1}){
      put(x+12*a,2.3f,z+12*bside,.8f,5,.8f,0x533937);
-     put(x+12*a,7,z+12*bside,8,9,8,0x29846c,15);
+     put(x+12*a,7,z+12*bside,8,9,8,0x47803f,9);
     }
     continue;
    }
@@ -496,7 +507,7 @@ struct Generator {
   if(!lod)for(int k=0;k<8;k++)for(int s:{-1,1}){
    float u=29+27.f*k;
    put(X+125+s*110,2.2f,Z+u,.36f,4.4f,.36f,0x4a3637);
-   put(X+125+s*110,5.88f,Z+u,5,6.4f,5,0x2b645e,15);
+   put(X+125+s*110,5.88f,Z+u,5,6.4f,5,seed+k&1?0x4f7a38:0x3e6b3b,9);
   }
  }
  bool clearsRoad(float x,float z,float radius)const{
@@ -618,17 +629,17 @@ struct Generator {
   }
   put(x,h*.3f-.11f,z,.053f*h,h*.61f,.05f*h,type==Coast?0x885f40:0x523e33);
   if(type==Alpine){
-   put(x,h*.62f,z,.49f*h,h*.88f,.49f*h,variant&1?palette().leaf:palette().leaf2,13);
-   if(!lod)put(x,h*.87f,z,.36f*h,h*.61f,.36f*h,0x38836b,13);
+   put(x,h*.62f,z,.49f*h,h*.88f,.49f*h,variant&1?palette().leaf:palette().leaf2,19);
+   if(!lod)put(x,h*.87f,z,.36f*h,h*.61f,.36f*h,0x38836b,19);
   }else if(type==Coast){
    for(int j=0;j<(lod?2:4);j++)
-    put(x,h*.61f,z,.12f*h,.068f*h,.74f*h,variant&1?0x4d844a:0x438359,15,j*1.5708f+.01f*variant,.26f);
+    put(x,h*.61f,z,.12f*h,.068f*h,.74f*h,variant&1?0x5a8a3c:0x4b7d3f,9,j*1.5708f+.01f*variant,.26f);
   }else{
    constexpr uint32_t hues[]={0x54793d,0x406845,0x34835c,0xcb8249,0x97a853};
    uint32_t tint=sector&&variant%5?(variant%2?palette().leaf:palette().leaf2):hues[variant%5];
    if(sector&&(sector&8)&&variant%3){
-    put(x,h*.77f,z,h*.53f,h*1.13f,h*.53f,tint,13,.01f*variant);
-   }else put(x,h*.71f,z,h*.69f,h*.82f,h*.71f,tint,15,.01f*variant);
+    put(x,h*.77f,z,h*.53f,h*1.13f,h*.53f,tint,19,.01f*variant);
+   }else put(x,h*.71f,z,h*.69f,h*.82f,h*.71f,tint,9,.01f*variant);
   }
  }
  // On the long north/south and east/west runs the sector selects a

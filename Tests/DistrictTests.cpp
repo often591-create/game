@@ -6,7 +6,7 @@
 using namespace ND;
 using namespace ND::WorldDetail;
 namespace {
-constexpr int limits[]={430,130,28};
+constexpr int limits[]={520,130,28};
 constexpr const char* names[]={"Plaza","Harbour","Highland","Northern"};
 constexpr bool (*build[])(Generator&,float,float)={plaza,harbour,highland,northern};
 constexpr int blocks[]={4,12,16,16};

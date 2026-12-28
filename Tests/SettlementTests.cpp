@@ -6,7 +6,7 @@
 using namespace ND;
 using namespace ND::WorldDetail;
 namespace {
-constexpr int limit[]={430,130,28};
+constexpr int limit[]={620,130,28};
 int peak[3]{},peakVertices[3]{},inspected[3]{};
 int profiles[5]{},farms[5]{};
 int rigidGroups=0;

@@ -20,14 +20,14 @@ template<class G> bool northern(G& g,float cx,float cz){
  const int lod=g.lod;
  place(125,.03f,125,227.5f,.30f,227.5f,snow);
  auto fir=[&](float u,float v,float h){
-  if(lod==2){place(u,h*.5f,v,h*.48f,h,h*.48f,pine,13);return;}
+  if(lod==2){place(u,h*.5f,v,h*.48f,h,h*.48f,pine,19);return;}
   if(!lod)place(u,h*.16f,v,.44f,h*.32f,.44f,0x654b40);
   const int tiers=lod?1:3;
   for(int k=0;k<tiers;k++){
    const float y=h*(.13f+.21f*k),w=h*(.50f-.082f*k);
    const float length=h*(lod?.87f:.57f-.06f*k);
-   place(u,y+length*.5f,v,w,length,w,pine,13);
-   place(u,y+length*.61f,v,w*.89f,length*.80f,w*.89f,snow,13);
+   place(u,y+length*.5f,v,w,length,w,pine,19);
+   place(u,y+length*.61f,v,w*.89f,length*.80f,w*.89f,snow,19);
   }
  };
  // A closed gable with deep snowy eaves, timber floor band and lit windows.

@@ -51,6 +51,16 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
   printf("power on=%.0f z=%.1f speed=%.1f chain=%.0f x%.0f passes=%.0f\n",st[tw_neondrive_Main_POWERING],R->sim.z,R->sim.speed,st[tw_neondrive_Main_CHAIN],st[tw_neondrive_Main_CHAIN+1],st[tw_neondrive_Main_CHAIN+3]);
   run(1,tw_neondrive_Main_POWER_END,8);printf("restored %d weather %d on=%.0f\n",R->sim.x==x&&R->sim.z==z&&R->sim.trafficLevel==level&&std::abs(R->sim.hour-hour)<.01f,R->weather,st[tw_neondrive_Main_POWERING]);delete R;return 0;}
 #endif
+ if(getenv("CAR"))R->sim.model=atoi(getenv("CAR"));
+ // Look at the running game from any camera: SEQ frames written one by one.
+ if(getenv("SEQ")){float st[tw_neondrive_Main_METRICS];int d=0,h=-1,w=0;sscanf(v[7],"%d:%d:%d",&d,&h,&w);const int n=atoi(getenv("SEQ")),skip=getenv("SKIP")?atoi(getenv("SKIP")):0,every=getenv("EVERY")?atoi(getenv("EVERY")):1;
+  const float yaw=getenv("YAW")?atof(getenv("YAW")):0,pitch=getenv("PITCH")?atof(getenv("PITCH")):0,zoom=getenv("ZOOM")?atof(getenv("ZOOM")):1,steer=getenv("STEER")?atof(getenv("STEER")):0;
+  R->render(0,extra,tw_neondrive_Main_DESTINATION+d,st,0,0,0,2.2f,1);if(h>=0)R->render(0,extra,10+h,st,0,0,0,2.2f,1);R->weather=w;
+  const long long tick=getenv("TICK")?atoll(getenv("TICK")):16666667;
+  for(int i=0;i<skip+n*every;i++){const int k=i-skip;grab=k>=0&&k%every==0;FakeClock::t+=tick;
+   R->render(steer,extra,0,st,yaw,pitch,0,2.2f,zoom);
+   if(grab){char b[32];snprintf(b,32,"_%03d.final",k/every);save(std::string(v[2])+b,shot,0,0);}}
+  printf("speed %.1f x %.1f z %.1f\n",R->sim.speed,R->sim.x,R->sim.z);delete R;return 0;}
  int warm=getenv("WARM")?atoi(getenv("WARM")):3;
  printf("%s rt=%d %ux%u\n",R->model.c_str(),R->rt,R->size.width,R->size.height);
  float st[tw_neondrive_Main_METRICS];

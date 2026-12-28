@@ -187,7 +187,7 @@ void main(){
   c+=sampleAt(uv-q*.022)*dot(q,q)*.28;
   c+=vec3(.04,.28,.48)*pow(length(q)*1.31,4.);
  }
- c=(c-.26)*1.065+.26;c*=1.-.55*dot(q,q);
+ c=(c-.30)*1.05+.30;c*=1.-.34*dot(q,q);
  c+=vec3(1.,.05,.02)*pc.action.w*dot(q,q)*3.;
  // Photo modes use exposure stops in approximate linear light.
  if(pc.base.y!=0.)c*=exp2(pc.base.y/2.2);

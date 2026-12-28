@@ -31,7 +31,7 @@ using namespace ND;
 struct P3 {float x,y,z;};
 static void sportsCar(const Game& g,std::vector<V>& out){
  float angle=g.angle+g.vx*.013f,cs=cosf(angle),sn=sinf(angle);
- float roll=-g.vx*.0045f,wx=g.x;
+ float roll=-g.vx*.0045f,wx=g.x;const size_t start=out.size();
  auto tri=[&](P3 a,P3 b,P3 c,uint32_t paint,int type){
   P3 u{b.x-a.x,b.y-a.y,b.z-a.z},v{c.x-a.x,c.y-a.y,c.z-a.z};
   float x=u.y*v.z-u.z*v.y,y=u.z*v.x-u.x*v.z,z=u.x*v.y-u.y*v.x;
@@ -82,7 +82,7 @@ static void sportsCar(const Game& g,std::vector<V>& out){
    auto pt=[&](int i,float r,float d){return rear(j+r*cosf(i*.523599f),.416f+r*sinf(i*.523599f),d);};
    for(int i=0;i<12;i++){
     q(pt(i,.082f,.05f),pt(i+1,.082f,.05f),pt(i+1,.066f,.074f),pt(i,.066f,.074f),0xa6b7c5);
-    tri(pt(i,.066f,.074f),pt(i+1,.066f,.074f),rear(j,.416f,g.boosting?1.16f:.068f),g.boosting?ice:0x060712,g.boosting?3:4);
+    tri(pt(i,.066f,.074f),pt(i+1,.066f,.074f),rear(j,.416f,.040f),0x060712,6);
    }
   }
   for(float wheel:{-1.44f,1.43f}){
@@ -93,6 +93,7 @@ static void sportsCar(const Game& g,std::vector<V>& out){
    }
   }
  }
+ roundOff(out,start,out.size());
  Batch b;
 
  auto part=[&](float x,float y,float z,float w,float h,float d,uint32_t col,int kind=4){
@@ -108,6 +109,10 @@ static void sportsCar(const Game& g,std::vector<V>& out){
  part(0,1.211f,-2.126f,2.14f,.018f,.018f,ice,3);
  for(int j=0;j<4;j++)part(0,1.025f+j*.071f,-1.46f+j*.151f,1.528f,.039f,.087f,trim);
  std::vector<V> tmp;emit(b,tmp);out.insert(out.end(),tmp.begin(),tmp.end());
+ if(g.boosting)for(float s:{-1.f,1.f})for(float j:{.665f,.835f}){
+  auto pt=[&](int i,float r,float d){return P3{s*(j+r*cosf(i*.785398f)),.416f+r*sinf(i*.785398f),-2.236f-d};};
+  for(int i=0;i<8;i++)tri(pt(i,.066f,.074f),pt(i+1,.066f,.074f),pt(0,0,.98f),ice,3);
+ }
 }
 static void playerMesh(const Game& g,std::vector<V>& out,CarCache& cache){
  if(g.model>=12)cache.append(g,g.model,out);
@@ -167,7 +172,7 @@ struct Renderer {
  int weather=0;
  Tour tour;
  bool touring=false,restoreCity=false,lastPreview=false;
- int roadPart=-1,theme=0;
+ int roadPart=-1,theme=0;float streetGlow=1;
  uint32_t roadVertices=0;
  float roadX=0,roadZ=0;
  static constexpr uint32_t maxRoad=61440;
@@ -1082,7 +1087,14 @@ struct Renderer {
    else if(sim.launchTest)duel.track(objects);
    emit(objects,vertices);
   }
+  const size_t playerFirst=vertices.size();
   playerMesh(view,vertices,primaryCache);
+  std::vector<V> jets;
+  if(view.boosting&&!preview){
+   const float at=view.angle+(orbit?yaw:0.f);
+   const float lens[3]={view.x-6.4f*sinf(at),2.4f,view.z-6.4f*cosf(at)};
+   TrafficDetail::flames(vertices,playerFirst,lens,jets);
+  }
   const bool paired=!preview&&sim.launchTest&&duel.opponentId>=12;
   if(paired&&duel.opponent.z>=view.z-11.f)
    rivalCache.append(duel.opponent,duel.opponentId,vertices);
@@ -1095,7 +1107,7 @@ struct Renderer {
   }
   float a=view.angle+(orbit?yaw:0.f),sa=sinf(a),ca=cosf(a);
   float dxCam=sa,dzCam=ca;
-  int traffic=0;glows.clear();
+  int traffic=0;glows.clear();glows.insert(glows.end(),jets.begin(),jets.end());
   float previous=-1;
   if(stage.id>=0&&history.previousTime()>0){
    Game ghost=view;
@@ -1263,7 +1275,12 @@ struct Renderer {
     // Alternate stratified samples only for a moving view. Photos freeze
     // the phase, and the post pass reuses this field for the photo grade.
     constants.base[0]=sky.valid?.5f*slot:0.f;
-    constants.base[1]=early?1.f:0.f;
+    // Whole part: earlier sky pass available. Fraction: street lamps nearby,
+    // eased so that driving out of a city does not switch them off.
+    const float lit=touring?(theme==0?1.f:0.f):
+      WorldDetail::region(sim.x,sim.z,sim.regionX,sim.regionZ)<=WorldDetail::NorthernCity?1.f:0.f;
+    streetGlow=travel?lit:streetGlow+(lit-streetGlow)*std::min(1.f,elapsed*.7f);
+    constants.base[1]=(early?1.f:0.f)+.9f*streetGlow;
     constants.action[2]=skyTime;
     constants.params[2]=lamps.high;
     constants.params[3]=carId>=12?.398f*shape.width:.75f;

@@ -31,7 +31,7 @@ template<class G> void neighbourhood(G& g,Architecture theme,const District& cit
  constexpr uint32_t marks[]={0xffcb83,0xe95c4f,0x71d1bd,0x60dfff,0xff8aae};
  constexpr uint32_t ivory=0xe8d7b0,slate=0x2c394d;
  Rng r{g.seed};
- g.put(g.X+125,.013f,g.Z+125,227,.22f,227,theme==Arcades?0x867769:0x505563);
+ g.put(g.X+125,.013f,g.Z+125,227,.22f,227,theme==Arcades?0x81776b:0x73716d);
  // The two inner property lines vary independently, while the outside
  // faces stay aligned with the pavements. No random draw depends on LOD.
  float xs[]={19,82+r.next()*17,151+r.next()*17,231};
@@ -107,23 +107,28 @@ template<class G> void neighbourhood(G& g,Architecture theme,const District& cit
    if(style==Lofts){
     // Old warehouse bays with a sawtooth of projecting steel mullions.
     f.add(u,2.75f,v-.36f,width,5.5f,.94f,0x553b32);
-    f.add(u,3.6f,v-.84f,width*.94f,2.39f,.19f,0x283a4a);
+    f.add(u,3.6f,v-.84f,width*.94f,2.39f,.19f,0x4a4540,1);
     f.add(u,5.48f,v-1.63f,width+1,.32f,3.61f,0x5d5153,0,.21f);
     for(int k=-2;k<=2;k++)f.add(u+k*.21f*width,2.71f,v-1.19f,.45f,5.42f,.75f,stone);
     f.add(u,5.16f,v-3.44f,width*.42f,.18f,.17f,0xffc689,26);
     return;
    }
    // Recessed glazing, fabric awnings, projecting blade signs and doors.
-   f.add(u,2.3f,v-.43f,width,4.6f,1.05f,slate,1);
-   f.add(u,4.6f,v-1.83f,width+1,.38f,4,style==Arcades?light:stone,0,.14f);
+   f.add(u,2.3f,v-.43f,width,4.6f,1.05f,0x5b5a57,1);
+   // Each frontage has its own canvas, and a painted fascia above it.
+   constexpr uint32_t canvas[]={0x8c3b32,0x2f5d4d,0xd9c69c,0x34496b,0xb87a35,0x5b3f5e,0x3f7476};
+   const uint32_t shopKey=hash(int(g.X+x+u),int(g.Z+z),17);
+   f.add(u,4.6f,v-1.83f,width+1,.38f,4,canvas[shopKey%7],0,.14f);
+   f.add(u,5.16f,v-.62f,width*.98f,.92f,.42f,canvas[(shopKey>>4)%7]);
+   f.add(u+.12f*width,5.16f,v-.86f,width*(.16f+.04f*float((shopKey>>8)%5)),.46f,.10f,0xb08a58,26);
    f.add(u,4.31f,v-3.82f,width+1,.33f,.21f,light,3);
    f.add(u,2.04f,v-1,3.9f,4.08f,.25f,0x20354a);
    for(int k:{-1,1}){
     f.add(u+k*.45f*width,2.13f,v-3.4f,.51f,4.25f,.52f,ivory);
-    f.add(u+k*.235f*width,2.37f,v-1,width*.33f,2.2f,.21f,0x315272);
+    f.add(u+k*.235f*width,2.37f,v-1,width*.33f,2.9f,.21f,0x59564f,1);
    }
    f.add(u-width*.32f,8.3f,v-1.7f,.72f,6.1f,3.7f,slate);
-   f.add(u-width*.32f,8.3f,v-1.87f,.84f,5.42f,2.91f,light,3);
+   f.add(u-width*.32f,8.3f,v-1.87f,.84f,5.42f,2.91f,light,28+(int(u)+int(style))%3);
   };
   if(a!=1)shop({g,true,a==2},z,(a==2?Tile-x:x)-.5f*w,d*.87f);
   if(b!=1)shop({g,false,b==2},x,(b==2?Tile-z:z)-.5f*d,w*.87f);
@@ -134,7 +139,7 @@ template<class G> void neighbourhood(G& g,Architecture theme,const District& cit
    float u=34+j*73+float(hash(j,int(vertical)+2*int(reverse),g.seed)%34);
    f.add(u,.48f,14.6f,3.7f,.87f,2.7f,slate);
    f.add(u,2.86f,14.6f,.49f,4.1f,.49f,0x5c453d);
-   f.add(u,5.68f,14.6f,5.2f,5.8f,4.9f,theme==Arcades?0x719350:0x357257,15);
+   f.add(u,5.68f,14.6f,5.2f,5.8f,4.9f,theme==Arcades?0x6b8a42:0x487a40,9);
   }
  }
 }

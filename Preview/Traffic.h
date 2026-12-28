@@ -19,7 +19,7 @@ inline std::vector<ND::V> shape(int style,int lod=0){
  const float top=van?rear+.09f:(hatch||wagon)?rear+.24f:rear+.69f;
  const float wind=van?.66f:coupe?.26f:.44f;
  std::vector<ND::V> mesh;
- mesh.reserve(lod==2?195:lod==1?630:1550);
+ mesh.reserve(lod==2?195:lod==1?630:2400);
  auto tri=[&](Point a,Point b,Point c,uint32_t rgb,int material,bool reverse=false){
   if(reverse)std::swap(b,c);
   Point u{b.x-a.x,b.y-a.y,b.z-a.z},v{c.x-a.x,c.y-a.y,c.z-a.z};
@@ -122,27 +122,40 @@ inline std::vector<ND::V> shape(int style,int lod=0){
     }
    }
   }
+  ND::roundOff(mesh,0,mesh.size());
   return mesh;
  }
  for(float s:{1.f,-1.f}){
   stripe(s);
   auto at=[&](int section,int k){
    auto p=profile[section];
+   const float side=s*p.width*wide,roofed=p.crown-p.waist>.2f?1.f:0.f;
    switch(k){
     case 0:return Point{0,.164f,p.z};
-    case 1:return Point{s*p.width*wide*.91f,.164f,p.z};
-    case 2:return Point{s*p.width*wide,p.waist-.131f,p.z};
-    case 3:return Point{s*p.width*wide*.938f,p.waist,p.z};
-    case 4:return Point{s*wide*p.taper,p.crown,p.z};
-    default:return Point{0,p.crown+.028f,p.z};
+    case 1:return Point{side*.93f,.164f,p.z};
+    case 2:return Point{side*.985f,.33f,p.z};
+    case 3:return Point{side,p.waist-.20f,p.z};
+    case 4:return Point{side*.985f,p.waist-.055f,p.z};
+    case 5:return Point{side*.930f,p.waist,p.z};
+    case 6:return Point{s*wide*(p.taper+.012f),p.crown-.050f*roofed,p.z};
+    case 7:return Point{s*wide*(p.taper-.085f),p.crown+.006f,p.z};
+    default:return Point{0,p.crown+.034f,p.z};
    }
   };
-  for(int j=0;j<7;j++)for(int k=0;k<5;k++){
-   bool window=(k==3&&j>=(van?3:1)&&j<=4)||(k==4&&(j==1||j==4));
+  constexpr int rows=8;
+  for(int j=0;j<7;j++)for(int k=0;k<rows;k++){
+   bool window=(k==5&&j>=(van?3:1)&&j<=4)||(k>=6&&(j==1||j==4));
    quad(at(j,k),at(j,k+1),at(j+1,k+1),at(j+1,k),
-        window?glass:k==0?trim:k==1?sill:body,window?5:k==0?6:4,s<0);
+        window?glass:k==0?trim:k==1?sill:body,window?5:k==0?6:7,s<0);
   }
-  for(int j:{0,7})for(int k=0;k<5;k++)
+  // Pillars between the side windows and a dark cap line under the roof.
+  for(int j:{2,3,4}){
+   if(van&&j<4)continue;
+   Point a=at(j,5),b=at(j,6);a.x+=s*.006f;b.x+=s*.006f;
+   Point c=b,d=a;c.z+=.075f;d.z+=.075f;
+   quad(a,b,c,d,trim,4,s<0);
+  }
+  for(int j:{0,7})for(int k=0;k<rows;k++)
    tri({0,.458f,profile[j].z},at(j,k),at(j,k+1),j?sill:trim,4,(j==0)!=(s<0));
 
   // Rear fascia, segmented running lights, lower valance and plates.
@@ -171,6 +184,26 @@ inline std::vector<ND::V> shape(int style,int lod=0){
   quad(nose(0,.315f,.024f),nose(.44f,.31f,.024f),nose(.45f,.342f,.024f),nose(0,.353f,.024f),0x7993b6,4,s<0);
   quad(nose(.58f,.292f),nose(.789f,.292f),nose(.783f,.33f),nose(.636f,.33f),0xd1ffff,3,s<0);
 
+  if(!lod){
+   // Door gaps and handles follow the flank between the body sections.
+   auto flank=[&](float z,float y){
+    int k=0;while(k<5&&profile[k+1].z<z)k++;
+    const auto &a=profile[k],&b=profile[k+1];
+    const float t=(z-a.z)/(b.z-a.z),w=(a.width+(b.width-a.width)*t)*wide,crest=a.waist+(b.waist-a.waist)*t;
+    const float in=y<crest-.20f?.985f+.015f*(y-.33f)/(crest-.53f):y<crest-.055f?1.f-.015f*(y-crest+.20f)/.145f:.985f-.055f*(y-crest+.055f)/.055f;
+    return Point{s*(w*in+.013f),y,z};
+   };
+   auto patch=[&](float z0,float z1,float y0,float y1,uint32_t rgb,int mat){
+    quad(flank(z0,y0),flank(z0,y1),flank(z1,y1),flank(z1,y0),rgb,mat,s<0);
+   };
+   const float low=.36f,crest=belt-.075f,front=wind+.30f,middle=-.16f,back=std::max(rear+.42f,-1.12f);
+   for(float z:{front,middle,back}){
+    patch(z-.008f,z+.008f,low,belt-.22f,0x05070a,6);
+    patch(z-.008f,z+.008f,belt-.22f,crest,0x05070a,6);
+   }
+   for(float z:{middle,back})patch(z+.07f,z+.25f,belt-.165f,belt-.135f,0x1a2028,4);
+  }
+
   // Window divider, rocker trim and swept wing mirror.
   quad({s*wide*.937f,belt-.014f,-.2f},{s*wide*.748f,roof,-.2f},
        {s*wide*.75f,roof,-.112f},{s*wide*.937f,belt-.014f,-.112f},trim,4,s<0);
@@ -184,6 +217,13 @@ inline std::vector<ND::V> shape(int style,int lod=0){
   // Twelve-sided tread, inset sidewall and turbine-style alloy spokes.
   float radius=wagon?.388f:hatch?.333f:.36f;
   for(float z:{-length+.73f,length-.714f}){
+   // The arch reads as an opening because it is darker than the body.
+   const int bends=lod?10:16;
+   for(int j=0;j<bends;j++){
+    auto rim=[&](int i){float t=-.30f+i*(ND::RoadPi+.60f)/bends;
+     return Point{s*wide*1.004f,radius+(radius+.062f)*std::sin(t),z+(radius+.062f)*std::cos(t)};};
+    tri(rim(j),rim(j+1),{s*wide*1.004f,radius,z},0x07090d,6,s>0);
+   }
    auto spoke=[&](int j,float r,float x){
     float t=j*(ND::RoadPi/6.f);
     return Point{s*x*wide,radius*(1+r*std::cos(t)),z+radius*r*std::sin(t)};
@@ -193,11 +233,55 @@ inline std::vector<ND::V> shape(int style,int lod=0){
     Point c=spoke(j,.686f,1.046f),d=spoke(j+1,.686f,1.046f);
     quad(a,spoke(j,1,.78f),spoke(j+1,1,.78f),b,0x0b0d16,6,s<0);
     quad(a,b,d,c,0x151923,6,s<0);
-    tri(c,d,{s*1.06f*wide,radius,z},j%2?0x333a4b:style==3?0xb89669:0xafbdc8,4,s<0);
+    if(lod){tri(c,d,{s*1.06f*wide,radius,z},j%2?0x333a4b:style==3?0xb89669:0xafbdc8,4,s<0);continue;}
+    // Near cars: dark dish behind a polished lip and five tapered spokes.
+    const uint32_t alloy=style==3?0xb89669:0xb4bfc8;
+    tri(c,d,{s*1.030f*wide,radius,z},0x14171c,6,s<0);
+    quad(c,d,spoke(j+1,.60f,1.052f),spoke(j,.60f,1.052f),alloy,4,s<0);
+   }
+   if(!lod)for(int j=0;j<5;j++){
+    const uint32_t alloy=style==3?0xb89669:0xb4bfc8;
+    auto at=[&](float turn,float r,float x){
+     const float t=(j+turn)*ND::RoadPi*.4f;
+     return Point{s*x*wide,radius*(1+r*std::cos(t)),z+radius*r*std::sin(t)};
+    };
+    quad(at(-.16f,.14f,1.062f),at(-.085f,.63f,1.050f),at(.085f,.63f,1.050f),at(.16f,.14f,1.062f),alloy,4,s<0);
+    tri(at(-.5f,.17f,1.066f),at(.5f,.17f,1.066f),{s*1.07f*wide,radius,z},0x3a4048,4,s<0);
    }
   }
  }
+ ND::roundOff(mesh,0,mesh.size());
  return mesh;
+}
+// Take the solid boost cones off the end of a car mesh and return soft light
+// instead. As geometry they threw black shadows and mirrored as spikes.
+inline void flames(std::vector<ND::V>& car,size_t first,const float* eye,std::vector<ND::V>& glow){
+ size_t cut=car.size();
+ while(cut>=first+3&&car[cut-1].kind==3&&car[cut-1].rgb==ND::ice)cut-=3;
+ for(size_t i=cut;i<car.size();){
+  // Triangles of one jet share the apex, their third vertex.
+  const Point tip{car[i+2].x,car[i+2].y,car[i+2].z};
+  Point mid{0,0,0};size_t j=i;float count=0;
+  for(;j<car.size()&&car[j+2].x==tip.x&&car[j+2].y==tip.y&&car[j+2].z==tip.z;j+=3)
+   for(int k:{0,1}){mid.x+=car[j+k].x;mid.y+=car[j+k].y;mid.z+=car[j+k].z;count++;}
+  mid={mid.x/count,mid.y/count,mid.z/count};
+  const float r=1.5f*std::sqrt((car[i].x-mid.x)*(car[i].x-mid.x)+(car[i].y-mid.y)*(car[i].y-mid.y)+(car[i].z-mid.z)*(car[i].z-mid.z));
+  const Point axis{tip.x-mid.x,tip.y-mid.y,tip.z-mid.z},look{eye[0]-mid.x,eye[1]-mid.y,eye[2]-mid.z};
+  auto cross=[](Point a,Point b){return Point{a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};};
+  auto unit=[](Point a){const float l=1.f/std::max(1e-5f,std::sqrt(a.x*a.x+a.y*a.y+a.z*a.z));return Point{a.x*l,a.y*l,a.z*l};};
+  const Point w=unit(cross(axis,look)),face=unit(look),up=cross(face,w);
+  auto card=[&](Point centre,Point u,Point v,float v0,uint32_t kind,float power=1.f){
+   auto at=[&](float a,float b){glow.push_back({centre.x+u.x*a+v.x*b,centre.y+u.y*a+v.y*b,centre.z+u.z*a+v.z*b,0x3fbfff,a,b,power,kind});};
+   at(-1,v0);at(1,v0);at(1,1);at(1,1);at(-1,1);at(-1,v0);
+  };
+  card(mid,{w.x*r,w.y*r,w.z*r},{axis.x*1.15f,axis.y*1.15f,axis.z*1.15f},0,94);
+  const float R=r*3.4f;const Point out{mid.x+face.x*.08f,mid.y+face.y*.08f,mid.z+face.z*.08f};
+  card(out,{w.x*R,w.y*R,w.z*R},{up.x*R,up.y*R,up.z*R},-1,95);
+  // The light it throws on the road behind the car.
+  card({mid.x+axis.x*.7f,.032f,mid.z+axis.z*.7f},{1.05f,0,0},{0,0,1.05f},-1,95,.26f);
+  i=j;
+ }
+ car.resize(cut);
 }
 inline float bearing(const ND::Entity& car){
  float side=(car.target-car.lane)*(car.speed<0?-1.f:1.f);

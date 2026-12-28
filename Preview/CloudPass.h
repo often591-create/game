@@ -137,6 +137,11 @@ void updateClouds(Frame frame,float wind,bool refresh){
    // A jump: start a new dome at once and fill it over a few frames, so no
    // single frame marches the whole image. The old domes stay on screen.
    c.snapshot[c.building]=frame;c.strip=0;c.urgent=true;
+   // After a map jump the old domes have no meaningful parallax. Pin them to
+   // the new position instead of stretching them across the distance.
+   if(dx*dx+dz*dz>3000.f*3000.f)for(uint32_t i:{c.older,c.newer}){
+    std::copy(frame.eye,frame.eye+3,c.snapshot[i].eye);std::copy(frame.base+2,frame.base+4,c.snapshot[i].base+2);
+   }
    c.hour=hour;c.cover=cover;
   }else if(c.strip==CloudPass::strips){
    if(!c.filled){

@@ -28,7 +28,7 @@ float density(vec3 uv,float h){
  if(shape-partial<-.084)return 0.;
  if(shape-partial>.244)return layer;
  float fine=textureLod(erosion,(uv*12.+.08*ripple.r).xzy,0.).r;
- float erode=partial+.072*(.55-fine);
+ float erode=partial+.040*(.55-fine);
  return smoothstep(0.,.255,shape-erode+.051)*layer;
 }
 // Project an oblique shadow through the same volume as the visible cloud base.
@@ -136,9 +136,9 @@ vec3 sky(vec3 v){
 #endif
  }
  vec3 top=mix(vec3(.006,.011,.056),mix(vec3(.088,.206,.393),vec3(.138,.069,.247),evening),dusk);
- top=mix(top,vec3(.035,.246,.548),day);
+ top=mix(top,vec3(.070,.255,.535),day);
  vec3 rim=mix(vec3(.055,.115,.229),mix(vec3(1.,.69,.334),vec3(1.,.307,.155),evening),dusk);
- rim=mix(rim,vec3(.72,.887,1.),day);
+ rim=mix(rim,vec3(.745,.825,.890),day);
  vec3 c=mix(rim,top,smoothstep(-.045,.54,h));
  if(dusk<1.&&h>.06){
   vec2 stars=v.xz*390./(h+.4);
@@ -169,7 +169,7 @@ vec3 sky(vec3 v){
  float jitter=fract(52.982*fract(dot(skyPixel,vec2(.06711056,.00583715)))+pc.base.x);
  float forward=exp(-r*3.52);
  vec3 ambient=mix(vec3(.039,.066,.143),mix(vec3(.316,.266,.349),vec3(.301,.213,.309),evening),dusk);
- ambient=mix(ambient,vec3(.392,.514,.656),day);
+ ambient=mix(ambient,vec3(.500,.540,.595),day);
  ambient*=1.-.44*overcast;
 #ifndef SKY_REFERENCE
  if(CLOUD_DOME){
@@ -180,7 +180,7 @@ vec3 sky(vec3 v){
  }else if(h>.038&&nearKm<farKm){
   const int samples=56;
   float ds=(farKm-nearKm)/float(samples);
-  float t=nearKm+ds*jitter;
+  float t=nearKm+ds*(.5+.45*(jitter-.5));
   vec3 first=cloudUV(eye+v*t);
   vec3 direction=v*(ds*.1);
   float transmit=1.;
@@ -191,10 +191,10 @@ vec3 sky(vec3 v){
    float rho=density(uv,y);
    if(rho<=0.)continue;
    float direct=cloudLight(uv,y);
-   direct*=.82+.34*textureLod(erosion,(uv*4.+sunDir*.04).xzy,0.).r;
-   float edge=(1.-rho)*forward;
+   direct*=.88+.20*textureLod(erosion,(uv*4.+sunDir*.04).xzy,0.).r;
+   float edge=(1.-rho)*forward*(1.-.6*day);
    vec3 lit=ambient*(.69+.7*y+.2*direct);
-   lit+=sunlight*halo*(.56+.26*forward+1.28*edge)*direct*(1.-.54*overcast);
+   lit+=sunlight*halo*(1.-.24*day)*(.62+.22*forward+.80*edge)*direct*(1.-.54*overcast);
    lit=mix(lit,farAir,1.-exp(-t*.043));
    float absorb=1.-exp(-ds*rho*6.6);
    scatter+=transmit*absorb*lit;

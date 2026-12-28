@@ -332,11 +332,11 @@ struct Scene {
      }
     }else if(theme==2||theme==3){
      add(p.point(u,h*.21f-.36f),.61f,h*.53f,.61f,0x5d4438,0,p.yaw());
-     add(p.point(u,h*.69f),6.4f,h*1.28f,6.8f,0x2d664d,13,p.yaw());
-     add(p.point(u,h*1.13f),4.91f,h*.94f,5.18f,0x43805b,13,p.yaw());
+     add(p.point(u,h*.69f),6.4f,h*1.28f,6.8f,0x2d5f3c,19,p.yaw());
+     add(p.point(u,h*1.13f),4.91f,h*.94f,5.18f,0x437a45,19,p.yaw());
     }else{
      add(p.point(u,h*.29f),.38f,h*.66f,.38f,0x674836,0,p.yaw());
-     add(p.point(u,h*.79f),6.12f,h*.83f,5.67f,r.next()<.15f?0xc87777:0x44885e,15,p.yaw());
+     add(p.point(u,h*.79f),6.12f,h*.83f,5.67f,r.next()<.15f?0xc87777:0x4b8445,9,p.yaw());
     }
    }
   }

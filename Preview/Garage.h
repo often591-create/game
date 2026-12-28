@@ -41,7 +41,7 @@ struct Model {
  float floor;
  explicit Model(int n):id(n),b(shapes[n-1]),floor(n==9?.279f:n==8?.237f:n>=10?.086f:.136f){
   mesh.reserve(6700);
-  shell();fascia();equipment();
+  shell();fascia();equipment();ND::roundOff(mesh,0,mesh.size());
   for(int k=0;k<4;k++)wheel(k);
  }
  void tri(P a,P b1,P c,uint32_t paint,uint32_t mat=7,bool reverse=false){

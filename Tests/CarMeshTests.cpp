@@ -6,7 +6,7 @@
 using namespace ND;
 int main(){
  std::vector<V> cars,decals;
- constexpr int cap[]={1550,630,195};
+ constexpr int cap[]={2900,630,195};
  int maximum[3]={},total=0;
  bool seen[6]{};
  for(int index=0;index<96;index++){
@@ -49,7 +49,7 @@ int main(){
  }
  assert(decals.size()==96*6);
  total=12*maximum[0]+26*maximum[1]+58*maximum[2];
- assert(total<=47000&&cars.size()<=size_t(total));
+ assert(total<=60000&&cars.size()<=size_t(total));
  std::printf("6 body styles. Max vertices by LOD %d/%d/%d. 96 cars: %zu, worst case %d, plus %zu for light decals.\n",
              maximum[0],maximum[1],maximum[2],cars.size(),total,decals.size());
 }

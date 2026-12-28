@@ -10,11 +10,11 @@
 #include <stdexcept>
 namespace Stream {
 constexpr int base[]={0,18,50,162};
-constexpr int boxes[]={610,142,36};
+constexpr int boxes[]={1000,142,36};
 constexpr int tileVerts(int lod){return boxes[lod]*36;}
 constexpr int first(int lod){return lod?first(lod-1)+(base[lod]-base[lod-1])*tileVerts(lod-1):0;}
 constexpr int mobileStart=first(3);
-constexpr int dynamicSlots=98304;
+constexpr int dynamicSlots=111360;
 constexpr int maxVertices=mobileStart+2*dynamicSlots;
 constexpr float width=250.f;
 struct TileRef {

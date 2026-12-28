@@ -19,6 +19,19 @@ void main(){
   frag=vec4(c*a,a);
   return;
  }
+ if(mat==94u||mat==95u){
+  // Boost flame: a white core inside a blue sheath, added to the picture.
+  float a;vec3 c;
+  if(mat==94u){
+   float v=n.y,w=(1.-.80*v)*(1.-.18*sin(v*19.-pc.lens.z*61.));
+   float side=abs(n.x)/max(.05,w);
+   float sheath=pow(max(0.,1.-side*side),1.6)*pow(1.-v,1.1);
+   float core=pow(max(0.,1.-side*side*5.),2.)*(1.-smoothstep(.05,.62,v));
+   c=col*sheath*.85+vec3(.95,.97,1.)*core;
+  }else c=col*pow(max(0.,1.-dot(n.xy,n.xy)),2.)*.42;
+  frag=vec4(c*n.z,0.);
+  return;
+ }
  vec2 p=n.xy;
  float night=1.-smoothstep(.14,.87,pc.climate.x);
  float strength=n.z*(.21+.74*night+.22*pc.climate.y);
@@ -27,7 +40,7 @@ void main(){
  float t=max(.01,p.y-1.72);
  float beam=(1.-smoothstep(.22,1.,abs(abs(p.x)-.77)/(.35+t*.193)))*
   smoothstep(1.71,2.43,p.y)*(1.-smoothstep(2.32,14.,p.y));
- vec3 c=col*1.32*tail+vec3(.145,.196,.262)*beam;
+ vec3 c=col*.72*tail+vec3(.30,.31,.30)*beam*(.25+.75*night);
  frag=vec4(c*strength,contact*n.z);
 }
 
