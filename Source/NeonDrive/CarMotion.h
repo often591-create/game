@@ -9,6 +9,7 @@ struct CarMotion {
  float yaw=0,yawRate=0,view=0,viewRate=0;
  float lean=0,leanRate=0,dive=0,diveRate=0,wheels=0;
  float track=0,speed=0,vx=0,x=0,z=0;
+ float lift=0,liftRate=0,rock=0,rockRate=0,nod=0,nodRate=0;
  bool ready=false,wasArc=false,free=false;
  int seen=0;
 
@@ -33,7 +34,17 @@ struct CarMotion {
   }
   view=sat(view,-.85f,.85f);
   track=g.heading;x=g.x;z=g.z;speed=g.speed;
-  g.slip=0;g.look=view;g.lean=lean;g.dive=dive;g.wheels=b.lock;
+  // Each wheel stands on what is under it. The springs take the edge off.
+  float h4[4];const float fs=std::sin(g.angle),fc=std::cos(g.angle);
+  for(int k=0;k<4;k++){const float i=k<2?1.32f:-1.32f,j=k&1?.80f:-.80f;h4[k]=WorldDetail::paving(g.x+fs*i+fc*j,g.z+fc*i-fs*j,g.regionX,g.regionZ);}
+  const float up=.25f*(h4[0]+h4[1]+h4[2]+h4[3]),right=(h4[1]+h4[3]-h4[0]-h4[2])/3.2f,front=(h4[0]+h4[1]-h4[2]-h4[3])/5.28f;
+  for(int i=0;i<steps;i++){
+   liftRate+=h*(-420.f*(lift-up)-24.f*liftRate);lift+=h*liftRate;
+   rockRate+=h*(-380.f*(rock-right)-22.f*rockRate);rock+=h*rockRate;
+   nodRate+=h*(-380.f*(nod-front)-22.f*nodRate);nod+=h*nodRate;
+  }
+  g.lift=std::max(0.f,lift);
+  g.slip=0;g.look=view;g.lean=lean+rock;g.dive=dive-nod;g.wheels=b.lock;
  }
  void tick(Game& g,float dt,float steer){
   if(g.loose&&g.rolling){freely(g,dt);return;}
@@ -74,7 +85,7 @@ struct CarMotion {
   }
   track=g.track;speed=g.speed;vx=g.vx;x=g.x;z=g.z;wasArc=g.radius>0;
   g.slip=rad(g.track+yaw-g.angle);g.look=rad(g.track+view-g.angle);
-  g.lean=lean;g.dive=dive;g.wheels=wheels;
+  g.lean=lean;g.dive=dive;g.wheels=wheels;g.lift=0;
  }
 };
 }

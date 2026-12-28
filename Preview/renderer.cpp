@@ -33,6 +33,7 @@ using namespace ND;
 #include "RoadMemory.h"
 #include "Walkers.h"
 #include "Storm.h"
+#include "Felled.h"
 #include "../Source/NeonDrive/Race.h"
 #include "build/jni/tw_neondrive_Main.h"
 struct P3 {float x,y,z;};
@@ -183,7 +184,7 @@ struct Renderer {
  int weather=0;
  Tour tour;
  bool touring=false,restoreCity=false,lastPreview=false;
- int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
+ int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
  // The look of the player's car: parts, paint and the lights below it.
  uint32_t paint=0,underglow=0;uint32_t stockPaint[16]{};
  float sinceSaved=0;bool wasMeasured=false;
@@ -1167,13 +1168,61 @@ struct Renderer {
   }
   bool changed=!touring&&cache.advance(sim.x,sim.z,sim.speed,sim.angle,travel||timed||visiting||exploring||command==tw_neondrive_Main_POWER_RUN||command==tw_neondrive_Main_POWER_END,[this,&syncPrevious](const Stream::TileRef& t,const std::vector<V>& data){
    syncPrevious();
-   tileBounds[t.slot].build(data);
-   memcpy((V*)town.ptr+t.offset(),data.data(),data.size()*sizeof(V));
+   const V* from=data.data();std::vector<V> altered;
+   if(!t.lod)for(int i=std::max(0,sim.felled-Game::Posts);i<sim.felled;i++){
+    const auto& post=sim.fallen[i%Game::Posts];
+    if(!Felled::holds(post,t))continue;
+    if(altered.empty())altered=data;
+    Felled::lay(post,altered.data(),altered.size());
+   }
+   if(!altered.empty())from=altered.data();
+   tileBounds[t.slot].build(altered.empty()?data:altered);
+   memcpy((V*)town.ptr+t.offset(),from,data.size()*sizeof(V));
    if(rt&&!t.lod){
     if(rays)configure(blas[t.slot],triangles(t.offset(),t.count),t.count/3,false);
     dirty[t.slot]=!rays;
    }
   },sim.regionX,sim.regionZ);
+  // Posts that were just hit leave the street, and return lying down.
+  if(!touring&&!paused){
+   const bool settled=felled.tick(std::min(elapsed,.12f),sim);
+   if(settled||felled.seen!=sim.felled){
+    syncPrevious();
+    std::vector<int> touched;
+    auto tile=[&](const Game::Fallen& post)->const Stream::TileRef*{
+     for(const auto& t:cache.live.chunks)if(Felled::holds(post,t))return &t;
+     return nullptr;
+    };
+    felled.seen=std::max(felled.seen,sim.felled-Game::Posts);
+    for(;felled.seen<sim.felled;felled.seen++){
+     const auto& post=sim.fallen[felled.seen%Game::Posts];
+     if(auto* t=tile(post)){felled.take(felled.seen,post,(V*)town.ptr+t->offset(),t->count);touched.push_back(t->slot);}
+    }
+    for(size_t i=0;i<felled.falling.size();){
+     auto& f=felled.falling[i];
+     if(!felled.resting(f)){i++;continue;}
+     const auto& post=sim.fallen[f.id%Game::Posts];
+     if(auto* t=tile(post)){
+      // Its own triangles are the empty ones left behind.
+      V* v=(V*)town.ptr+t->offset();size_t next=0;
+      const float bend=Felled::bend(post);
+      for(size_t k=0;k+2<t->count&&next<f.mesh.size();k+=3){
+       const V& m=f.mesh[next];
+       if(v[k].x==m.x&&v[k].y==m.y&&v[k].z==m.z&&v[k+1].x==m.x&&v[k+1].y==m.y&&v[k+1].z==m.z){
+        for(int j=0;j<3;j++)v[k+j]=Felled::turned(f.mesh[next+j],post,f.bx,f.bz,Felled::Rest,post.slide,true);
+        next+=3;
+       }
+      }
+      (void)bend;touched.push_back(t->slot);
+     }
+     felled.falling.erase(felled.falling.begin()+i);
+    }
+    for(const auto& t:cache.live.chunks)if(!t.lod&&std::find(touched.begin(),touched.end(),t.slot)!=touched.end()){
+     const V* v=(V*)town.ptr+t.offset();
+     tileBounds[t.slot].build(std::vector<V>(v,v+t.count));dirty[t.slot]=true;changed=true;
+    }
+   }
+  }
   if(changed)cityPlan.reset(cache.live);
   if(sim.regionX!=lastRX||sim.regionZ!=lastRZ){
    lastRX=sim.regionX;lastRZ=sim.regionZ;
@@ -1202,6 +1251,7 @@ struct Renderer {
   view.boosting|=backfire;
   const size_t bodyAt=vertices.size();
   playerMesh(view,vertices,primaryCache);
+  if(view.lift>.001f&&!preview)for(size_t i=bodyAt;i<vertices.size();i++)vertices[i].y+=view.lift;
   repaint(vertices,bodyAt,std::clamp(view.model,0,15));
   std::vector<V> jets;
   if(view.boosting&&!preview){
@@ -1232,7 +1282,7 @@ struct Renderer {
   raceScene(view,sim);
   if(underglow&&!touring&&(!orbit||preview||photo)){
    const float s=sinf(view.angle+view.slip),c=cosf(view.angle+view.slip);
-   auto at=[&](float i,float j){glows.push_back({view.x+c*2.6f*i+s*4.1f*j,.030f,view.z-s*2.6f*i+c*4.1f*j,underglow,i,j,1.f,80});};
+   auto at=[&](float i,float j){glows.push_back({view.x+c*2.6f*i+s*4.1f*j,.030f+view.lift,view.z-s*2.6f*i+c*4.1f*j,underglow,i,j,1.f,80});};
    at(-1,-1);at(1,-1);at(1,1);at(1,1);at(-1,1);at(-1,-1);
   }
   const bool measured=bench||powerRun||stage.id>=0||sim.launchTest;
@@ -1294,6 +1344,12 @@ struct Renderer {
     visible[shown++]={depth,rr,i};
   }
   std::sort(visible.begin(),visible.begin()+shown,[](const Visible& a,const Visible& b){return a.range2<b.range2;});
+  if(!preview&&!touring)for(const auto& f:felled.falling){
+   const auto& post=sim.fallen[f.id%Game::Posts];
+   Stream::TileRef cell;cell.x=post.ix;cell.z=post.iz;cell.rx=post.rx;cell.rz=post.rz;
+   if(vertices.size()+f.mesh.size()+60000<size_t(Stream::dynamicSlots))
+    Felled::draw(f,post,ox+cache.live.dx(cell),oz+cache.live.dz(cell),vertices);
+  }
   // People fill whatever the cars leave free in this frame's buffer.
   if(!preview&&!touring&&sim.cruise&&!measured){
    const size_t cars=std::min(shown,12)*2610u+std::min(std::max(shown-12,0),26)*560u+std::max(shown-38,0)*192u;
@@ -1366,6 +1422,7 @@ struct Renderer {
   }else if(camera==2){
    follow=-1.04f;eyeY=carId==8||carId==9?1.68f:1.24f;shift=-.073f;focal=1.77f-.2f*pace;
   }
+  if(!preview)eyeY+=view.lift*(camera==2?1.f:.7f);
   float Z=view.z-oz-follow*ca,X=view.x-ox-follow*sa;
   // Frame both cars together at the line and follow the player as they separate.
   if(paired&&camera<2)X-=2.f*sat((24.f-std::abs(duel.opponent.z-view.z))/20.f);
@@ -1630,7 +1687,7 @@ struct Renderer {
    float(sim.gearbox.gear),sim.gearbox.rpm(),float(sim.gearbox.ups),float(sim.gearbox.downs),float(sim.gearbox.refused),
    float(sim.gearbox.limiter),float(sim.gearbox.manual),
    float(sim.loose),sim.loose?tyreNoise():0.f,sim.loose?sim.body.angle()*57.29578f:0.f,sim.driftScore*(sim.driftTime>.3f),
-   float(sim.impacts),sim.impactPower,float(sim.loose&&sim.scraping),preview?0.f:spray.force,preview?0.f:spray.hiss,wetness.soak,wetness.fill,float(sim.faults),float(rubber.marks.size()),float(storm.strikes),storm.far,
+   float(sim.impacts),sim.impactPower,float(sim.loose&&sim.scraping),preview?0.f:spray.force,preview?0.f:spray.hiss,wetness.soak,wetness.fill,float(sim.faults),float(rubber.marks.size()),float(storm.strikes),storm.far,float(sim.hops),sim.hop,
    float(race.state),float(race.kind),race.count,race.clock,race.limit,race.score,float(race.next),float(race.gates),
    race.routed()&&race.active()?std::max(0.f,race.gate[race.next].at-race.progress):0.f,raceTurn(),raceBearing(),
    float(race.place),float(race.rivals+1),race.cargo,float(race.medal),race.length>0?race.progress/race.length:0.f,

@@ -38,6 +38,7 @@ final class Motor {
  private int seenHits=-1;
  private float splashAgo=9,deepest;
  private boolean in;
+ private int seenHops=-1;
  private int strikes=-1;private float thunderIn=-1,thunderFar;
  private int lastSplash;
  private void bed(int k,float volume,float pitch,float dt){
@@ -78,6 +79,10 @@ final class Motor {
    float near=1-Math.min(1,thunderFar/3000);
    shot(THUNDER+random.nextInt(2),.28f+.62f*near,.74f+.30f*near);thunderIn=-1;
   }
+  // Wheels over a kerb: two dull knocks, not a crash.
+  int hops=loose?(int)s[Main.HOPS]:-1;
+  if(seenHops>=0&&hops>seenHops)shot(ShiftSounds.THUD,.10f+.22f*s[Main.HOP],1.45f+.2f*random.nextFloat());
+  seenHops=hops;
   int hits=loose?(int)s[Main.IMPACTS]:-1;
   if(seenHits>=0&&hits>seenHits){
    float hard=Math.min(1,s[Main.IMPACT]/16);

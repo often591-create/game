@@ -32,7 +32,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   ST_NEXT=64,ST_LANE=65,ST_OFFSET=66,ST_GHOST=67,BENCH_MS=68,BEAM=69,WAIT_MS=70,
   CHAIN=WAIT_MS+26,POWERING=CHAIN+8,
   GEAR=CHAIN+9,GEAR_REFUSED=GEAR+4,GEAR_LIMIT=GEAR+5,GEAR_MANUAL=GEAR+6,
-  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,FAULTS=LOOSE+11,MARKS=LOOSE+12,STRIKES=LOOSE+13,STRIKE_FAR=LOOSE+14,EVENT=LOOSE+15,METRICS=EVENT+20,DAYLIGHT=26,RAINING=27;
+  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,FAULTS=LOOSE+11,MARKS=LOOSE+12,STRIKES=LOOSE+13,STRIKE_FAR=LOOSE+14,HOPS=LOOSE+15,HOP=LOOSE+16,EVENT=LOOSE+17,METRICS=EVENT+20,DAYLIGHT=26,RAINING=27;
  // From GEAR: gear, rpm, upshifts, downshifts, refused requests, limiter, manual.
  // From CHAIN: pending score, multiplier, time left, passes, grade, gain, ended chains, settled score.
  static final int HIDE_GHOST=1<<17,LAMP_SHIFT=18,PANORAMA=1<<20,REFERENCE_TEST=1<<21;
@@ -1381,8 +1381,11 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    text(c,remark,W/2-wide/2+40,y+17,11.5f,white,false,false);
    c.restore();
   }
-  int seenImpacts=-1;
+  int seenImpacts=-1,seenHops=-1;
   void feelImpacts(){
+   int hops=(int)s[HOPS];
+   if(seenHops>=0&&hops>seenHops&&!paused)performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+   seenHops=hops;
    int now=(int)s[IMPACTS];
    if(seenImpacts>=0&&now>seenImpacts&&!paused)
     performHapticFeedback(s[IMPACT]>7?HapticFeedbackConstants.LONG_PRESS:HapticFeedbackConstants.KEYBOARD_TAP);

@@ -186,6 +186,7 @@ inline bool drivable(float x,float z,int64_t rx=0,int64_t rz=0){
  float d,a;WorldDetail::nearest(x,z,d,a,rx,rz);return std::abs(d)<=9.f;
 }
 namespace WorldDetail {
+#include "Pavement.h"
 // Coordinated scenery colours per 2.5 km sector. Each palette keeps the
 // major landmark colour visible against its surrounding vegetation.
 struct Palette {
@@ -243,8 +244,10 @@ struct Generator {
     if(!junction(x,z)){mid-=5.5f;len+=11.f;}
     if(!junction(x+(east?Tile:0),z+(east?0:Tile))){mid+=5.5f;len+=11.f;}
     // In town the kerb reaches the paving behind it, without a gap.
-    add(mid,(urban?10.785f:10.6f)*s,.195f,urban?1.47f:1.1f,.71f,len,urban?0x7d7f7d:0x676b6e);
-    if(lod<2)add(mid,10.03f*s,.474f,.057f,.071f,len,tint,3);
+    // A kerb that cars can climb is as low as a real one, with the light in it.
+    const bool low=urban&&walkable(x+(east?125.f:s*125.f),z+(east?-s*125.f:125.f),rx,rz);
+    add(mid,(urban?10.785f:10.6f)*s,low?KerbTop-.355f:.195f,urban?1.47f:1.1f,.71f,len,urban?0x7d7f7d:0x676b6e);
+    if(lod<2)add(mid,10.03f*s,low?.112f:.474f,.057f,low?.086f:.071f,len,tint,3);
    }
    if(lod==2)continue;
    int count=lod==1?2:urban?8:highway||bridge?5:3;

@@ -1,6 +1,7 @@
 #pragma once
 #include "NearMiss.h"
 #include "World.h"
+#include <array>
 #include "Bends.h"
 #include "Gearbox.h"
 #include "Chassis.h"
@@ -612,8 +613,11 @@ struct Game {
  // ---- Free steering ----------------------------------------------------
  // The strongest claim any street has on this spot: how far the car is past
  // the kerb (negative inside), and the direction out over that kerb.
- float overKerb(float X,float Z,float a,float& nx,float& nz)const{
+ // With climb, the pavement up to the planters counts as open ground.
+ float overKerb(float X,float Z,float a,float& nx,float& nz,bool climb=false)const{
   float off,road,half;roadAt(X,Z,off,road,half,regionX,regionZ);
+  const float room=climb&&WorldDetail::walkable(X,Z,regionX,regionZ)?WorldDetail::Apron:0.f;
+  half+=room;
   auto past=[&](float lateral,float dir){
    const float d=a-dir;
    return std::abs(lateral)-(half+.2f-.97f*std::abs(std::cos(d))-2.08f*std::abs(std::sin(d)));
@@ -656,6 +660,69 @@ struct Game {
   const bool turned=std::abs(rad(road-track))>.7f;
   track=rad(road);offset=off;
   if(turned){checkAfter=0;regroup();}
+ }
+ int hops=0;float hop=0,raised=0,lift=0;
+ // Climbing the kerb jolts the car and costs a little speed. Lamp posts stop
+ // it: head on they stop it dead, off the corner they turn it aside.
+ void pavement(float dt,float steer,bool gas,double& X,double& Z){
+  const float f=std::sin(angle),g=std::cos(angle);
+  float high=0;
+  for(int i:{-1,1})for(int j:{-1,1})high+=.25f*WorldDetail::paving(float(X)+f*1.32f*i+g*.80f*j,float(Z)+g*1.32f*i-f*.80f*j,regionX,regionZ);
+  const float step=std::abs(high-raised);
+  if(step>.035f){
+   hops++;hop=std::min(1.f,.25f+body.pace()/45.f);
+   if(high>raised)body.u*=1.f-std::min(.05f,.35f*step);
+   body.r*=.94f;
+  }
+  if(step>.035f||high<.01f)raised=high;
+  if(high<.01f)return;
+  // Paving slabs hold a little less than asphalt and roll a little harder.
+  const float drag=std::exp(-.055f*dt);body.u*=drag;
+  WorldDetail::posts(float(X),float(Z),regionX,regionZ,[&](float dx,float dz,const WorldDetail::PostRef& post){
+   const float a=dx*f+dz*g,b=dx*g-dz*f,L=2.08f+post.radius,W=.97f+post.radius;
+   if(std::abs(a)>=L||std::abs(b)>=W)return;
+   if(!post.solid){fell(post,b,f,g);return;}
+   const float ends=L-std::abs(a),sides=W-std::abs(b),sa=a<0?-1.f:1.f,sb=b<0?-1.f:1.f;
+   if(sides<ends&&sides<.45f){
+    // Along the flank: slide past.
+    X-=g*sb*sides;Z+=f*sb*sides;
+    if(body.w*sb>0){if(body.w*sb>2.f)knock(body.w*sb,g*sb,-f*sb);body.w=0;}
+    if(body.r*sb*sa>0)body.r=0;
+    scraping=body.pace()>4.f;
+    return;
+   }
+   X-=f*sa*ends;Z-=g*sa*ends;
+   const float into=body.u*sa;
+   if(into>1.5f)knock(into,f*sa,g*sa);
+   if(into>0)body.u=into>4.f?-.12f*body.u:0.f;
+   // Turn the nose past the post, back towards the road.
+   float off,road,half;roadAt(float(X),float(Z),off,road,half,regionX,regionZ);
+   const float inX=(off<0?1.f:-1.f)*std::cos(road),inZ=(off<0?-1.f:1.f)*std::sin(road);
+   const float way=inX*g-inZ*f>0?1.f:-1.f;
+   if(gas||std::abs(steer)>.25f){heading=rad(heading+way*sa*1.5f*dt);X+=inX*2.f*dt;Z+=inZ*2.f*dt;}
+   body.w=body.r=0;
+  });
+ }
+ // Posts driven down, the oldest forgotten first. By then it is far behind.
+ struct Fallen:WorldDetail::PostRef {float dx=0,dz=1,sx=0,sz=0,slide=0,pace=0;};
+ static constexpr int Posts=96;
+ std::array<Fallen,Posts> fallen{};int felled=0;
+ bool down(const WorldDetail::PostRef& p)const{
+  for(int i=0;i<std::min(felled,Posts);i++)if(fallen[i].same(p))return true;
+  return false;
+ }
+ // It breaks at the foot. Hit fast it topples back over the car, hit slowly it
+ // is pushed over forwards. Either way it ends up along the pavement.
+ void fell(const WorldDetail::PostRef& post,float b,float f,float g){
+  if(down(post))return;
+  Fallen n;static_cast<WorldDetail::PostRef&>(n)=post;
+  const float pace=body.pace(),run=(post.axis?f:g)*(body.u<0?-1.f:1.f),way=(run<0?-1.f:1.f)*(pace>7.f?-1.f:1.f);
+  n.dx=post.axis?way:0.f;n.dz=post.axis?0.f:way;
+  const float out=(b<0?-1.f:1.f);n.sx=g*out;n.sz=-f*out;n.slide=.55f+.02f*std::min(pace,30.f);n.pace=pace;
+  fallen[felled++%Posts]=n;
+  body.u-=std::copysign(std::min(std::abs(body.u)*.45f,1.4f+.07f*pace),body.u);
+  body.r*=.5f;
+  knock(std::min(6.5f,2.f+pace*.16f),f,g);
  }
  float kerbTime=0,kerbSide=0,quiet=0,pushing=0,pinned=0;
  void freeStep(float dt,float steer,bool gas,bool brake,bool hand){
@@ -720,7 +787,7 @@ struct Game {
   float hx,hz;flat(std::sin(heading),std::cos(heading),hx,hz);
   angle=std::atan2(hx,hz);
   float nx,nz;
-  const float over=overKerb(float(X),float(Z),angle,nx,nz);
+  const float over=overKerb(float(X),float(Z),angle,nx,nz,true);
   scraping=false;
   if(over>0){
    X-=nx*over;Z-=nz*over;
@@ -766,6 +833,7 @@ struct Game {
    body.u=std::max(body.u,1.2f);
    if(pinned>3.f)pinned=0;
   }
+  pavement(dt,steer,gas,X,Z);
   sx=X;sz=Z;x=float(sx);z=float(sz);
   speed=body.u;
   follow();

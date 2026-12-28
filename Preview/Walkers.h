@@ -39,7 +39,14 @@ struct Walkers {
     double t=still?phase:std::fmod(phase+clock*pace/(2*Reach),1.0);
     const bool back=t>.5;const float u=From+Reach*float(back?2-2*t:2*t);
     const bool inner=(key>>27)%3==0;   // Along the shop windows.
-    const float lane=(inner?16.2f:11.95f)+.95f*float(key>>4&15)/15.f;
+    float lane=(inner?16.2f:11.95f)+.95f*float(key>>4&15)/15.f;
+    // A car on the pavement: step aside towards the shops, sooner than it comes.
+    const float wide=std::abs((axis?g.z:g.x)-line*Block),ahead=std::abs((axis?g.x:g.z)-(tile*Block+u));
+    if(wide<17.f&&ahead<26.f&&((axis?g.z:g.x)-line*Block)*side>0){
+     const float d=g.angle-(axis?ND::Quarter:0.f),edge=wide+.97f*std::abs(std::cos(d))+2.08f*std::abs(std::sin(d));
+     const float near=ND::sat((26.f-ahead)/18.f),soon=near*near*(3-2*near),safe=edge+.75f;
+     if(edge>10.f&&lane<safe)lane+=(safe-lane)*soon*ND::sat((edge-10.f)/.6f);
+    }
     float x=axis?tile*Block+u:line*Block+side*lane,z=axis?line*Block+side*lane:tile*Block+u;
     float dir=(axis?ND::Quarter:0.f)+(back?ND::RoadPi:0.f);
     if(still)dir=axis?(side>0?ND::RoadPi:0.f):(side>0?-ND::Quarter:ND::Quarter);   // Looks at the street.
