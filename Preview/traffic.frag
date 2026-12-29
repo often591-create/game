@@ -61,6 +61,58 @@ void main(){
   return;
  }
  float night=1.-smoothstep(.14,.87,pc.climate.x);
+ if(mat==89u){
+  // A hole in a wall. The edge follows the courses of the bricks; behind it is
+  // a room, found by following the eye ray to its back, floor and sides.
+  vec2 half_=vec2(col.r,col.g)*255./40.,p=n.xy/.80*half_*.80;float seed=col.b*255.;
+  p=n.xy*half_*1.6;                       // Metres from the middle.
+  vec3 dx=dFdx(pos),dy=dFdy(pos);vec3 V=pos-pc.eye.xyz,N=cross(dx,dy);N.y=0.;
+  float len=length(N);N=len>1e-9?N/len:normalize(vec3(-V.x,0.,-V.z)+vec3(1e-4,0.,0.));if(dot(N,V)>0.)N=-N;vec3 T=vec3(N.z,0.,-N.x);
+  float course=.085,row=floor((p.y+20.)/course),wide=.24;
+  vec2 brick=vec2(floor((p.x+20.)/wide+.5*mod(row,2.)),row);
+  float grow=n.z,edge=noise(brick+seed*7.)*.20+fb(vec2(atan(p.y,p.x+1e-4)*2.2+seed,seed*3.))*.34-.24;
+  // Straight below: the hole reaches the ground, wider there.
+  vec2 e=p/(half_*vec2(1.,p.y>0.?1.:1.3));float d=pow(pow(abs(e.x),2.6)+pow(abs(e.y),2.6),1./2.6)/grow+edge;
+  float px=length(fwidth(p));
+  vec3 c;float a=1.;
+  float sky=mix(1.,.085,night)*(1.-.35*clamp(pc.cycle.y,0.,1.));
+  if(d<.86){
+   vec3 r=vec3(dot(V,T),V.y,-dot(V,N));r=r/max(1e-3,length(r));r.z=max(r.z,.02);
+   float back=1.3+half_.x*.9,floor_=-half_.y*1.02,top=max(1.9,half_.y*1.5),side=half_.x+1.2;
+   float tz=back/r.z,ty=(r.y<0.?floor_-p.y:top-p.y)/(abs(r.y)<1e-3?1e-3*(r.y<0.?-1.:1.):r.y),tx=((r.x<0.?-side:side)-p.x)/(abs(r.x)<1e-3?1e-3*(r.x<0.?-1.:1.):r.x);
+   float t=min(tz,min(max(ty,0.),max(tx,0.)));vec3 h=vec3(p,0.)+r*t;
+   vec3 wall=vec3(.40,.37,.33);
+   if(t==tz){wall*=.82+.3*fb(h.xy*3.+seed);if(fract(h.x*.9+seed*.13)<.34&&h.y>floor_+.05&&h.y<floor_+1.95)wall*=vec3(.42,.34,.27);}
+   else if(t==tx)wall*=.70+.25*fb(h.zy*3.);
+   else if(r.y<0.)wall=mix(vec3(.23,.21,.19),vec3(.44,.40,.36),step(.52,fb(h.xz*4.5+seed)));
+   else wall*=.62;
+   // Daylight falls in through the hole and fades towards the back.
+   c=wall*sky*1.05*exp(-h.z*.42)+wall*vec3(.02,.017,.013)*night;
+   c*=smoothstep(.0,.24,h.z+.02);
+   // Bars of the broken concrete.
+   float bar=min(abs(fract(p.x/.42+seed*.1)-.5)*.42,1.);if(bar<.012+px*.5&&d>.52+.25*noise(vec2(floor(p.x/.42+seed*.1),seed)))c=vec3(.10,.065,.045)*sky;
+  }else{
+   // The cut through the wall, then bare brick, then plaster with cracks.
+   vec2 f=vec2(fract((p.x+20.)/wide+.5*mod(row,2.))*wide,fract((p.y+20.)/course)*course);
+   float joint=step(.011,min(f.x,min(f.y,course-f.y)));
+   vec3 clay=mix(vec3(.36,.155,.10),vec3(.47,.25,.17),noise(brick*1.7+seed));
+   c=mix(vec3(.42,.40,.37),clay*(.8+.4*fb(p*19.)),joint);
+   float cut=smoothstep(.98,.86,d);c*=1.-.62*cut*step(-.1,p.y)-.25*cut; // Its own thickness, in shade from above.
+   float bare=1.12+.30*fb(p*2.7+seed)-.12;
+   float ang=atan(p.y,p.x+1e-4),ray=abs(fract(ang*1.75+1.1*fb(p*2.1+seed)+seed*.37)-.5);
+   float reach=1.30+.55*noise(vec2(floor(ang*1.75+1.1*fb(p*2.1+seed)+seed*.37),seed));
+   float crack=(1.-smoothstep(.006,.022+px*.4,ray*d*.5))*(1.-smoothstep(reach-.3,reach,d));
+   a=1.-smoothstep(bare-.02,bare+.03,d);
+   c*=sky*.72;
+   if(a<.99){float k=max(crack*.75,.30*(1.-smoothstep(bare,bare+.55,d)));c=mix(vec3(.10,.095,.09)*sky*(crack>.3?.3:1.6),c,a);a=max(a,k);}
+   a*=1.-smoothstep(.90,1.,max(abs(n.x),n.y));
+  }
+  // Lamps nearby and the car's own headlights reach the wall as well.
+  float near_=length(pos.xz-pc.action.xy);c+=c/max(.03,sky)*.16*night*exp(-near_*.12);
+  if(!(dot(c,c)<64.)||!(a>=0.)){c=vec3(0.);a=0.;}
+  frag=vec4(c*a,a);
+  return;
+ }
  if(mat>=80u&&mat<=84u){
   vec2 p=n.xy;float a=0.;vec3 c=col;
   if(mat==80u){

@@ -10,15 +10,21 @@ inline uint32_t tileSeed(int ix,int iz,int64_t rx=0,int64_t rz=0){
  const uint32_t sector=key?hash((ix+200)/10,(iz+200)/10,area)|1u:0u;
  return hash(ix,iz,uint32_t(key)^sector);
 }
-// Whether the pavement around the block at this point can be driven on.
-// Landmark squares build right up to their kerb and keep the high one.
-inline bool walkable(float x,float z,int64_t rx=0,int64_t rz=0){
+// The squares in the middle of a town. They have floors of their own height.
+inline bool landmark(float x,float z,int64_t rx=0,int64_t rz=0){
  resolve(x,rx);resolve(z,rz);
  const float X=std::floor(x/Tile)*Tile+125,Z=std::floor(z/Tile)*Tile+125;
  const Plan& plan=planFor(rx,rz);const int i=plan.cityAt(X,Z);
  if(i<0||X>31000||X< -49000||std::abs(Z)>49000)return false;
  const float wide=i%4==0?250.f:500.f;
- return std::abs(X-plan.cities[i].x)>wide||std::abs(Z-plan.cities[i].z)>wide;
+ return std::abs(X-plan.cities[i].x)<=wide&&std::abs(Z-plan.cities[i].z)<=wide;
+}
+// Whether the pavement around the block at this point can be driven on: in
+// every town, the squares included.
+inline bool walkable(float x,float z,int64_t rx=0,int64_t rz=0){
+ resolve(x,rx);resolve(z,rz);
+ const float X=std::floor(x/Tile)*Tile+125,Z=std::floor(z/Tile)*Tile+125;
+ return planFor(rx,rz).cityAt(X,Z)>=0&&X<=31000&&X>=-49000&&std::abs(Z)<=49000;
 }
 // Height of the paving here. The road itself is zero.
 inline float paving(float x,float z,int64_t rx=0,int64_t rz=0){

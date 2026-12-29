@@ -89,6 +89,7 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
       // Along a railing the nose is brought parallel, so one can drive on.
       if(std::abs(side)>.55f&&body.pace()>1.f)heading=rad(heading+sat(-(nx*f+nz*g)*side*-1.f*2.2f,-1.6f,1.6f)*dt);
       escape=side<0?-1.f:side>0?1.f:escape;
+      if(into>6.5f&&w.high-alt>2.4f&&w.low<alt+.6f){const float L=std::max(.01f,std::hypot(ux,uz));Face q;q.any=true;q.x=w.x0+t*ux+.0f;q.z=w.z0+t*uz;q.nx=nx;q.nz=nz;q.low=w.low;q.high=w.high;const bool same=nz*ux-nx*uz>0;q.left=same?t*L:(1-t)*L;q.right=same?(1-t)*L:t*L;if(std::abs(nx*ux+nz*uz)<.03f*L)ram(q,into);}
       if(into>1.8f){touchX=px;touchZ=pz;knock(into,-nx,-nz,true,false,std::abs(side)>.55f?Corner:Thing{});}else if(body.pace()>4.f)scraping=true;
      }
     }

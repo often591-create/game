@@ -10,12 +10,22 @@
 #include <stdexcept>
 namespace Stream {
 constexpr int base[]={0,18,50,162};
-constexpr int boxes[]={2800,480,260};
+constexpr int boxes[]={4000,480,260};
+// Rays meet at most this much of a tile. What is beyond it are levels of trees
+// that are only drawn.
+constexpr int tracedVerts=2800*36;
 constexpr int tileVerts(int lod){return boxes[lod]*36;}
-constexpr int first(int lod){return lod?first(lod-1)+(base[lod]-base[lod-1])*tileVerts(lod-1):0;}
-constexpr int mobileStart=first(3);
+// What rays can meet comes first: the near tiles, what moves, the skyline. A
+// shader may read no more than 128 MiB of one buffer on many phones, so the
+// tiles further away, which are only drawn, lie behind that.
+constexpr int mobileStart=base[1]*tileVerts(0);
 constexpr int dynamicSlots=111360;
 constexpr int maxVertices=mobileStart+2*dynamicSlots;
+constexpr int maxRoad=331200;
+constexpr int readable=maxVertices+maxRoad;
+constexpr int first(int lod){return !lod?0:lod==1?readable:first(lod-1)+(base[lod]-base[lod-1])*tileVerts(lod-1);}
+constexpr int allVertices=first(3);
+static_assert(int64_t(readable)*32<=134217728);
 constexpr float width=250.f;
 struct TileRef {
  int x,z,lod,slot=-1;

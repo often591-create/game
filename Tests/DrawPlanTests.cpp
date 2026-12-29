@@ -31,7 +31,7 @@ void compare(const Stream::Set& live,const Camera& c,const std::vector<Command>&
   assert(emitted<output.size());
   auto cmd=output[emitted++];
   assert(cmd.vertexCount==t.count&&cmd.instanceCount==1&&cmd.firstVertex==t.offset());
-  assert(cmd.firstVertex+cmd.vertexCount<=Stream::mobileStart);
+  assert(cmd.firstVertex+cmd.vertexCount<=Stream::allVertices);
   assert(translate(cmd.firstInstance)==live.dx(t));
   assert(translate(cmd.firstInstance>>8)==live.dz(t));
  }

@@ -183,7 +183,7 @@ static void emit(const Batch& batch,std::vector<V>& out,int detail=1){
 static void generateMesh(const Stream::TileRef& ref,std::vector<V>& out){
  if(Real::here(ref.rx,ref.rz)){Real::mesh(ref,out);return;}
  // The real city needs larger tiles. Here the budget stays what it was.
- constexpr int Room=36000;static_assert(Room<=Stream::tileVerts(0));
+ constexpr int Room=36000;static_assert(Room<=Stream::tracedVerts);
  Batch b; b.reserve(Stream::boxes[ref.lod]);
  generateTile(b,ref.x,ref.z,ref.lod,ref.rx,ref.rz);
  for(auto& v:b)if((v.kind==2||v.kind==10||v.kind==11)&&WorldDetail::district(v.x,v.z,ref.rx,ref.rz)>=0)
@@ -211,7 +211,7 @@ static void generateMesh(const Stream::TileRef& ref,std::vector<V>& out){
  }
  // An unbounded number of seeds can form unusually dense combinations.
  // If required, preserve every road and object but use <=36 vertices each.
- if(out.size()>size_t(Stream::tileVerts(ref.lod))){
+ if(out.size()>size_t(std::min(Stream::tileVerts(ref.lod),Stream::tracedVerts))){
   for(auto& obj:b){
    if(obj.kind==15||obj.kind==9||obj.kind==19)obj.kind=14;
    if(obj.kind==13&&obj.h>32&&obj.w>20)obj.kind=14;

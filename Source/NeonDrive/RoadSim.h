@@ -31,6 +31,9 @@ inline float crushWork(float closing,const Thing& t){
 }
 // How far sheet metal gives for it. The same work on a narrow strip goes deeper.
 // 780 kN per metre of depth and width is what barrier tests of cars come to.
+// What it costs of the hundred points of the car. A wall at 100 km/h takes a
+// quarter; no single crash takes more than half.
+inline float toll(float work){return std::min(45.f,24.f*std::pow(work/540e3f,.75f));}
 inline float crushDepth(float work,float wide,bool side){return std::sqrt(work/((side?430e3f:780e3f)*std::max(.05f,wide)));}
 // A round through the skin: where it came from, in the frame of the car.
 struct Hole {float x=0,y=0,z=0,dx=0,dy=0,dz=0;};
@@ -711,13 +714,19 @@ struct Game {
   return
    !Wild::open(lx+12*std::cos(road),lz-12*std::sin(road),regionX,regionZ)||!Wild::open(lx-12*std::cos(road),lz+12*std::sin(road),regionX,regionZ);
  }
+ // Paving of a town. The squares are as high as they are drawn.
+ float paved(float X,float Z,bool* wet=nullptr)const{
+  if(!WorldDetail::landmark(X,Z,regionX,regionZ))return WorldDetail::paving(X,Z,regionX,regionZ);
+  const float a=std::abs(std::remainder(X,250.f)),b=std::abs(std::remainder(Z,250.f));if(a<10.05f||b<10.05f)return 0;
+  const auto o=Bends::sample(X,Z,regionX,regionZ);return std::max(-.12f,Wild::ground(X+o.x,Z+o.z,regionX,regionZ,wet));
+ }
  // Height of the ground under a point of the straightened world.
  float height(float X,float Z,bool* wet=nullptr)const{
   if(wet)*wet=false;
   if(real())return Real::city().ground(X,Z,alt+.25f).y;
   float off,road,half;roadAt(X,Z,off,road,half,regionX,regionZ);
   if(std::abs(off)<10.05f)return 0;
-  if(!Wild::country(X,Z,regionX,regionZ))return WorldDetail::paving(X,Z,regionX,regionZ);
+  if(!Wild::country(X,Z,regionX,regionZ))return paved(X,Z,wet);
   if(std::abs(off)<10.4f)return 0;
   const auto b=Bends::sample(X,Z,regionX,regionZ);
   return Wild::ground(X+b.x,Z+b.z,regionX,regionZ,wet);
@@ -730,7 +739,10 @@ struct Game {
   dirt+=(soft-dirt)*std::min(1.f,dt*8.f);
   if(std::abs(off)<8.f)return;
   bool wet=false;
-  if(!town){
+  if(town){
+   // The edge of a basin or a dock is where a car stops.
+   bool deep=false;if(WorldDetail::landmark(float(X),float(Z),regionX,regionZ)){paved(float(X),float(Z),&deep);bool was=false;paved(float(sx),float(sz),&was);if(deep&&!was){if(body.pace()>3.f)knock(body.pace()*.5f,std::sin(angle),std::cos(angle));X=sx;Z=sz;body.u*=-.2f;body.w=body.r=0;}}
+  }else{
   const float now=height(float(X),float(Z),&wet);soaked=wet&&soft>0;
   if(std::abs(now-raised)>.12f){hops++;hop=std::min(1.f,.15f+body.pace()/60.f);body.u*=.985f;}
   raised=now;
@@ -769,7 +781,13 @@ struct Game {
      const float side=nx*c-nz*s;
      body.r=body.r*.5f+sat(side*arm*into*.10f,-1.1f,1.1f);
      escape=side<0?-1.f:side>0?1.f:escape;
-     if(into>1.8f){const float size=sat(std::max(t.hw,t.hd),.12f,1.3f);touchX=float(X);touchZ=float(Z);knock(into,-nx,-nz,true,false,Thing{1e9f,size,.6f,1.6f});}else if(body.pace()>4.f)scraping=true;
+     if(into>1.8f){if(t.shape==Wild::Wall&&t.top>2.2f&&into>6.5f){
+      // Which side of it, and where on that side.
+      const float na=nx*t.c-nz*t.s,no=nx*t.s+nz*t.c;const bool ends=std::abs(no)>.98f;
+      if(ends||std::abs(na)>.98f){const float PX=X0+s*arm,PZ=Z0+c*arm,A=PX*t.c-PZ*t.s,O=PX*t.s+PZ*t.c,sign=(ends?no:na)<0?-1.f:1.f;Face q;q.any=true;q.nx=nx;q.nz=nz;q.high=t.top;
+       const float half=ends?t.hw:t.hd,along=sat(ends?A*sign:-O*sign,-half,half),out=(ends?t.hd-std::abs(O):t.hw-std::abs(A));q.x=ox+t.x+PX+nx*out;q.z=oz+t.z+PZ+nz*out;q.left=half+along;q.right=half-along;ram(q,into);}
+     }
+     const float size=sat(std::max(t.hw,t.hd),.12f,1.3f);touchX=float(X);touchZ=float(Z);knock(into,-nx,-nz,true,false,Thing{1e9f,size,.6f,1.6f});}else if(body.pace()>4.f)scraping=true;
     }
     // Rolling against something thin: slip past it to the freer side.
     if(gas&&body.pace()<4.f&&t.hw+t.hd<3.f){
@@ -790,7 +808,7 @@ struct Game {
   if(!Wild::country(float(X),float(Z),regionX,regionZ))soaked=false;else return;
   const float f=std::sin(angle),g=std::cos(angle);
   float high=0;
-  for(int i:{-1,1})for(int j:{-1,1})high+=.25f*WorldDetail::paving(float(X)+f*1.32f*i+g*.80f*j,float(Z)+g*1.32f*i-f*.80f*j,regionX,regionZ);
+  for(int i:{-1,1})for(int j:{-1,1})high+=.25f*paved(float(X)+f*1.32f*i+g*.80f*j,float(Z)+g*1.32f*i-f*.80f*j);
   const float step=std::abs(high-raised);
   if(step>.035f){
    hops++;hop=std::min(1.f,.25f+body.pace()/45.f);
@@ -856,7 +874,7 @@ struct Game {
   fallen[felled++%Posts]=n;
   body.u-=std::copysign(std::min(std::abs(body.u)*.45f,1.4f+.07f*pace),body.u);
   body.r*=.5f;
-  touchX=x+g*b*.8f;touchZ=z-f*b*.8f;knock(std::min(6.5f,2.f+pace*.16f),f,g,true,false,Thing{0.f});if(pace>3.f){dent(f,g,pace,LampPost,x+g*b*.8f,z-f*b*.8f);hurt(crushWork(pace,LampPost)/5200.f);}
+  touchX=x+g*b*.8f;touchZ=z-f*b*.8f;knock(std::min(6.5f,2.f+pace*.16f),f,g,true,false,Thing{0.f});if(pace>3.f){dent(f,g,pace,LampPost,x+g*b*.8f,z-f*b*.8f);hurt(toll(crushWork(pace,LampPost)));}
  }
  float kerbTime=0,kerbSide=0,quiet=0,pushing=0,pinned=0;
 #include "Combat.h"
@@ -871,7 +889,7 @@ struct Game {
   }
   body.car=model;body.u=speed;
   body.rubber=(1.f+.055f*parts.tyres)*(1.f-.27f*dirt);body.keen=1.f+.10f*parts.chassis;
-  const float worn=fragile?.50f+.50f*health/100.f:1.f; // A battered engine pulls less.
+  const float worn=fragile?.72f+.28f*health/100.f:1.f; // A battered engine pulls less.
   const float pull=(1.f+.085f*parts.engine)*worn,reach=1.f+.035f*parts.engine,stopping=car.braking*(1.f+.10f*parts.brakes);
   float thrust=0,stop=0;
   retry=std::max(0.f,retry-dt);
@@ -1044,7 +1062,7 @@ struct Game {
    if(cruise&&!car&&std::hypot(x-bumpX,z-bumpZ)>25.f){nearMiss.bonus(NearMiss::Bump,std::min(160.f,closing*6.f));bumpX=x;bumpZ=z;}
   }
   if(closing>2.f){dent(nx,nz,closing,what,mx<1e8f?mx:x,mz<1e8f?mz:z);if(closing>7.f)scatter(mx<1e8f?mx+nx:x+nx*1.6f,mz<1e8f?mz+nz:z+nz*1.6f,nx,nz,closing,coat);}
-  if(closing>2.5f)hurt(crushWork(closing,what)/5200.f);
+  if(closing>2.5f)hurt(toll(crushWork(closing,what)));
  }
  // Moves a traffic car aside. Its lane position goes along with it, so the
  // driver steers back to the lane afterwards.
@@ -1216,7 +1234,7 @@ struct Game {
 
  void hit(float damage){
   if(inv>0)return;
-  if(cruise){if(armed&&fragile){inv=.6f;hurt(damage*.7f);burst(x,.7f,z,rose);}return;}
+  if(cruise){if(armed&&fragile){inv=.6f;hurt(damage*.35f);burst(x,.7f,z,rose);}return;}
   health=std::max(0.f,health-damage);inv=1.05f;flash=.37f;
   burst(x,.7f,z,rose);
  }
@@ -1296,7 +1314,7 @@ struct Game {
      continue;
     }else if(cruise&&!launchTest&&inv<=0&&speed-e.speed*std::cos(e.dir-track)>6.f){
      // Free drive has no damage. A collision costs speed, and sends the other flying.
-     const float met=speed-e.speed*std::cos(e.dir-track);nearMiss.smash(met);dent(dx,dz,met,Bumper,x,z);mark(e,e.x,e.z,-dx,-dz,met,Bumper);scatter(x+dx*2.2f,z+dz*2.2f,dx,dz,met,coat);hurt(crushWork(met,Bumper)/5200.f);inv=1.f;flash=.3f;speed*=.55f;boosting=false;
+     const float met=speed-e.speed*std::cos(e.dir-track);nearMiss.smash(met);dent(dx,dz,met,Bumper,x,z);mark(e,e.x,e.z,-dx,-dz,met,Bumper);scatter(x+dx*2.2f,z+dz*2.2f,dx,dz,met,coat);hurt(toll(crushWork(met,Bumper)));inv=1.f;flash=.3f;speed*=.55f;boosting=false;
      burst(e.x,.7f,e.z,rose);
      if(trafficLevel==3)continue;
     }else if(trafficLevel==3)continue;
@@ -1376,6 +1394,18 @@ struct Game {
  // tens of metres long, and every ray near it would have to look at it.
  void flying(Batch& out)const{
   out.clear();
+  // Rubble below broken walls, the newest first. It falls when the wall breaks.
+  int left=96;for(size_t turn=0;turn<breaches.size()&&left>0;turn++){
+   const auto& b=breaches[(size_t(broke)+breaches.size()*2-1-turn)%breaches.size()];if(b.age>1e3f||std::hypot(b.x-x,b.z-z)>90.f||b.w<=0)continue;
+   const float lift=real()?alt:0.f,tx=b.nz,tz=-b.nx;const int n=std::min(left,int(9+b.w*4.5f));left-=n;
+   for(int i=0;i<n;i++){
+    uint32_t h=b.seed*2654435761u+uint32_t(i)*0x9E3779B9u;auto u=[&]{h^=h<<13;h^=h>>17;h^=h<<5;return float(h>>8)/16777216.f;};u();u();
+    const float size=(.14f+.36f*u()*u())*(b.w>4?1.4f:1.f),flat=.45f+.4f*u(),a=u()*6.28f,side=(u()+u()-1.f)*b.w*.62f,away=.12f+u()*u()*(.5f+.32f*b.w),from=b.y+(u()-.5f)*b.h*.8f,rest=b.floor+size*flat*.42f+std::max(0.f,.34f-away*.45f)*u()*.8f;
+    const float t=b.age,fall=from+.8f*t-4.9f*t*t,y=std::max(rest,fall),go=sat(t*2.2f);
+    const uint32_t tone[]={0x8d857a,0x9b9387,0x7a4a3a,0x86503d,0xa39c90,0x6e6a64};
+    box(out,b.x+tx*side+b.nx*(.05f+away*go),y-lift,b.z+tz*side+b.nz*(.05f+away*go),size,size*flat,size*(.7f+.6f*u()),tone[int(u()*5.99f)],0,a+(y>rest?t*7.f:0.f),(u()-.5f)*.9f);
+   }
+  }
   for(const auto& q:shards)if(q.life>0)box(out,q.x,q.y-(real()?alt:0.f),q.z,q.w,q.h,q.d,q.rgb,0,q.a,q.b);
   const float dx=std::sin(angle),dz=std::cos(angle);
   if(laser>0&&armed)for(int s:{-1,1}){

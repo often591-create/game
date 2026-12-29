@@ -2,7 +2,17 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.55（開發中，尚未發布）
+## 原生 Vulkan 0.56（開發中，尚未發布）
+
+- 建築可以撞破：破洞大小依撞擊速度與可用牆面決定，看得到磚牆斷面、裂痕與室內，並有瓦礫與揚塵；火箭會炸出更大的洞。隧道內壁除外。
+- 舊地圖四座城市的地標廣場開放駕駛，不再被看不見的界線擋住；水池與碼頭邊會停下。
+- 車體更耐撞：時速一百公里正面撞牆約損失四分之一，單次撞擊最多不到一半；五秒沒有受損會慢慢自動修復。
+- 車流需要更多機槍子彈才會報廢；火箭對自己的傷害減半。
+- 舊地圖的子彈與火箭現在會打在實際的建築上。
+- 重慶：路邊與廣場的樹靠近時都有完整的樹幹與葉子（先前每格約有七成沒有）。
+- 頂點記憶體重新排列，著色器讀取範圍維持在 128 MiB 以內。
+
+## 原生 Vulkan 0.55
 
 - 新增「按鍵配置」：每顆駕駛按鍵與方向鍵都能拖動、縮放並記住，可隨時恢復預設。
 - 火箭威力提高：十二公尺內的車輛全毀並被炸飛翻滾，二十公尺內會被推開受損，附近的燈柱與樹倒下；加上火球、衝擊波揚塵與地面焦痕。

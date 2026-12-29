@@ -61,5 +61,32 @@ int main(){
   kills+=g->kills;blasts+=g->blasts;
  }
  std::printf("%.1f km of fighting, %d kills, %d explosions\n",km,kills,blasts);CHECK(kills>40&&km>10);
+ // The squares in the middle of the towns are open ground up to their buildings,
+ // walls there and in the real city give way, and nobody is ever stuck for good.
+ {
+  int holes=0,runs=0,inside=0;float longest=0,lowest=1,highest=0;
+  for(int seed=0;seed<48;seed++){
+   const bool city=seed%6==5;auto g=std::make_unique<Game>();Rng r{uint32_t(seed*131+7)};
+   if(city)g=fresh(true,seed%13);
+   else{
+    g->reset();g->cruise=g->loose=true;g->trafficLevel=1;const auto& t=WorldDetail::planFor(0,0).cities[seed%4];const float wide=seed%4==0?230.f:480.f;
+    g->teleport(t.x+250.f*std::round((r.next()-.5f)*2*wide/250.f)+2.f,t.z+(r.next()-.5f)*2*wide,0);
+   }
+   g->fragile=true;float still=0,steer=0;const int before=g->broke;
+   for(int i=0;i<60*60;i++){
+    if(i%70==0)steer=(r.next()-.5f)*2.2f;
+    const bool back=still>1.5f;g->loose=true;g->step(H,back?-steer:steer,!back,back,false);
+    CHECK(std::isfinite(g->x+g->z+g->body.u+g->heading)&&g->health>=0&&g->health<=100);
+    still=g->body.pace()<.6f&&g->stall<=0?still+H:back&&still<4.f?still+H:0.f;longest=std::max(longest,still);
+    if(!city){inside+=WorldDetail::landmark(g->x,g->z,g->regionX,g->regionZ);const float h=g->height(g->x,g->z);if(WorldDetail::landmark(g->x,g->z,g->regionX,g->regionZ)){lowest=std::min(lowest,h);highest=std::max(highest,h);}}
+    for(const auto& b:g->breaches)if(b.age<1e3f&&b.w>0)CHECK(std::isfinite(b.x+b.y+b.z)&&b.w>.8f&&b.w<8.f&&b.h>.8f&&b.h<6.f&&std::abs(std::hypot(b.nx,b.nz)-1.f)<.01f&&b.y>b.floor);
+   }
+   holes+=g->broke-before;runs++;
+  }
+  std::printf("%d drives, %d broken walls, %.0f min on squares, height %.2f to %.2f, longest standstill %.1f s\n",runs,holes,inside/3600.f,lowest,highest,longest);
+  CHECK(holes>40&&inside>3600&&longest<12.f);
+ }
+ // Even at full speed no wall finishes a car that was whole, and it mends.
+ {auto g=fresh(false,2);g->fragile=true;g->knock(60.f,0,1);CHECK(g->health>=50&&g->health<70);for(int i=0;i<60*40;i++){g->loose=true;g->quiet=1;g->body.u=0;g->step(H,0,false,true,false);if(g->impacts>1)break;}CHECK(g->health>50);}
  std::puts("combat ok");
 }

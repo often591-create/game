@@ -297,6 +297,9 @@ inline float houseAt(const City& c,float x,float z){
  }
  (void)crossings;return best;
 }
+// Vertices of a tree with light leaves, and at most with all of them.
+constexpr int LightCost=3+36+7*(18+17*6);
+inline size_t fineCost(float size){const float h=size*1.15f;return size_t(3+36+7*(18+6*std::clamp(int(26.f*h*h/30.f),26,64)));}
 struct Tree {P3 at;float size;uint32_t seed;int fine;float road=0;};
 constexpr float Deep=30.f;
 inline void furnish(Painter& p,const City& c,const Seg& s,std::vector<Tree>* trees){
@@ -437,7 +440,7 @@ inline void earth(Painter& p,const City& c,int ix,int iz,int lod){
 }
 inline void mesh(const Stream::TileRef& ref,std::vector<V>& out){
  out.clear();const auto& c=city();Painter p{out,ref.x*Stream::width,ref.z*Stream::width};
- const size_t room=size_t(Stream::tileVerts(ref.lod));
+ const size_t room=size_t(Stream::tileVerts(ref.lod)),shared=std::min(room,size_t(Stream::tracedVerts)); // Only the first part can be traced.
  const float x=p.ox+125,z=p.oz+125;
  if(!c.ready||x<c.x0||z<c.z0||x>c.X1()||z>c.Z1()){
   // Past the edge of the map the river goes on.
@@ -446,7 +449,7 @@ inline void mesh(const Stream::TileRef& ref,std::vector<V>& out){
  static const Share share(c);
  earth(p,c,ref.x,ref.z,ref.lod);
  std::vector<V> kept=std::move(out),part;out.clear();
- auto add=[&](auto&& draw){part.clear();Painter q{part,p.ox,p.oz};draw(q);if(kept.size()+part.size()>room)return false;kept.insert(kept.end(),part.begin(),part.end());return true;};
+ size_t limit=shared;auto add=[&](auto&& draw){part.clear();Painter q{part,p.ox,p.oz};draw(q);if(kept.size()+part.size()>limit)return false;kept.insert(kept.end(),part.begin(),part.end());return true;};
 // Order matters: when a tile runs full, trees are what is left out.
  const auto r=share.segs.find(Share::key(ref.x,ref.z));
  if(r!=share.segs.end())for(const auto& s:r->second){
@@ -485,7 +488,12 @@ std::vector<Tree> trees;
   if(c.blocks(x,y,z,11.f,2.5f)||roadside(c,x,z,y)<(park?3.5f:7.f)||houseAt(c,x,z)<3.6f)continue;
   const float size=6.f+4.5f*float(h>>18&15)/15.f;
   if(ref.lod){if(!add([&](Painter& q){tree(q,{x,y,z},size,h,0);}))break;}
-  else{const float road=roadside(c,x,z,y);trees.push_back({{x,y,z},size,h,3,road});}
+  else{
+   // A square or a lawn can be driven on, however far the street is: only
+   // slopes are left to the woods. Trees on the flat come after those at a street.
+   float gx=0,gz=0;c.terrain(x,z,&gx,&gz);const float road=roadside(c,x,z,y);
+   trees.push_back({{x,y,z},size,h,3,std::hypot(gx,gz)<.22f?std::min(road,9.f):road});
+  }
  }
  // Rays, and everything up to the first near tree, see the middle level. What
  // comes after it is only ever drawn, never traced.
@@ -493,10 +501,17 @@ std::vector<Tree> trees;
  // street comes near, the light version does at any distance.
  std::stable_sort(trees.begin(),trees.end(),[](const Tree& a,const Tree& b){return a.road<b.road;});
  size_t n=0;while(n<trees.size()&&trees[n].road<Deep)n++;
- size_t cost=0;for(const auto& t:trees)cost+=t.road<Deep?600:123;while(n&&kept.size()+cost>room){n--;cost-=477;} // A full tile gets fewer levels.
+ size_t cost=0;for(const auto& t:trees)cost+=t.road<Deep?600:123;while(n&&kept.size()+cost>shared){n--;cost-=477;} // A full tile gets fewer levels.
  for(size_t i=0;i<trees.size();i++){const auto& t=trees[i];if(!add([&](Painter& q){if(i<n)levelled(q,t.at,t.size,t.seed,1,Level::Mid);else if(i&1)levelled(q,t.at,t.size,t.seed,0,Level::Thin);else tree(q,t.at,t.size,t.seed,0);}))break;}
+ limit=room;
  for(size_t i=0;i<n;i++)if(!add([&](Painter& q){const auto& t=trees[i];levelled(q,t.at,t.size,t.seed,0,Level::Far);}))break;
- for(size_t i=0;i<n;i++)if(!add([&](Painter& q){const auto& t=trees[i];levelled(q,t.at,t.size,t.seed,t.fine,Level::Near);}))break;
+ // Every tree gets a near level. Those next to the road have all their leaves,
+ // as many of them as still leave enough for a lighter crown on the others.
+ size_t full=0;{
+  const size_t left=room-std::min(room,kept.size());size_t used=0;
+  while(full<n){const size_t more=fineCost(trees[full].size);if(used+more+(n-full-1)*size_t(LightCost)>left)break;used+=more;full++;}
+ }
+ for(size_t i=0;i<n;i++)if(!add([&](Painter& q){const auto& t=trees[i];levelled(q,t.at,t.size,t.seed,i<full?t.fine:2,Level::Near);}))break;
  out=std::move(kept);
 }
 }}

@@ -175,7 +175,7 @@ struct Renderer {
  size_t instanceOffset=0;
  std::array<VkAccelerationStructureInstanceKHR,rtCapacity> scene{};
  uint32_t fixedCount=0;
- static constexpr uint32_t maxRoad=331200;
+ static constexpr uint32_t maxRoad=Stream::maxRoad;static_assert(sizeof(V)==32);
  Acc blas[Stream::base[1]],vehicles,tlas,distant[(maxRoad+Stream::tileVerts(0)-1)/Stream::tileVerts(0)];int distantCount=0;bool distantReady=false;
  bool rt=false;std::string model;
  PFN_vkGetBufferDeviceAddress addressOf{};
@@ -344,9 +344,9 @@ struct Renderer {
   instances=buffer(2*instanceStride+15,VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR|VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,true);
   instanceOffset=(16-(addr(instances)&15))&15;
   VkDeviceSize bytes=configure(tlas,topGeometry(),rtCapacity,true);
-  static_assert(Stream::maxVertices+maxRoad<(1u<<24));
+  static_assert(Stream::allVertices<(1<<24));
   bytes=std::max(bytes,configure(vehicles,triangles(0,Stream::dynamicSlots),Stream::dynamicSlots/3,true));
-  constexpr uint32_t maxCount=Stream::tileVerts(0);
+  constexpr uint32_t maxCount=Stream::tracedVerts;
   for(auto& a:blas)bytes=std::max(bytes,configure(a,triangles(0,maxCount),maxCount/3,true));
   VkPhysicalDeviceAccelerationStructurePropertiesKHR asp{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
   VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};props.pNext=&asp;vkGetPhysicalDeviceProperties2(gpu,&props);
@@ -648,7 +648,7 @@ struct Renderer {
    CK(vkAllocateDescriptorSets(dev,&alloc,&rtSet));
    VkDescriptorImageInfo imageInfo{cloudSampler,clouds.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
    VkWriteDescriptorSetAccelerationStructureKHR as{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR};as.accelerationStructureCount=1;as.pAccelerationStructures=&tlas.h;
-   VkDescriptorBufferInfo sb{town.b,0,VK_WHOLE_SIZE};
+   VkDescriptorBufferInfo sb{town.b,0,VkDeviceSize(Stream::readable)*sizeof(V)};
    VkDescriptorImageInfo beamInfo{cloudSampler,beam.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
    VkDescriptorImageInfo erosionInfo{cloudSampler,erosion.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
    VkDescriptorImageInfo lightInfo{cloudSampler,lightField.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
@@ -775,7 +775,7 @@ struct Renderer {
   VkCommandPoolCreateInfo cp{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};cp.queueFamilyIndex=family;cp.flags=VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;CK(vkCreateCommandPool(dev,&cp,nullptr,&pool));
   VkCommandBufferAllocateInfo ca{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};ca.commandPool=pool;ca.commandBufferCount=1;ca.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY;for(auto& f0:flight)CK(vkAllocateCommandBuffers(dev,&ca,&f0.commands));
   auto usage=VK_BUFFER_USAGE_VERTEX_BUFFER_BIT|(rt?(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT|VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR):0);
-  town=buffer((Stream::maxVertices+maxRoad)*sizeof(V),usage,true);
+  town=buffer(VkDeviceSize(Stream::allVertices)*sizeof(V),usage,true);
   initDrawBatch();
   vertices.reserve(Stream::dynamicSlots);
   glows.reserve(32768);
@@ -1533,6 +1533,7 @@ struct Renderer {
     for(size_t i=glow;i<glows.size();i++)lift(glows[i]);
    }
   }
+  if(!preview&&!touring){const float eye[3]={view.x-8.f*sa,(real?view.lift:0.f)+3.2f,view.z-8.f*ca};const size_t before=glows.size();WarPaint::wounds(view,glows,eye);const size_t room=size_t(Stream::dynamicSlots)-std::min<size_t>(Stream::dynamicSlots,vertices.size()+extras.size()+before+600);if(glows.size()-before>room)glows.resize(before+room/6*6);}
   if(!preview&&!touring&&(sim.armed||sim.fragile)){const float eye[3]={view.x-8.f*sa,(real?view.lift:0.f)+3.2f,view.z-8.f*ca};const size_t before=glows.size();WarPaint::fire(view,glows,eye,view.lift,mount);
    const size_t room=size_t(Stream::dynamicSlots)-std::min<size_t>(Stream::dynamicSlots,vertices.size()+extras.size()+before+600);if(glows.size()-before>room)glows.resize(before+room/6*6);}
   const size_t loose=glows.size();

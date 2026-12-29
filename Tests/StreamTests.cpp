@@ -25,7 +25,7 @@ static void budgets(){
 }
 int main(){
  static_assert(width==Tile);
- std::printf("vertex allocation %.2f MiB, including staging and dynamic vertices\n",maxVertices*sizeof(V)/1048576.);
+ std::printf("vertex allocation %.2f MiB, including staging and dynamic vertices\n",size_t(allVertices)*sizeof(V)/1048576.);
  Cache<V> cache{generateMesh};
  int peak=0,commit=0,writes=0;
  TileRef stored[base[3]]{};
@@ -33,7 +33,7 @@ int main(){
   int detail=0;
   bool swapped=cache.advance(x,z,speed,angle,jump,[&](const TileRef& ref,const std::vector<V>& vertices){
    for(const auto& old:cache.live.chunks)assert(ref.slot!=old.slot);
-   assert(ref.offset()+ref.count<=mobileStart&&ref.count==vertices.size());
+   assert(ref.offset()+ref.count<=allVertices&&(ref.lod?ref.offset()>=uint32_t(readable):ref.offset()+ref.count<=mobileStart)&&ref.count==vertices.size());
    if(ref.lod==0)detail++;
    stored[ref.slot]=ref;writes++;
   },rx,rz);
