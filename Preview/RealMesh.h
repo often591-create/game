@@ -274,7 +274,7 @@ inline void tree(Painter& p,P3 q,float size,uint32_t seed,int detail){
 // comes first, so all of a tree changes over at one distance.
 struct Level {static constexpr uint32_t Near=0x100,Mid=0x200,Far=0x400,Foot=0x800,Thin=0x1000;};
 inline void levelled(Painter& p,P3 q,float size,uint32_t seed,int detail,uint32_t level){
- for(int i=0;i<3;i++)p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,0,0,1,0,9|level|Level::Foot});
+ for(int i=0;i<3;i++)p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,seed,size,float(detail),1,9|level|Level::Foot});
  const size_t from=p.out.size();tree(p,q,size,seed,detail);
  for(size_t i=from;i<p.out.size();i++)p.out[i].kind|=level;
 }
@@ -312,7 +312,8 @@ inline void furnish(Painter& p,const City& c,const Seg& s,std::vector<Tree>* tre
    const float out=half+(light?e.bridge()?.62f:.5f:1.25f);const P3 q{m.x+rx*out*side,m.y+.1f,m.z+rz*out*side};
    if(c.blocks(q.x,q.y,q.z,light?9.f:7.f,light?.2f:.6f)||(light&&c.blocks(q.x-rx*2.6f*side,q.y+7.f,q.z-rz*2.6f*side,2.4f,.2f))||houseAt(c,q.x,q.z)<(light?.5f:1.9f))continue;
    if(!e.bridge()&&std::abs(c.terrain(q.x,q.z)-m.y)>1.6f&&!light)continue;
-   if(light)lamp(p,q,rx,rz,float(side),e.bridge());
+   // An empty triangle at the foot tells the renderer what stands here.
+   if(light){for(int i=0;i<3;i++)p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,uint32_t(e.bridge()),rx,rz,2.f*side,Level::Foot});lamp(p,q,rx,rz,float(side),e.bridge());}
    else trees->push_back({q,5.4f,uint32_t(n*7919+side*131+s.edge*2713)*2654435761u>>8,3});
   }
  }
@@ -468,7 +469,7 @@ std::vector<Tree> trees;
  // asphalt, kerbs, lamps and water; drawn as they come, every few triangles
  // would switch the state of the GPU, which costs far more than they do.
  {
-  auto family=[](uint32_t k){return k==31||k==2||k==10||k==11?2:k==12||k==4||k==5||k==7?1:0;}; // As in Visibility::material.
+  auto family=[](uint32_t k){k&=0xffu;return k==31||k==2||k==10||k==11?2:k==12||k==4||k==5||k==7?1:0;}; // As in Visibility::material.
   out.clear();out.reserve(kept.size());
   for(int f=0;f<3;f++)for(size_t i=0;i+2<kept.size();i+=3)if(family(kept[i].kind)==f)out.insert(out.end(),kept.begin()+i,kept.begin()+i+3);
   kept.swap(out);out.clear();

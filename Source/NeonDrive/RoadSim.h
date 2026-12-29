@@ -1,6 +1,7 @@
 #pragma once
 #include "NearMiss.h"
 #include "World.h"
+#include <vector>
 #include <array>
 #include "Bends.h"
 #include "Wild.h"
@@ -1234,7 +1235,7 @@ struct Game {
   int target=-1;
   float closest=160;
   if(armed||fragile)fight(dt);else for(auto& f:fires)f.age+=dt;
-  tumble(dt);
+  tumble(dt);if(loose)standing();
   if(real()){realTraffic(dt);if(cruise)nearMiss.tick(dt);return;}
   neighbours();
   for(int i=0;i<activeCount();i++){

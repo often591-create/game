@@ -34,6 +34,7 @@ using namespace ND;
 #include "RoadMemory.h"
 #include "Walkers.h"
 #include "WarPaint.h"
+#include "Toppled.h"
 #include "Storm.h"
 #include "Felled.h"
 #include "../Source/NeonDrive/Race.h"
@@ -188,7 +189,7 @@ struct Renderer {
  int weather=0;
  Tour tour;
  bool touring=false,restoreCity=false,lastPreview=false;
- int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;WarPaint::Mount mount;WarPaint::Pressed ownPress;std::array<WarPaint::Pressed,Game::Count> pressed;float barrels=0,barrelRate=0;float realPitch=0,zoomSpeed=0,surge=0,rush=0,punch=0,punchRate=0;int zoomShifts=-1,zoomUps=0;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
+ int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;Toppled toppled;WarPaint::Mount mount;WarPaint::Pressed ownPress;std::array<WarPaint::Pressed,Game::Count> pressed;float barrels=0,barrelRate=0;float realPitch=0,zoomSpeed=0,surge=0,rush=0,punch=0,punchRate=0;int zoomShifts=-1,zoomUps=0;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
  // The look of the player's car: parts, paint and the lights below it.
  uint32_t paint=0,underglow=0;uint32_t stockPaint[16]{};
  float sinceSaved=0;bool wasMeasured=false;
@@ -1201,6 +1202,7 @@ struct Renderer {
     sim.armed=war;sim.fragile=frail;
    }else if(preview&&sim.fragile)sim.repair();
    sim.trigger=war&&(keys&tw_neondrive_Main_GUN);sim.launch=war&&(keys&tw_neondrive_Main_ROCKET);}
+  sim.stands=nullptr;if(sim.real()&&!touring){toppled.gather(cache.live);sim.stands=&toppled.stands;}
   if(!paused&&!bench){
    peopleClock+=std::min(elapsed,.12f);
    storm.tick(std::min(elapsed,.12f),touring||powerRun?0.f:Wetness::rainfall(weather,skyTime));
@@ -1251,6 +1253,16 @@ struct Renderer {
    }
    if(rt&&rays&&(refresh||command==4)){syncPrevious();commitRoute();}
   }
+  // The same for the lamps and trees of the real city.
+  bool broken=false;
+  if(sim.stands){
+   for(size_t i=0;i<toppled.stands.size();i++)if(toppled.stands[i].gone&&!toppled.stale){
+    const auto [slot_,index]=toppled.where[i];const auto& p=toppled.tiles[slot_][index];if(toppled.gone.count(Toppled::key(p.x,p.z)))continue;
+    for(const auto& t:cache.live.chunks)if(!t.lod&&t.slot==slot_){syncPrevious();Toppled::empty((V*)town.ptr+t.offset(),p,t.x*Stream::width,t.z*Stream::width);dirty[slot_]=true;broken=true;}
+    toppled.fell(p,toppled.stands[i]);
+   }
+   if(!paused)toppled.tick(std::min(elapsed,.12f));
+  }
   bool changed=!touring&&cache.advance(sim.x,sim.z,sim.speed,sim.angle,travel||timed||visiting||exploring||command==tw_neondrive_Main_POWER_RUN||command==tw_neondrive_Main_POWER_END,[this,&syncPrevious](const Stream::TileRef& t,const std::vector<V>& data){
    syncPrevious();
    const V* from=data.data();std::vector<V> altered;
@@ -1263,11 +1275,19 @@ struct Renderer {
    if(!altered.empty())from=altered.data();
    tileBounds[t.slot].build(altered.empty()?data:altered);
    {V* to=(V*)town.ptr+t.offset();for(size_t i=0;i<data.size();i++){V v=from[i];v.kind&=0xffu;to[i]=v;}}
+   if(!t.lod){
+    if(t.rx==Real::Region){
+     const float ax=t.x*Stream::width,az=t.z*Stream::width;toppled.list(t.slot,data,ax,az);
+     for(const auto& p:toppled.tiles[t.slot])if(toppled.gone.count(Toppled::key(p.x,p.z)))Toppled::empty((V*)town.ptr+t.offset(),p,ax,az);
+    }else toppled.tiles[t.slot].clear();
+   }
    if(rt&&!t.lod){
     if(rays)configure(blas[t.slot],triangles(t.offset(),t.count),t.count/3,false);
     dirty[t.slot]=!rays;
    }
   },sim.regionX,sim.regionZ);
+  if(changed)toppled.stale=true;
+  changed|=broken;
   // Posts that were just hit leave the street, and return lying down.
   if(!touring&&!paused){
    const bool settled=felled.tick(std::min(elapsed,.12f),sim);
@@ -1470,6 +1490,7 @@ struct Renderer {
    if(vertices.size()+f.mesh.size()+60000<size_t(Stream::dynamicSlots))
     Felled::draw(f,post,ox+cache.live.dx(cell),oz+cache.live.dz(cell),vertices);
   }
+  if(real)toppled.draw(vertices,size_t(Stream::dynamicSlots)*6/10);
   // People fill whatever the cars leave free in this frame's buffer.
   if(!preview&&!touring&&sim.cruise&&!measured){
    size_t bent=0;for(int k=0;k<shown;k++)bent+=view.cars[visible[k].id].marked&&visible[k].range2<8100.f;

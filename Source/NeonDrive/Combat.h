@@ -13,6 +13,10 @@ uint32_t coat=0xb9bdc4;        // The player's paint, told by the renderer.
 // Broken off: trim, glass and strips of bodywork that tumble along the road.
 struct Shard {float x=0,y=0,z=0,vx=0,vy=0,vz=0,a=0,b=0,va=0,vb=0,w=0,h=0,d=0,life=0;uint32_t rgb=0;};
 std::array<Shard,40> shards{};uint32_t broken=0;
+// Lamps and trees by the streets of the real city, listed by the renderer.
+// The game breaks them, the picture lets them fall.
+struct Stand {float x=0,y=0,z=0,r=.1f,size=1;bool tree=false,gone=false;float wear=0,dx=0,dz=1,push=0;};
+std::vector<Stand>* stands=nullptr;
 static constexpr float Tough=5.f; // Rounds a car takes.
 float floorAt(float X,float Z,float near)const{return real()?Real::city().ground(X,Z,near+1.f,2.f).y:0.f;}
 void repair(){health=100;stall=0;dented=0;touchX=touchZ=1e9f;for(auto& d:dents)d=Dent{};}
@@ -120,12 +124,41 @@ void explode(float X,float Y,float Z){
  }
  if(!real())for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)WorldDetail::posts(X+i*4.f,Z+j*4.f,regionX,regionZ,[&](float dx,float dz,const WorldDetail::PostRef& p){
   const float ax=dx+i*4.f,az=dz+j*4.f,l=std::hypot(ax,az);if(l<7.f)topple(p,ax/std::max(.1f,l),az/std::max(.1f,l));});
+ if(real()&&stands)for(auto& t:*stands)if(!t.gone){const float ax=t.x-X,az=t.z-Z,l=std::hypot(ax,az);if(l<(t.tree?6.f:8.f)&&std::abs(t.y-Y)<6.f)snap(t,ax/std::max(.1f,l),az/std::max(.1f,l),14.f-l,t.tree?50.f:40.f);}
  // Too close is too close.
  const float px=x-X,pz=z-Z,d=std::hypot(px,pz);
  if(d<8.f&&std::abs((real()?alt:0.f)-Y)<5.f){
   const float n=1.f/std::max(.3f,d),s=std::sin(angle),c=std::cos(angle),k=(8.f-d)*.8f;
   body.u+=(px*n*s+pz*n*c)*k;body.w+=(px*n*c-pz*n*s)*k*.5f;impact=.35f;flash=.25f;
   dent(-px*n,-pz*n,14.f-d,{700.f,.8f,.65f,.9f},x,z);hurt(30.f*(1.f-d/8.f));
+ }
+}
+void snap(Stand& t,float dx,float dz,float push,float points){
+ t.gone=true;t.dx=dx;t.dz=dz;t.push=push;if(cruise)nearMiss.bonus(NearMiss::Boom,points);
+ burst(t.x,t.y-alt+.4f,t.z,t.tree?0x6fa04a:sun,8);
+}
+// The car against what stands beside the street.
+void standing(){
+ if(!stands||!real())return;
+ const float s=std::sin(heading),c=std::cos(heading);
+ for(auto& t:*stands){
+  if(t.gone)continue;const float X=t.x-x,Z=t.z-z;if(X*X+Z*Z>7.f||std::abs(t.y-alt)>1.8f)continue;
+  const float f=X*s+Z*c,r=X*c-Z*s,L=2.14f+t.r,W=.98f+t.r;if(std::abs(f)>L||std::abs(r)>W)continue;
+  const float vX=body.u*s+body.w*c,vZ=body.u*c-body.w*s;
+  const bool end=L-std::abs(f)<W-std::abs(r);float nx=end?s*(f<0?-1.f:1.f):c*(r<0?-1.f:1.f),nz=end?c*(f<0?-1.f:1.f):-s*(r<0?-1.f:1.f);
+  const float into=vX*nx+vZ*nz;if(into<=0&&!(end?L-std::abs(f)>.05f:W-std::abs(r)>.05f))continue;
+  // A lamp post shears off its bolts. A trunk breaks if it is thin enough for the speed.
+  const Thing what=t.tree?Thing{1e9f,std::max(.10f,t.r),.6f,1.7f}:LampPost;const float needs=t.tree?6.f+t.size*1.35f:3.2f;
+  touchX=x+s*sat(f,-1.7f,1.7f)*.8f+c*sat(r,-.7f,.7f);touchZ=z+c*sat(f,-1.7f,1.7f)*.8f-s*sat(r,-.7f,.7f);
+  if(into>needs){
+   const float left=std::sqrt(std::max(.04f,1.f-(needs*needs*(t.tree?.9f:.6f))/(into*into)));
+   snap(t,nx,nz,into,t.tree?60.f:40.f);knock(into*(t.tree?.8f:1.f),nx,nz,true,false,what);
+   body.u*=left;body.w*=left;speed=body.u;hops++;hop=std::min(1.f,.4f+into/40.f);
+  }else{
+   const float back=end?L-std::abs(f):W-std::abs(r);sx-=nx*back;sz-=nz*back;x=float(sx);z=float(sz);
+   if(into>1.5f)knock(into,nx,nz,true,false,what);touchX=touchZ=1e9f;
+   if(into>0){const float ax=vX-nx*into*1.08f,az=vZ-nz*into*1.08f;body.u=ax*s+az*c;body.w=(ax*c-az*s)*.6f;speed=body.u;if(!end)scraping=body.pace()>4.f;}
+  }
  }
 }
 void fight(float dt){
@@ -147,7 +180,9 @@ void fight(float dt){
     if(e.type==1){if(--e.hp<=0){kills++;if(cruise)nearMiss.boom(250.f);blast(e.x,up,e.z,1.f);e.type=3;e.hp=-4;}}
     else{pierce(e,x+s*2.1f,base+muzzle,z+c*2.1f);if((e.harm+=1.f)>=Tough)ruin(e,s,c,5.f);}
    }else{
-    const float d=std::min(90.f,reachTo(x,base+1.1f,z,s,c,90.f));aimX=x+s*d;aimZ=z+c*d;aimY=1.1f;
+    float d=std::min(90.f,reachTo(x,base+1.1f,z,s,c,90.f));
+    if(stands&&real()){Stand* hit=nullptr;for(auto& q:*stands){if(q.gone)continue;const float X=q.x-x,Z=q.z-z,on=X*s+Z*c;if(on<3||on>=d||std::abs(X*c-Z*s)>.45f+on*.012f||std::abs(q.y-base)>3.f+on*.1f)continue;d=on;hit=&q;}
+     if(hit){burst(hit->x-s*.3f,hit->y-base+1.2f,hit->z-c*.3f,hit->tree?0xb8925au:sun,3);if((hit->wear+=1.f)>=(hit->tree?9.f:5.f))snap(*hit,s,c,6.f,40.f);}}aimX=x+s*d;aimZ=z+c*d;aimY=1.1f;
     if(d<89.f)burst(aimX-s*.3f,1.1f,aimZ-c*.3f,sun,3);
     else if(!real())for(int k=1;k<9;k++){bool hit=false;const float o=k*7.f;WorldDetail::posts(x+s*o,z+c*o,regionX,regionZ,[&](float dx,float dz,const WorldDetail::PostRef& p){
      if(hit||p.solid||down(p)||std::abs(dx*c-dz*s)>.55f)return;hit=true;burst(x+s*o+dx,1.2f,z+c*o+dz,sun,8);topple(p,s,c);});if(hit)break;}

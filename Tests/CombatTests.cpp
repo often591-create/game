@@ -37,6 +37,16 @@ int main(){
   std::printf("city %d damage %d: lowest %.0f, finished %d times\n",city,on,low,broken);
   if(on)CHECK(low==0&&broken>0&&back);else CHECK(low==100&&broken==0&&g->dented==0);
  }
+ // What stands beside the street in the real city: fast enough it breaks, slowly
+ // it stops the car, and either way nobody ends up inside it.
+ for(int tree=0;tree<2;tree++)for(float v:{2.f,6.f,14.f,30.f}){
+  auto g=fresh(true,7);for(auto& e:g->cars){e=Entity{};e.hp=-999;}g->fragile=true;const float s=std::sin(g->angle),c=std::cos(g->angle);
+  std::vector<Game::Stand> list(1);auto& t=list[0];t.x=g->x+s*9;t.z=g->z+c*9;t.y=g->alt;t.tree=tree;t.r=tree?.19f:.085f;t.size=tree?5.4f:7.6f;g->stands=&list;
+  g->body=Chassis{};g->body.car=g->model;g->body.u=g->speed=v;const bool breaks=v>(tree?13.3f:3.2f);
+  for(int i=0;i<400;i++){g->loose=true;g->step(H,0,i<200&&v<7&&g->body.u<v,false,false);if(!t.gone){const float X=t.x-g->x,Z=t.z-g->z,f=std::abs(X*std::sin(g->angle)+Z*std::cos(g->angle)),r=std::abs(X*std::cos(g->angle)-Z*std::sin(g->angle));CHECK(f>1.9f||r>.8f);}}
+  std::printf("%s at %.0f m/s: %s, health %.0f\n",tree?"tree":"lamp",v,t.gone?"down":"stands",g->health);
+  if(breaks)CHECK(t.gone);if(v>13&&!breaks)CHECK(!t.gone);if(v<3&&tree)CHECK(!t.gone);
+ }
  // Wild minutes with everything on: nothing breaks, nobody is stuck, wrecks go away.
  int kills=0,blasts=0;double km=0;
  for(int seed=0;seed<16;seed++){

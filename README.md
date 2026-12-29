@@ -2,7 +2,11 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.53（開發中，尚未發布）
+## 原生 Vulkan 0.54（開發中，尚未發布）
+
+- 重慶的路燈與行道樹變成實體：慢速會被擋住，夠快會撞斷倒下；機槍與火箭也能打倒。樹越粗需要的速度越高，車頭留下窄而深的凹痕。
+
+## 原生 Vulkan 0.53
 
 - 戰鬥改為自由駕駛的開關，舊地圖與重慶都能用：引擎蓋兩側的轉管機槍、車頂的火箭發射器，皆以支架固定在車身上；可打車輛、無人機，舊地圖的燈柱與號誌桿也會倒。
 - 新增「車損」開關：車身依撞擊物的寬度、重量與速度潰縮（動能公式），引擎蓋拱起、玻璃碎裂、掉漆、零件飛散；車況低時冒煙、動力下降，歸零後報廢三秒再修復。關閉時車子不會受損。
