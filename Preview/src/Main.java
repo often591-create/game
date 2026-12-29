@@ -279,7 +279,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
       if(!still&&!preview&&viewpoint==3)packed|=PANORAMA;
       if(hideGhost)packed|=HIDE_GHOST;
       if(referenceTest)packed|=REFERENCE_TEST;
-      if(reports.enabled())packed|=REPORT_TIMES;
+      packed|=REPORT_TIMES;
       if(manualGears)packed|=MANUAL;
       // Weapons need a car that goes where one points it: the assisted steering
       // would take every corner while a thumb rests on an arrow.
@@ -316,7 +316,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
        else if(rate<48&&sceneSize()<2||rate<40&&sceneSize()<3){eased++;hud.post(()->hud.message("幀數偏低，這次先改用"+(sceneSize()==1?" 1.5K ":sceneSize()==2?" 1080P ":" 900P ")+"算圖（設定可改回）"));}
       }
       benchLog.sample(this,status);
-      if(reports.enabled()){
+      {
        boolean active=visible&&!paused&&!still&&!preview&&status[8]==0&&status[FINISH]<=0&&status[ST_RESULT]<=0&&status[14]!=2;
        int mode=measuring?(referenceTest?4:5):status[STAGE]>=0?3:status[RUN]>0?6:status[7]>0?1:2;
        // The receiver only takes the fields it knows, so the place goes with the mode.
@@ -363,7 +363,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
  static String f(String format,Object... args){return String.format(Locale.US,format,args);}
  long cpu,wall;
  void readSensors(){
-  if(!visible||(!showStats&&!measuring&&!powerTest.active&&!(reports.enabled()&&!paused))){
+  if(!visible||(!showStats&&!measuring&&!powerTest.active&&paused)){
    if(wall!=0)cpuLoad=gpuLoad=battery=watts="—";
    benchLog.clearBattery(this);wall=0;return;
   }
@@ -374,7 +374,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    benchLog.pollBattery(this);
    gpuLoad=DriveReports.gpuLoad();
    powerTest.reading(benchLog.reading());
-   if(reports.enabled()&&!paused){
+   if(!paused){
     BenchPower b=benchLog.reading();
     reports.sensors(cpuLoad,gpuLoad,b.power,b.tenths);
    }
@@ -771,7 +771,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    stat(c,"電池電流",benchLog.current,164);stat(c,"每幀耗能估算",benchLog.frameEnergy,180);
    boolean waiting=paused||s[8]!=0;
    text(c,waiting?"暫停時保留最後畫面":(capIndex==0?"浮動幀率":"上限 "+CAPS[capIndex]+" FPS")+"  ·  "+(int)s[11]+"×"+(int)s[12],14,197,10,waiting?gray:cyan,false,false);
-   key(c,reports.enabled()?"自動回傳  ·  已開啟":"自動回傳  ·  設定",10,208,188,37,slate,cyan);c.restore();
+   key(c,reports.enabled()?"回傳 · 已開啟":"回傳 · 設定",10,208,91,37,slate,cyan);
+   key(c,"分享記錄",107,208,91,37,cyan,ink);c.restore();
   }
   // Both maps use world metres. X grows east, Z north, and headings turn clockwise.
   void point(float x,float z){
@@ -1939,7 +1940,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     else if(s[14]==0&&y<=55&&x>=W-254&&x<W-157){openClock();return true;}
     else if(y<=55&&x>=W-157&&x<W-67){showStats=!showStats;invalidate();return true;}
     else if(showStats&&x>=W-213&&x<=W-25&&y>=263&&y<=300){
-     hold();reports.settings(Main.this);return true;
+     hold();if(x<W-119)reports.settings(Main.this);else reports.share(Main.this);return true;
     }
     else if(paused||s[8]!=0){menuInput(x,y);return true;}
     else if(y<=55&&x>=W-67){

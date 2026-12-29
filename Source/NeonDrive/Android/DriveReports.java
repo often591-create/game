@@ -170,10 +170,9 @@ public final class DriveReports {
     private void finish(){
         DriveReportStats a=stats;stats=new DriveReportStats();
         JSONObject p=peer;
-        if(a.count==0||p==null||a.ms<1000)return;
+        if(a.count==0||ue&&p==null||a.ms<1000)return;
         disk.execute(()->{
             try{
-                if(peer!=p||!config.isFile()||!p.getString("token").equals(new JSONObject(read(config)).getString("token")))return;
                 JSONObject e=event("frames").put("mode",a.mode).put("width",a.width).put("height",a.height)
                   .put(ue?"rtSupport":"rt",a.rt).put("frames",a.count).put("ms",Math.round(a.ms))
                   .put("fps",round(a.fps())).put("low1",round(a.low())).put("worstMs",round(a.frames[a.count-1])).put("over100",a.stalls);
@@ -182,8 +181,52 @@ public final class DriveReports {
                 for(int i=0;i<METRICS.length;i++)if(a.valid[i]>0)e.put(METRICS[i],Math.round(10000.*a.sums[i]/a.valid[i])/10000.);
                 if(!ue&&a.valid[26]>0)e.put("skyPairs",a.valid[26]);
                 if(!ue&&a.valid[28]>0)e.put("reflectionPairs",a.valid[28]);
+                // The phone keeps its own copy for sharing, paired or not.
+                if(!ue)remember(e);
+                if(p==null||peer!=p||!config.isFile()||!p.getString("token").equals(new JSONObject(read(config)).getString("token")))return;
                 enqueue(e);sendPending();
             }catch(Exception ignored){status="無法暫存報告";}
+        });
+    }
+    private static final int KEPT=120;
+    private static final String[] SHARED={"version","mode","width","height","rt","cap","traffic","fps","low1",
+        "worstMs","over100","below45","below60","powerW","batteryC","cpuPct","gpuPct","fenceMs","acquireMs",
+        "recordMs","presentMs","gpuPrepMs","gpuSceneMs","gpuPostMs","gpuOpaqueMs","gpuNoReflectionMs",
+        "gpuWithReflectionMs","visibleCars"};
+    private File history(){return new File(dir,"history.log");}
+    private List<String> kept()throws IOException {
+        return history().isFile()?new ArrayList<>(Files.readAllLines(history().toPath(),StandardCharsets.UTF_8)):new ArrayList<>();
+    }
+    private void remember(JSONObject e)throws Exception {
+        dir.mkdirs();
+        List<String> lines=kept();lines.add(e.toString());
+        File tmp=new File(history().getPath()+".tmp");
+        Files.write(tmp.toPath(),lines.subList(Math.max(0,lines.size()-KEPT),lines.size()),StandardCharsets.UTF_8);
+        Files.move(tmp.toPath(),history().toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+    }
+    /** The latest records as a small table, handed to whichever app the player picks. */
+    public void share(Activity a){
+        flush();
+        disk.execute(()->{
+            try{
+                StringBuilder b=new StringBuilder();
+                java.text.SimpleDateFormat time=new java.text.SimpleDateFormat("MM-dd HH:mm:ss",Locale.US);
+                int rows=0;
+                for(String line:kept()){
+                    JSONObject e;
+                    try{e=new JSONObject(line);}catch(Exception broken){continue;}
+                    b.append(time.format(new Date(e.optLong("at"))));
+                    for(String key:SHARED)b.append(',').append(e.optString(key,""));
+                    b.append('\n');rows++;
+                }
+                if(rows==0){toast(a,"還沒有紀錄，先開車十幾秒");return;}
+                String text="NeonDrive 效能紀錄  "+Build.MODEL+"  Android "+Build.VERSION.RELEASE+"  共 "+rows+" 筆（每筆約 10 秒）\ntime,"
+                    +String.join(",",SHARED)+"\n"+b;
+                Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,text);
+                a.runOnUiThread(()->{
+                    if(!a.isDestroyed()&&!a.isFinishing())a.startActivity(Intent.createChooser(send,"分享記錄"));
+                });
+            }catch(Exception e){toast(a,"無法讀取紀錄");}
         });
     }
     private static double round(double value){return Math.round(value*100.)/100.;}
