@@ -464,6 +464,15 @@ std::vector<Tree> trees;
   for(const auto& s:r->second)add([&](Painter& q){furnish(q,c,s,nullptr);});
   for(const auto& s:r->second)furnish(p,c,s,&trees);
  }
+ // Everything so far, sorted by the pipeline that draws it. A street mixes
+ // asphalt, kerbs, lamps and water; drawn as they come, every few triangles
+ // would switch the state of the GPU, which costs far more than they do.
+ {
+  auto family=[](uint32_t k){return k==31||k==2||k==10||k==11?2:k==12||k==4||k==5||k==7?1:0;}; // As in Visibility::material.
+  out.clear();out.reserve(kept.size());
+  for(int f=0;f<3;f++)for(size_t i=0;i+2<kept.size();i+=3)if(family(kept[i].kind)==f)out.insert(out.end(),kept.begin()+i,kept.begin()+i+3);
+  kept.swap(out);out.clear();
+ }
  // Woods on the slopes and in the parks.
  const int every=ref.lod==0?1:ref.lod==1?2:4;
  if(ref.lod<2)for(int j=0;j<28;j+=every)for(int i=0;i<28;i+=every){

@@ -2,7 +2,15 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.51（開發中，尚未發布）
+## 原生 Vulkan 0.52（開發中，尚未發布）
+
+- 重慶的繪製改成同類一起畫：每一趟切換 GPU 管線的次數由最多約一千四百次降到兩次，繪製指令由最多約一千六百筆降到兩百筆上下（樹林密集處約五百），畫面不變。
+- 計分調整：撞牆只扣目前累積分數的三成（重撞五成），連擊保留一半，不再歸零；把別的車撞飛會加分，撞得越重越多，同一台車每次只算一次。
+- 重慶的車流補上超車計分。
+- 「改裝」移到主選單，與「車庫」並列，可直接進入。
+- 畫質選項顯示螢幕實際的原生解析度，新增「900P 流暢」。
+
+## 原生 Vulkan 0.51
 
 - 修正重慶陡坡下坡時連續彈跳：落地後沿著坡面繼續走，不再被當成平飛而反覆離地；落地震動改看車輪與路面的相對速度。
 - 遠離道路的樹林在 210 公尺外只畫一半的樹，減少公園與山坡的繪製量。

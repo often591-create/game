@@ -160,6 +160,7 @@ bool prepareFine(unsigned slot,const Visibility::View& view,DrawPlan::Camera cam
  }
  movingDraws=fine.count;
  if(!visit(false)||(!fine.outside&&!fine.hidden))return false;
+ if(!route&&sim.real())fine.sort(movingDraws);
  // Cap CPU submissions on devices without multi-draw. Overflow selects
  // the original conservative renderer, never a truncated draw list.
  if(!multiCity&&fine.count>96)return false;
@@ -175,13 +176,15 @@ void prepareHorizon(bool real,const Visibility::View& view){
  horizon.clear();horizonSolid=0;if(!real||!distantReady)return;
  const auto& far=Real::skyline();const int lx=cache.live.x,lz=cache.live.z,cx=Real::Skyline::CX-lx,cz=Real::Skyline::CZ-lz;
  const uint32_t shift=(uint32_t(cx)&255u)|((uint32_t(cz)&255u)<<8);
+ unsigned gap=0;
  for(const auto& c:far.cells){
-  if(!c.count||(std::abs(c.x-lx)<=4&&std::abs(c.z-lz)<=4))continue;
+  if(!c.count||(std::abs(c.x-lx)<=4&&std::abs(c.z-lz)<=4)){gap=1u<<20;continue;}
   const float x=(c.x-lx)*Stream::width,z=(c.z-lz)*Stream::width;
-  if(fine.classify(view,{x+c.x0,c.y0,z+c.z0,x+c.x1,c.y1,z+c.z1})!=Visibility::Keep)continue;
+  if(fine.classify(view,{x+c.x0,c.y0,z+c.z0,x+c.x1,c.y1,z+c.z1})!=Visibility::Keep){gap+=c.count;continue;}
   const uint32_t first=Stream::maxVertices+c.first;
-  if(!horizon.empty()&&horizon.back().firstVertex+horizon.back().vertexCount==first)horizon.back().vertexCount+=c.count;
+  if(!horizon.empty()&&gap<=600&&horizon.back().firstVertex+horizon.back().vertexCount+gap==first)horizon.back().vertexCount+=gap+c.count;
   else horizon.push_back({c.count,1,first,shift});
+  gap=0;
  }
  horizonSolid=unsigned(horizon.size());
  horizon.push_back({uint32_t(far.verts.size())-far.water,1,Stream::maxVertices+far.water,shift});

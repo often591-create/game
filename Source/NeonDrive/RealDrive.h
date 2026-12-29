@@ -260,6 +260,14 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
    }
    e.lane=advance(e.lane,realLane(c.edges[e.edge],e.target),1.6f*dt*std::min(1.f,.2f+e.speed*.2f));
    realPut(e);
+   {// Overtaking counts here as it does everywhere else.
+    const float hx=std::sin(heading),hz=std::cos(heading),ex=e.x-x,ez=e.z-z,ahead=ex*hx+ez*hz,side=std::abs(ex*hz-ez*hx),along=std::cos(e.dir-heading);
+    if(e.previous>0&&e.previous<12.f&&ahead<=0&&cruise&&std::abs(e.y-alt)<2.f&&std::abs(along)>.88f&&body.pace()>4.f){
+     if(along>0&&side<15.f)passCount++;
+     nearMiss.pass(side,body.pace()-e.speed*along,body.pace(),along<0);
+    }
+    e.previous=ahead;
+   }
    if(far<30.f&&std::abs(e.y-alt)<2.f)collide(e);
   }
  }

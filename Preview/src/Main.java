@@ -46,8 +46,14 @@ public class Main extends Activity implements SurfaceHolder.Callback {
  static final int[] CAPS={0,60,45,40,30,90,120};
  volatile int capIndex;
  // Scene height before upscaling to the screen; 0 renders natively. The HUD is always native.
- static final int[] RENDER_HEIGHTS={0,1260,1080};
- static final String[] QUALITY={"畫質  ·  原生","畫質  ·  1.5K 超分","畫質  ·  1080P 超分"};
+ static final int[] RENDER_HEIGHTS={0,1260,1080,900};
+ // What "native" means depends on the screen.
+ String quality(){
+  int i=sceneSize(),h=hud==null?0:Math.min(hud.getWidth(),hud.getHeight());
+  if(i==0||h>0&&h<=RENDER_HEIGHTS[i])return h>=1400?"畫質  ·  2K 原生":h>=1180?"畫質  ·  1.5K 原生":"畫質  ·  1080P 原生";
+  return QUALITY[i];
+ }
+ static final String[] QUALITY={"畫質  ·  原生","畫質  ·  1.5K 超分","畫質  ·  1080P 超分","畫質  ·  900P 流暢"};
  volatile int qualityIndex=1;
  // How far the scene size was lowered for this drive because frames were slow.
  // Never stored, and off for the session once the player picks a size himself.
@@ -287,7 +293,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
       if(paused||preview||still||measuring||powerTest.active||!easing||status[14]!=0||cap>0&&cap<60||cmd!=0){slowFrom=now;slowFrames=0;}
       else if(++slowFrames>0&&now-slowFrom>=10000000000L){
        float rate=slowFrames*1e9f/(now-slowFrom);slowFrom=now;slowFrames=0;
-       if(rate<48&&sceneSize()<RENDER_HEIGHTS.length-1){eased++;hud.post(()->hud.message("幀數偏低，這次先改用"+(sceneSize()==1?" 1.5K ":" 1080P ")+"算圖（設定可改回）"));}
+       if(rate<48&&sceneSize()<2){eased++;hud.post(()->hud.message("幀數偏低，這次先改用"+(sceneSize()==1?" 1.5K ":" 1080P ")+"算圖（設定可改回）"));}
       }
       benchLog.sample(this,status);
       if(reports.enabled()){
@@ -1156,7 +1162,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     text(c,"即時車流目標  "+(int)s[36]+"  /  "+maxCars()+" 輛",x+90,112,11,white,false,true);
     key(c,touring()?"更換路線":"線上路線  ↗",x,124,88,37,0xee104955,cyan);
     key(c,"區間計時",x+93,124,87,37,0xff49352b,gold);
-    key(c,"車庫  ·  16 款",x,167,112,37,0xff56edd0,dark);
+    key(c,"車庫",x,167,54,37,0xff56edd0,dark);key(c,"改裝",x+58,167,54,37,0xff4a3a1c,gold);
     key(c,soundOn?"聲浪 開":"聲浪 關",x+117,167,63,37,slate,soundOn?white:gray);
     rect(c,x,208,180,23,glass,6);
     type(c,Garage.NAME[drivingCar],x+90,224,11.5f,white,strong,Paint.Align.CENTER);
@@ -1270,7 +1276,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    key(c,capIndex==0?"幀率  ·  浮動":"上限  "+CAPS[capIndex]+" FPS",153,212,128,36,slate,white);
    key(c,s[10]>0?(s[9]>1?"光追 · 反射陰影":s[9]>0?"光追 · 反射":"光追 · 關"):"光追不可用",17,254,128,36,slate,s[10]>0?white:gray);
    key(c,"基準 A",153,254,50,36,slate,white);key(c,"實測 B",207,254,74,36,slate,white);
-   key(c,QUALITY[sceneSize()],17,296,128,32,slate,cyan);
+   key(c,quality(),17,296,128,32,slate,cyan);
    key(c,"測功耗  ·  5 分鐘",153,296,128,32,slate,white);c.restore();
   }
   long today(){return java.time.LocalDate.now().toEpochDay();}
@@ -1304,7 +1310,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     return;
    }
    if(!showStats&&x>=W-251&&x<=W-71&&y>=167&&y<=204){
-    if(x<W-136)openGarage();
+    if(x<W-136){openGarage();if(x>=W-195)tuning.open=true;}
     else{soundOn=!soundOn;getSharedPreferences("drive",0).edit().putBoolean("sound",soundOn).apply();}
     return;
    }
@@ -1346,7 +1352,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    else if(y>=296&&y<=328){
     qualityIndex=(sceneSize()+1)%RENDER_HEIGHTS.length;eased=0;easing=false;
     getSharedPreferences("drive",0).edit().putInt("quality",qualityIndex).apply();
-    message(qualityIndex==0?"原生解析度，最清晰、最吃效能":"場景以較低解析度算圖再放大，介面維持原生");
+    message(qualityIndex==0?"原生解析度，最清晰、最吃效能":qualityIndex==3?"最順、最省電，遠處會比較糊":"場景以較低解析度算圖再放大，介面維持原生");
    }
   }
   void startPowerTest(){
@@ -1466,9 +1472,15 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    int passes=(int)s[CHAIN+3],ends=(int)s[CHAIN+6];
    long now=SystemClock.elapsedRealtime();
    if(show&&passes>seenPasses){
-    int grade=(int)clamp(s[CHAIN+4],1,4);
+    int grade=(int)clamp(s[CHAIN+4],1,6);boolean smash=grade==5;
+    if(grade==6){
+     popText="撞牆   -"+score(-s[CHAIN+5]);popColor=red;popUntil=now+1100;
+     if(soundOn)effects.crash();performHapticFeedback(HapticFeedbackConstants.REJECT);
+     seenPasses=passes;seenEnds=ends;return;
+    }
+    if(smash)grade=2;
     boolean drift=grade==4;if(drift)grade=3;
-    popText=(drift?"甩尾":grade==3?"極限貼身":grade==2?"貼身超車":"超車")+"   +"+score(s[CHAIN+5]);
+    popText=(smash?"撞飛":drift?"甩尾":grade==3?"極限貼身":grade==2?"貼身超車":"超車")+"   +"+score(s[CHAIN+5]);
     popColor=grade==3?gold:grade==2?cyan:white;popUntil=now+950;
     if(soundOn)effects.pass(grade,(int)s[CHAIN+1]);
     if(grade>1)performHapticFeedback(grade==3?HapticFeedbackConstants.CONFIRM:HapticFeedbackConstants.KEYBOARD_TAP);

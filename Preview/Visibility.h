@@ -262,15 +262,32 @@ struct Visibility {
   commands[count++]={vertices,1,first,instance};
   return true;
  }
+ // One change of pipeline per family instead of one per tile and object.
+ void sort(unsigned from){
+  std::array<unsigned,4> at{from,from,from,from};
+  for(unsigned i=from;i<count;i++)for(unsigned f=families[i]+1u;f<4;f++)at[f]++;
+  const auto was=commands;const auto kind=families;
+  for(unsigned i=from;i<count;i++){const unsigned to=at[kind[i]]++;commands[to]=was[i];families[to]=kind[i];}
+ }
  bool add(const View& v,const Mesh& mesh,float tx,float tz,DrawPlan::Command d){
   if(mesh.size!=d.vertexCount)return false;
-  unsigned i=0;
+  // A short stretch that need not be drawn costs less than a draw of its own.
+  unsigned i=0,gap=0,out=0;constexpr unsigned Bridge=360;
   for(auto& b:mesh.blocks){
    if(b.far>0){
     const float x=b.x+tx-v.x,z=b.z+tz-v.z,d=x*x+z*z;
-    if(d<b.near*b.near||d>=b.far*b.far){i+=b.vertices;continue;}
+    if(d<b.near*b.near||d>=b.far*b.far){i+=b.vertices;gap=Bridge+1;out=0;continue;}
    }
-   if(!append(classify(v,b.bounds,tx,tz),d.firstVertex+i,b.vertices,d.firstInstance,b.family))return false;
+   const Result seen=classify(v,b.bounds,tx,tz);
+   if(seen==Keep){
+    if(gap&&gap<=Bridge&&count&&families[count-1]==b.family&&commands[count-1].firstInstance==d.firstInstance&&
+       commands[count-1].firstVertex+commands[count-1].vertexCount+gap==d.firstVertex+i){
+     commands[count-1].vertexCount+=gap;outside-=out;hidden-=gap-out;
+    }
+    gap=out=0;
+   }else if(count&&families[count-1]==b.family){gap+=b.vertices;out+=seen==Outside?b.vertices:0;}
+   else gap=Bridge+1; // Another pipeline draws what lies between.
+   if(!append(seen,d.firstVertex+i,b.vertices,d.firstInstance,b.family))return false;
    i+=b.vertices;
   }
   return true;

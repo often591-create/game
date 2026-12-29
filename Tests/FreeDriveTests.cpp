@@ -134,7 +134,7 @@ int main(){
   for(int i=0;i<40;i++)g.step(H,0,false,false,false);
   CHECK(g.impacts>was);
   if(rear){CHECK(g.faults==own);CHECK(g.nearMiss.pending>=held);}
-  else{CHECK(g.faults>own);CHECK(g.nearMiss.pending==0);}
+  else{CHECK(g.faults>own);CHECK(g.nearMiss.pending>=held);}
  }
  // Without the handbrake no car slides, whatever the steering and throttle.
  bool sound=true;

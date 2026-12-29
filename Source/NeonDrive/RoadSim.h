@@ -1003,14 +1003,14 @@ struct Game {
  }
  // Something was hit at this closing speed, in the given direction.
  // Only a crash the player drove into costs points. Being hit does not.
- void knock(float closing,float nx,float nz,bool fault=true){
+ void knock(float closing,float nx,float nz,bool fault=true,bool car=false){
   // One crash is one knock, not a rattle.
   if(quiet>0&&closing<impactPower*1.25f)return;
   quiet=.35f;impacts++;faults+=fault;impactPower=closing;
   if(closing>4.f)burst(x+nx*1.2f,.5f,z+nz*1.2f,sun,std::min(24,int(closing*1.4f)));
   if(closing>7.f&&fault){
    flash=.22f;impact=.5f;driftTime=driftScore=driftGap=0;
-   if(cruise)nearMiss.crash();
+   if(cruise&&!car)nearMiss.crash(closing);
   }
  }
  // Moves a traffic car aside. Its lane position goes along with it, so the
@@ -1038,6 +1038,7 @@ struct Game {
    if(deep>best&&d>.01f){best=deep;nx=X/d;nz=Z/d;ea=b;}
   }
   if(best<=0)return;
+  const bool fresh=e.wreck<=0;
   if(e.wreck<=0){e.home=e.dir;e.kx=ef*e.speed;e.kz=eg*e.speed;e.spin=0;}
   const float vX=body.u*pf+body.w*pg,vZ=body.u*pg-body.w*pf;
   const float closing=(vX-e.kx)*nx+(vZ-e.kz)*nz,ahead=nx*pf+nz*pg;
@@ -1066,7 +1067,9 @@ struct Game {
   e.wreck=std::max(e.wreck,1.1f+std::min(.9f,closing*.03f));
   // Whose speed closed the gap? A hit from behind or from the side is not
   // the player's doing.
-  knock(closing,nx,nz,ahead>-.3f&&vX*nx+vZ*nz>.45f*closing);
+  const bool own=ahead>-.3f&&vX*nx+vZ*nz>.45f*closing;const int was=impacts;
+  knock(closing,nx,nz,own,true);
+  if(own&&fresh&&cruise&&impacts>was)nearMiss.smash(closing); // Once for each car.
  }
  // A car that was hit rolls out, wobbles, and then drives on.
  bool wrecked(Entity& e,float dt){
@@ -1241,8 +1244,8 @@ struct Game {
      // Contact in a corner is nobody's fault. Neither car is stopped.
      continue;
     }else if(cruise&&!launchTest&&inv<=0&&speed-e.speed*std::cos(e.dir-track)>6.f){
-     // Free drive has no damage. A collision costs speed and the open chain.
-     nearMiss.crash();inv=1.f;flash=.3f;speed*=.55f;boosting=false;
+     // Free drive has no damage. A collision costs speed, and sends the other flying.
+     nearMiss.smash(speed-e.speed*std::cos(e.dir-track));inv=1.f;flash=.3f;speed*=.55f;boosting=false;
      burst(e.x,.7f,e.z,rose);
      if(trafficLevel==3)continue;
     }else if(trafficLevel==3)continue;

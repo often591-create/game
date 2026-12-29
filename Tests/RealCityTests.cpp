@@ -98,6 +98,18 @@ int main(){
   }
   std::printf("behind walls: %zu vertices left out, %zu kept, %zu lines of sight, %zu trees\n",hidden,shown,lines,trees);CHECK(thin<trees&&hidden>300000&&lines>10000&&trees>2000);
  }
+ // Overtaking, and knocking a car away, count here too.
+ {
+  auto g=std::make_unique<Game>();g->reset();g->cruise=g->loose=true;g->trafficLevel=0;g->teleport(Real::Places[7][0],Real::Places[7][1],Real::Places[7][2],Real::Region,0);
+  for(int i=0;i<30;i++)g->step(H,0,true,false,false);for(auto& e:g->cars){e.type=3;e.hp=-999;}
+  int e_,k_;float t_;CHECK(c.nearest(g->x,g->alt,g->z,e_,k_,t_));const auto& r=c.edges[e_];const auto p=c.along(e_,k_,t_);(void)p;
+  float run=0;for(int q=0;q<k_;q++)run+=std::hypot(c.at(r,q+1).x-c.at(r,q).x,c.at(r,q+1).z-c.at(r,q).z);
+  auto& e=g->cars[0];const bool back=std::cos(c.heading(e_,k_)-g->heading)<0;
+  auto put=[&](float side){e=Entity{};e.type=0;e.edge=e_;e.back=back;e.pace=1;e.along=(back?g->realLength(e_)-run:run)+16.f;const auto w=g->realLane(r,2.f);e.lane=e.target=w;g->realPut(e);
+   g->x=e.x-std::sin(e.dir)*14.f+std::cos(e.dir)*side;g->z=e.z-std::cos(e.dir)*14.f-std::sin(e.dir)*side;g->sx=g->x;g->sz=g->z;g->alt=e.y;g->heading=g->angle=g->track=e.dir;g->body=Chassis{};g->body.car=g->model;g->body.u=g->speed=24.f;};
+  put(3.1f);const int before=g->nearMiss.passes;for(int i=0;i<60;i++)g->step(H,0,false,false,false);CHECK(g->nearMiss.passes>before&&g->nearMiss.pending>0);
+  put(0.f);const float held=g->nearMiss.pending;for(int i=0;i<60;i++)g->step(H,0,true,false,false);std::printf("smash %.0f to %.0f, grade %d\n",held,g->nearMiss.pending,g->nearMiss.grade);CHECK(g->nearMiss.grade==NearMiss::Smash&&g->nearMiss.pending>held);
+ }
  // Two minutes each with drivers who keep to the road and some who do not.
  double metres=0;int help=0,careful=0,jolts=0;
  for(int seed=0;seed<12;seed++){

@@ -4,12 +4,13 @@
 
 // Close overtakes in the free drive. Every pass adds to a pending score and
 // raises the multiplier. The score is banked when no pass follows in time and
-// lost in a collision. Counters let the display notice events between frames.
+// kept in a collision: hitting a wall costs a part of it, knocking another
+// car away adds to it. Counters let the display notice events between frames.
 namespace ND {
 struct NearMiss {
  static constexpr float window=5.f;
  static constexpr int top=8;
- enum Grade {None,Pass,Close,Razor,Drift};
+ enum Grade {None,Pass,Close,Razor,Drift,Smash,Bump};
  float pending=0,left=0,gain=0,settled=0;
  int chain=0,passes=0,ends=0,grade=None;
  int multiplier()const{return std::min(top,std::max(1,chain));}
@@ -36,9 +37,21 @@ struct NearMiss {
   left-=dt;
   if(left<=0)end(pending);
  }
- void crash(){if(chain)end(-pending);}
+ // Into something solid: a third is gone, half after a really hard hit, and the
+ // multiplier is halved. The rest stays, and there is time to go on.
+ void crash(float closing=10.f){
+  if(!chain)return;
+  const float lost=std::round(pending*(closing>16.f?.5f:.3f)/10.f)*10.f;
+  pending-=lost;chain=std::max(1,multiplier()/2);passes++;grade=Bump;gain=-lost;left=window;
+ }
+ // Another car sent rolling: the harder, the more.
+ void smash(float closing){
+  if(closing<5.f)return;
+  chain++;passes++;grade=Smash;
+  gain=std::round(std::min(400.f,closing*12.f)*multiplier()/10.f)*10.f;
+  pending+=gain;left=window;
+ }
 private:
- // Negative means the pending score was lost.
  void end(float score){settled=score;ends++;pending=left=0;chain=0;}
 };
 }

@@ -1582,6 +1582,7 @@ struct Renderer {
   prepareHorizon(real,{X,eyeY,Z,constants.eye[3],focal,aspect,shift});
 #ifdef HOST_VIEW
   if(getenv("STATS")){size_t near_=0,far_=0;for(unsigned i=movingDraws;i<fine.count;i++)near_+=fine.commands[i].vertexCount;for(auto& d:horizon)far_+=d.vertexCount;
+   int turns=0;for(unsigned i=movingDraws+1;i<fine.count;i++)turns+=fine.families[i]!=fine.families[i-1];printf("turns %d ",turns);
    printf("drawn: fine %d, town %zu in %u, moving %u, far %zu in %zu; outside %u hidden %u\n",int(refined),near_,fine.count,opaqueCount,far_,horizon.size(),fine.outside,fine.hidden);}
 #endif
   const bool splitReflection=split&&sceneTimer.reflectionTurn()&&controlPipe&&rt&&rays&&!reference;
