@@ -313,7 +313,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
       if(reports.enabled()){
        boolean active=visible&&!paused&&!still&&!preview&&status[8]==0&&status[FINISH]<=0&&status[ST_RESULT]<=0&&status[14]!=2;
        int mode=measuring?(referenceTest?4:5):status[STAGE]>=0?3:status[RUN]>0?6:status[7]>0?1:2;
-       reports.frame(active?mode:0,(int)status[11],(int)status[12],(int)status[9],(int)status[33],cap,status,WAIT_MS);
+       // The receiver only takes the fields it knows, so the place goes with the mode.
+       reports.frame(active?mode+(status[STREET]>=0?10:0)+(armed?20:0):0,(int)status[11],(int)status[12],(int)status[9],(int)status[33],cap,status,WAIT_MS);
       }
       motor.tick(chosen,status,GEAR,(controls&1)!=0||(status[14]==1),(controls&2)!=0,preview,
         visible&&soundOn&&(preview||!paused&&status[8]==0&&status[14]!=2&&status[FINISH]<=0&&status[ST_RESULT]<=0));

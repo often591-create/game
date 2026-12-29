@@ -28,9 +28,10 @@ final class Boost {
  // 60, not so much that the phone heats up and slows down altogether.
  static long goal(int cap){return 1000000000L/(cap>0?cap:75);}
  // How long the GPU was busy is only known while the game waits for it. Then it
- // took the whole frame; otherwise the estimate sinks until it matters again.
- static float busy(float before,float interval,float waited){
-  return waited>.3f?Math.min(100,interval):Math.min(before*.97f,interval);
+ // took the whole step; otherwise the estimate sinks until it matters again. On
+ // phones most of that wait is spent handing over the picture, not at the fence.
+ static float busy(float before,float step,float waited){
+  return waited>1.2f?Math.min(100,step):Math.min(before*.97f,step);
  }
  // from: when the frame began. waited, acquired and shown in milliseconds.
  void frame(long from,int cap,float waited,float acquired,float shown){
@@ -41,7 +42,7 @@ final class Boost {
   try{
    final long want=goal(cap);
    if(want!=target){target=want;session.updateTargetWorkDuration(want);}
-   gpu=busy(gpu,since*1e-6f,waited);
+   gpu=busy(gpu,(end-from)*1e-6f,waited+acquired+shown);
    final long cpu=Math.max(100000L,end-from-(long)((waited+acquired+shown)*1e6f)),graphics=(long)(gpu*1e6f);
    if(Build.VERSION.SDK_INT>=35&&work!=null)detailed(end,cpu,graphics);
    else session.reportActualWorkDuration(Math.max(cpu,graphics));
