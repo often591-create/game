@@ -1674,7 +1674,7 @@ struct Renderer {
   if(getenv("ZOOMS"))printf("v %.1f gear %d rush %.3f punch %.3f focal %.3f follow %.2f\n",view.speed,view.gearbox.gear,rush,punch,focal,follow);
 #endif
   if(real){
-   const auto& c=Real::city();
+   const auto& c=Real::city();const float farther=follow,higher=eyeY;
    realPitch+=(sim.gradeNow-realPitch)*std::min(1.f,elapsed*4.f);
    if(camera!=2||orbit){
     // Behind a wall the camera moves closer instead of looking through it.
@@ -1685,6 +1685,9 @@ struct Renderer {
    eyeY+=view.lift-(camera==2?0.f:.75f*realPitch*follow*forward);
    {const auto below=c.ground(view.x-follow*sa,view.z-follow*ca,view.lift+1.f,1.8f);eyeY=std::max(eyeY,(below.wet?0.f:below.y)+(below.wet?1.5f:1.15f));} // Never under water.
    shift-=.72f*realPitch*focal*forward;
+   // A wall or a bank behind the car pushes the camera close to it or high
+   // above it. It then looks down, so that the car stays in the picture.
+   if(camera!=2){const float usual=(higher-.7f)/farther-.75f*realPitch*forward,now=(eyeY-view.lift-.7f)/follow;shift+=focal*sat((now-usual)*.85f,0.f,.9f);}
   }else if(!preview)eyeY+=view.lift*(camera==2?1.f:.7f);
   float Z=view.z-oz-follow*ca,X=view.x-ox-follow*sa;
   // Frame both cars together at the line and follow the player as they separate.
