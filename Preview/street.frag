@@ -411,11 +411,25 @@ vec3 pane(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
  bool golden=c.r>.58&&c.b<.19;if(REAL&&golden)on=.55+.45*id;
  vec3 lampTone=mix(vec3(1.,.56,.24),vec3(.72,.86,1.),step(.66,noise(vec2(tile.y,floor(wall.x/21.)))));
  if(golden)lampTone=vec3(1.,.60,.22);
- // Rows of windows finer than a pixel melt into one glow instead of sparkling.
- if(REAL)lampTone=mix(vec3(.93,.70,.50),lampTone,max(fine,.18));
+ // Windows finer than a pixel would sparkle. Groups of them, always just
+ // coarse enough to see, take over: lit storeys, dark corners, single flats.
+ float lit_=on,shine_=.34+.42*id;
+ if(REAL&&fine<1.){
+  float level=max(0.,log2(width*1.7)),near_=floor(level),share=level-near_;
+  vec3 group=vec3(0.);
+  for(int k=0;k<2;k++){
+   vec2 cell=floor(uv/exp2(near_+float(k)))+vec2(17.,5.)*(near_+float(k))+floor(p.xz*.004);
+   float a=noise(cell*1.13+3.),b=noise(cell.yx*1.37+11.);
+   group+=vec3(smoothstep(.55,.68,a),b,noise(cell+29.))*(k==0?1.-share:share);
+  }
+  float far_=1.-fine;
+  lit_=mix(on,.13+1.20*group.x,far_);shine_=mix(shine_,.42+.50*group.y,far_);
+  if(!golden)lampTone=mix(lampTone,mix(vec3(1.,.60,.29),vec3(.80,.88,1.),smoothstep(.62,.74,group.z)),far_);
+  else lit_=max(lit_,.75);
+ }
  // Ceiling light falls off towards the sill, furniture breaks the lower half.
  float inside=mix(.62,(.35+.85*q.y)*(1.-.55*step(q.y,.42)*step(.5,noise(floor(uv*vec2(5.,1.)))))*(1.-.6*shade),fine);
- room+=mix(REAL?.62:.33,on,fine)*lampTone*inside*(.34+.42*(REAL?mix(.5,id,max(fine,.3)):id))*(REAL?1.+.9*smoothstep(150.,700.,d):1.)*(1.-.9*day*(1.-.5*overcast));
+ room+=(REAL?lit_:mix(.33,on,fine))*lampTone*inside*(REAL?shine_*(1.+.8*smoothstep(150.,700.,d)):.34+.42*id)*(1.-.9*day*(1.-.5*overcast));
  if(shop){
   float open;
   vec3 inward=vec3(turned?dot(v.xz,wallDir):alongZ?v.z:v.x,v.y,max(.05,abs(dot(v,normal))));

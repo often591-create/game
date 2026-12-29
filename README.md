@@ -2,7 +2,13 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.48（開發中，尚未發布）
+## 原生 Vulkan 0.49（開發中，尚未發布）
+
+- 移除伸進車道的路燈、行道樹、路緣和隧道口牆面。
+- 夜間遠處大樓恢復成片的窗光，並維持不閃爍。
+- 路面倒影不再出現遠方橋樑的殘影，3 號線不再穿出橋面。
+
+## 原生 Vulkan 0.48
 
 - 修正畫面內容較多時，部分路段、橋樑和建築會消失、轉向後又恢復的問題。原因是顯示晶片的裁切程式沿用舊的區塊編號格式（0.44 起）。
 - 500 公尺外的橋樑補上側面、護欄和橋墩，軌道與索道在遠處也會顯示。
