@@ -172,7 +172,7 @@ struct City {
  // the car. That decides between a street and the bridge above it.
  Ground ground(float x,float z,float y,float climb=1.3f)const{
   Ground g;float gx,gz;const float earth=terrain(x,z,&gx,&gz);
-  g.y=earth;g.wet=covered(x,z)==2&&earth<-1.f;
+  g.y=earth;g.wet=earth<-1.f; // Water is drawn over all of it.
   float inside=1e9f;bool road=false,under=false;
   // Along a road, height runs between the same slanted cross lines that the
   // drawn surface has. Pieces that meet or lie side by side on one level are

@@ -13,11 +13,11 @@
    const float side=realLane(c.edges[e],c.edges[e].oneway()?.5f:.99f);
    sx=p.x+std::cos(a)*side;sz=p.z-std::sin(a)*side;x=float(sx);z=float(sz);alt=p.y+.1f;track=angle=heading=a;offset=side;roadEdge=e;
   }
-  fall=0;airborne=false;sinking=0;speed=0;junction=-1;distanceToCrossing=-1;
+  alt=std::max(alt,-.38f);fall=0;airborne=false;sinking=0;speed=0;junction=-1;distanceToCrossing=-1;
   density(true,true);
  }
  // Exactly here, on whatever ground there is.
- void realStand(float X,float Z,float face){sx=X;sz=Z;x=X;z=Z;heading=angle=track=face;alt=Real::city().terrain(X,Z)+.1f;density(true,true);}
+ void realStand(float X,float Z,float face){sx=X;sz=Z;x=X;z=Z;heading=angle=track=face;alt=std::max(-.38f,Real::city().terrain(X,Z)+.1f);density(true,true);}
  float helpX=1e9f,helpZ=0,helpAt=-99;
  void realRescue(){
   const auto& c=Real::city();int e=-1,k=0;float t=0;
