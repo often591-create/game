@@ -56,6 +56,7 @@ void scatter(float X,float Z,float nx,float nz,float closing,uint32_t paint){
  }
 }
 void tumble(float dt){
+ for(auto& q:scars)q.age+=dt;
  for(auto& q:shards)if(q.life>0){
   q.life-=dt;q.vy-=9.81f*dt;q.x+=q.vx*dt;q.y+=q.vy*dt;q.z+=q.vz*dt;q.a+=q.va*dt;q.b+=q.vb*dt;
   const float low=floorAt(q.x,q.z,q.y)+q.h*.5f+.012f;
@@ -73,11 +74,19 @@ void blast(float X,float Y,float Z,float size){
  burst(X,Y-(real()?alt:0.f)+.3f,Z,0xffb13c,int(26*size));burst(X,Y-(real()?alt:0.f)+.3f,Z,0xff5a1e,int(14*size));
 }
 // A car that has had enough: it burns, rolls out and is replaced later.
+// Whether a burnt-out car may be taken away: once it is out of sight, or has
+// lain there for half a minute. Until then it stays where it came to rest.
+bool cleared(Entity& e,float dt){
+ if(e.harm<50)return false;
+ e.harm+=dt;const float X=e.x-x,Z=e.z-z,d=X*X+Z*Z,on=X*std::sin(angle)+Z*std::cos(angle);
+ if(e.wreck<=2.f)e.wreck=2.f;
+ return e.harm>99.f+30.f||(e.harm>99.f+4.f&&(d>130.f*130.f||(on<-14.f&&d>400.f)));
+}
 void ruin(Entity& e,float dx,float dz,float push){
  if(e.harm>=50)return;
  if(e.wreck<=0){e.home=e.dir;e.kx=std::sin(e.dir)*e.speed;e.kz=std::cos(e.dir)*e.speed;e.spin=0;}
  e.harm=99;e.wreck=7.f;e.kx+=dx*push;e.kz+=dz*push;e.spin=sat(e.spin+(rng.next()-.5f)*3.4f,-1.9f,1.9f);
- mark(e,e.x,e.z,-dx,-dz,16.f,{900.f,.9f,.7f,1.1f});mark(e,e.x,e.z,std::sin(e.dir),std::cos(e.dir),13.f,{900.f,1.f,.8f,.8f});scatter(e.x,e.z,-dx,-dz,16.f,0x26282b);
+ mark(e,e.x,e.z,-dx,-dz,16.f,{900.f,.9f,.7f,1.1f});if(e.marked<3)mark(e,e.x,e.z,std::sin(e.dir),std::cos(e.dir),13.f,{900.f,1.f,.8f,.8f});scatter(e.x,e.z,-dx,-dz,16.f,0x26282b);
  kills++;if(cruise)nearMiss.boom(180.f);
  blast(e.x,(real()?e.y:0.f)+.9f,e.z,1.f);
 }
@@ -112,25 +121,37 @@ void topple(const WorldDetail::PostRef& post,float dx,float dz){
  n.dx=post.axis?way:0.f;n.dz=post.axis?0.f:way;n.sx=dx;n.sz=dz;n.slide=.8f;n.pace=16.f;
  fallen[felled++%Posts]=n;if(cruise)nearMiss.bonus(NearMiss::Boom,40.f);
 }
+// Burnt ground where a rocket went off, following the surface.
+struct Scar {float x=0,z=0,size=0,age=99;std::array<float,13> y{};};
+std::array<Scar,8> scars{};int scarred=0;
 void explode(float X,float Y,float Z){
- blast(X,Y,Z,1.7f);
+ constexpr float Kill=12.f,Reach=20.f;
+ blast(X,Y,Z,3.1f);burst(X,Y-(real()?alt:0.f)+.6f,Z,0xffe2a0,36);
+ {Scar q;q.x=X;q.z=Z;q.size=4.6f;q.age=0;for(int i=0;i<13;i++){const float a=i*.5235988f,r=i<12?q.size:0.f;q.y[i]=floorAt(X+std::sin(a)*r,Z+std::cos(a)*r,Y);}if(Y-q.y[12]<4.f)scars[scarred++%8]=q;}
  for(int i=0;i<Count;i++){
-  auto& e=cars[i];if((e.type!=0&&e.type!=1)||e.harm>=50||(real()&&(e.edge<0||std::abs(e.y-Y)>6.f)))continue;
-  const float dx=e.x-X,dz=e.z-Z,d=std::hypot(dx,dz);if(d>9.5f)continue;
+  auto& e=cars[i];if((e.type!=0&&e.type!=1)||(real()&&(e.edge<0||std::abs(e.y-Y)>9.f)))continue;
+  const float dx=e.x-X,dz=e.z-Z,d=std::hypot(dx,dz);if(d>Reach)continue;
   if(e.type==1){kills++;if(cruise)nearMiss.boom(250.f);blast(e.x,2.4f,e.z,1.f);e.type=3;e.hp=-4;continue;}
-  const float n=1.f/std::max(.3f,d);
-  if(d<6.f)ruin(e,dx*n,dz*n,17.f-1.5f*d);
-  else{if(e.wreck<=0){e.home=e.dir;e.kx=std::sin(e.dir)*e.speed;e.kz=std::cos(e.dir)*e.speed;e.spin=0;}e.wreck=std::max(e.wreck,1.6f);e.kx+=dx*n*6.f;e.kz+=dz*n*6.f;e.harm+=2.f;}
+  const float n=1.f/std::max(.3f,d),k=1.f-d/Reach;
+  if(d<Kill){
+   ruin(e,dx*n,dz*n,8.f+14.f*k);
+   // Off the ground it goes, turning over, the nearer the higher.
+   e.rise=std::max(e.rise,3.5f+9.5f*k*k);e.air=std::max(e.air,.01f);e.turn=(rng.next()<.5f?-1.f:1.f)*(1.6f+4.6f*k*rng.next());e.spin=(rng.next()-.5f)*3.6f;e.wreck=9.f;
+  }else{
+   if(e.wreck<=0){e.home=e.dir;e.kx=std::sin(e.dir)*e.speed;e.kz=std::cos(e.dir)*e.speed;e.spin=0;}
+   e.wreck=std::max(e.wreck,2.2f);e.kx+=dx*n*16.f*k;e.kz+=dz*n*16.f*k;e.spin=sat(e.spin+(rng.next()-.5f)*3.f,-1.9f,1.9f);
+   e.harm+=2.f;mark(e,e.x,e.z,-dx*n,-dz*n,9.f+10.f*k,{900.f,1.1f,.8f,1.2f});if(e.harm>=Tough)ruin(e,dx*n,dz*n,4.f);
+  }
  }
- if(!real())for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)WorldDetail::posts(X+i*4.f,Z+j*4.f,regionX,regionZ,[&](float dx,float dz,const WorldDetail::PostRef& p){
-  const float ax=dx+i*4.f,az=dz+j*4.f,l=std::hypot(ax,az);if(l<7.f)topple(p,ax/std::max(.1f,l),az/std::max(.1f,l));});
- if(real()&&stands)for(auto& t:*stands)if(!t.gone){const float ax=t.x-X,az=t.z-Z,l=std::hypot(ax,az);if(l<(t.tree?6.f:8.f)&&std::abs(t.y-Y)<6.f)snap(t,ax/std::max(.1f,l),az/std::max(.1f,l),14.f-l,t.tree?50.f:40.f);}
+ if(!real())for(int i=-3;i<=3;i++)for(int j=-3;j<=3;j++)WorldDetail::posts(X+i*4.f,Z+j*4.f,regionX,regionZ,[&](float dx,float dz,const WorldDetail::PostRef& p){
+  const float ax=dx+i*4.f,az=dz+j*4.f,l=std::hypot(ax,az);if(l<13.f)topple(p,ax/std::max(.1f,l),az/std::max(.1f,l));});
+ if(real()&&stands)for(auto& t:*stands)if(!t.gone){const float ax=t.x-X,az=t.z-Z,l=std::hypot(ax,az);if(l<(t.tree?11.f:14.f)&&std::abs(t.y-Y)<8.f)snap(t,ax/std::max(.1f,l),az/std::max(.1f,l),18.f-l,t.tree?50.f:40.f);}
  // Too close is too close.
  const float px=x-X,pz=z-Z,d=std::hypot(px,pz);
- if(d<8.f&&std::abs((real()?alt:0.f)-Y)<5.f){
-  const float n=1.f/std::max(.3f,d),s=std::sin(angle),c=std::cos(angle),k=(8.f-d)*.8f;
+ if(d<13.f&&std::abs((real()?alt:0.f)-Y)<5.f){
+  const float n=1.f/std::max(.3f,d),s=std::sin(angle),c=std::cos(angle),k=(13.f-d)*.75f;
   body.u+=(px*n*s+pz*n*c)*k;body.w+=(px*n*c-pz*n*s)*k*.5f;impact=.35f;flash=.25f;
-  dent(-px*n,-pz*n,14.f-d,{700.f,.8f,.65f,.9f},x,z);hurt(30.f*(1.f-d/8.f));
+  dent(-px*n,-pz*n,18.f-d,{700.f,.8f,.65f,.9f},x,z);hurt(46.f*(1.f-d/13.f));
  }
 }
 void snap(Stand& t,float dx,float dz,float push,float points){

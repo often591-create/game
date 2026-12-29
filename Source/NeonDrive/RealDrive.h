@@ -211,7 +211,7 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
    auto& e=cars[i];
    const float dx=e.x-x,dz=e.z-z,far=dx*dx+dz*dz;
    if(e.type!=0||e.edge<0||far>84100.f){realSpawn(e,150.f,270.f);continue;}
-   if(e.harm>=50&&e.wreck<=dt){realSpawn(e,150.f,270.f);continue;}
+   if(cleared(e,dt)){realSpawn(e,150.f,270.f);continue;}
    if(e.wreck>0){
     wrecked(e,dt);
     if(e.wreck<=0){

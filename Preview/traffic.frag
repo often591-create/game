@@ -52,7 +52,11 @@ void main(){
    float sheath=pow(max(0.,1.-side*side),1.6)*pow(1.-v,1.1);
    float core=pow(max(0.,1.-side*side*5.),2.)*(1.-smoothstep(.05,.62,v));
    c=col*sheath*.85+vec3(.95,.97,1.)*core;
-  }else c=col*pow(max(0.,1.-dot(n.xy,n.xy)),2.)*.42;
+  }else{
+   c=col*pow(max(0.,1.-dot(n.xy,n.xy)),2.)*.42;
+   // Fire is ragged: dark folds roll through it.
+   if(col.b<.3)c*=.18+1.75*smoothstep(.22,.78,fb(n.xy*2.6+pos.xz*.23+vec2(0.,-pc.lens.z*1.3)));
+  }
   frag=vec4(c*n.z,0.);
   return;
  }
@@ -132,7 +136,8 @@ void main(){
   // Tyre smoke: a soft ball, lit from above by the sky or by the city.
   float d=dot(n.xy,n.xy);
   float a=n.z*pow(max(0.,1.-d),1.5);
-  a*=.72+.28*sin(n.x*5.+pos.x*2.3)*sin(n.y*4.3+pos.z*2.1);
+  if(col.g>0.)a*=.35+1.15*fb(n.xy*1.9+pos.xz*.21+vec2(0.,-pc.lens.z*.35)); // Billows.
+  else a*=.72+.28*sin(n.x*5.+pos.x*2.3)*sin(n.y*4.3+pos.z*2.1);
   vec3 c=mix(vec3(.80,.83,.87),vec3(.36,.33,.41),night)*(.80+.24*n.y);
   if(col.g>0.)c*=.15+.95*col.g; // Burning oil, or steam from a radiator.
   frag=vec4(c*a,a);

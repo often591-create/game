@@ -189,7 +189,7 @@ struct Renderer {
  int weather=0;
  Tour tour;
  bool touring=false,restoreCity=false,lastPreview=false;
- int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;Toppled toppled;WarPaint::Mount mount;WarPaint::Pressed ownPress;std::array<WarPaint::Pressed,Game::Count> pressed;float barrels=0,barrelRate=0;float realPitch=0,zoomSpeed=0,surge=0,rush=0,punch=0,punchRate=0;int zoomShifts=-1,zoomUps=0;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
+ int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;Toppled toppled;std::vector<V> extras;WarPaint::Mount mount;WarPaint::Pressed ownPress;std::array<WarPaint::Pressed,Game::Count> pressed;float barrels=0,barrelRate=0;float realPitch=0,zoomSpeed=0,surge=0,rush=0,punch=0,punchRate=0;int zoomShifts=-1,zoomUps=0;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
  // The look of the player's car: parts, paint and the lights below it.
  uint32_t paint=0,underglow=0;uint32_t stockPaint[16]{};
  float sinceSaved=0;bool wasMeasured=false;
@@ -1157,6 +1157,9 @@ struct Renderer {
   if(recorded[slot])nextGpuSample=waitStart+std::chrono::seconds(1);
   bool previousDone=false;
   float uploadWait=0;
+#ifdef HOST_VIEW
+  static double cpuSum=0,cpuMost=0;static int cpuFrames=0;const auto cpuFrom=std::chrono::steady_clock::now();
+#endif
   auto syncPrevious=[&](){
    if(previousDone)return;
    auto start=Time::now();
@@ -1378,7 +1381,12 @@ struct Renderer {
    barrelRate+=((sim.trigger?34.f:0.f)-barrelRate)*std::min(1.f,elapsed*(sim.trigger?9.f:1.6f));barrels=std::fmod(barrels+barrelRate*std::min(elapsed,.05f),6.2831853f);
    WarPaint::arms(view,mount,vertices,view.lift,barrels);
   }
-  if(!preview)for(const auto& r:view.rockets)if(r.life>0)WarPaint::missile(r,vertices,view.clock);
+  // Seen, but not part of the traced scene: see Game::flying.
+  extras.clear();
+  if(!preview){
+   view.flying(objects);emit(objects,extras);if(real)for(auto& v:extras)v.y+=view.lift;
+   for(const auto& r:view.rockets)if(r.life>0)WarPaint::missile(r,extras,view.clock);
+  }
   std::vector<V> jets;
   if(view.boosting&&!preview){
    const float at=view.angle+(orbit?yaw:view.look);
@@ -1490,18 +1498,18 @@ struct Renderer {
    if(vertices.size()+f.mesh.size()+60000<size_t(Stream::dynamicSlots))
     Felled::draw(f,post,ox+cache.live.dx(cell),oz+cache.live.dz(cell),vertices);
   }
-  if(real)toppled.draw(vertices,size_t(Stream::dynamicSlots)*6/10);
+  if(real)toppled.draw(extras,24000);
   // People fill whatever the cars leave free in this frame's buffer.
   if(!preview&&!touring&&sim.cruise&&!measured){
    size_t bent=0;for(int k=0;k<shown;k++)bent+=view.cars[visible[k].id].marked&&visible[k].range2<8100.f;
    const size_t cars=std::min(shown,12)*2610u+std::min(std::max(shown-12,0),26)*560u+std::max(shown-38,0)*192u+bent*dentRoom;
    if(sim.real())Real::Trains::draw(Real::city(),peopleClock,TrafficClock::daylight(sim.hour)<.45f,view.x,view.z,sa,ca,vertices,Stream::dynamicSlots/6);
-   const size_t taken=vertices.size()+glows.size()+cars+shown*6u+12000u;
+   const size_t taken=vertices.size()+extras.size()+glows.size()+cars+shown*6u+12000u;
    Walkers::Person people[Walkers::most];
    const int n=Walkers::gather(sim,view,peopleClock,Wetness::rainfall(weather,skyTime),TrafficClock::daylight(sim.hour),sa,ca,people,Walkers::most);
    std::sort(people,people+n,[](const auto& a,const auto& b){return a.range<b.range;});
    size_t left=taken<size_t(Stream::dynamicSlots)?size_t(Stream::dynamicSlots)-taken:0;
-   for(int i=0;i<n&&left>=Walkers::cost(people[i].range);i++){const size_t was=vertices.size();Walkers::draw(people[i],vertices);left-=std::min(left,vertices.size()-was);}
+   for(int i=0;i<n&&left>=Walkers::cost(people[i].range);i++){const size_t was=vertices.size();auto& to=people[i].range>38.f?extras:vertices;const size_t had=extras.size();Walkers::draw(people[i],to);left-=std::min(left,vertices.size()-was+extras.size()-had);}
   }
   // A pile of wrecks shares what is left.
   std::array<uint32_t,Game::Count+1> carStarts;
@@ -1512,9 +1520,10 @@ struct Renderer {
    int lod=k<12?0:k<38?1:2;
    const size_t body=vertices.size(),glow=glows.size();
    trafficCar(e,item.id,vertices,view.clock,lod);
-   if(e.marked&&item.range2<8100.f&&vertices.size()+glows.size()+dentRoom+size_t(shown-k)*600+9000<size_t(Stream::dynamicSlots))WarPaint::crush(vertices,body,e.x,0,e.z,e.dir+(e.speed<0?RoadPi:0.f),e.marks.data(),e.marked,item.range2<1200.f?.26f:.5f,dentRoom,pressed[item.id]);
-   if(e.pierced&&item.range2<2500.f&&vertices.size()+glows.size()+2500+size_t(shown-k)*600+9000<size_t(Stream::dynamicSlots))WarPaint::holes(vertices,body,e.x,0,e.z,e.dir+(e.speed<0?RoadPi:0.f),e,pressed[item.id]);
+   if(e.marked&&item.range2<8100.f&&vertices.size()+extras.size()+glows.size()+dentRoom+size_t(shown-k)*600+9000<size_t(Stream::dynamicSlots))WarPaint::crush(vertices,body,e.x,0,e.z,e.dir+(e.speed<0?RoadPi:0.f),e.marks.data(),e.marked,item.range2<1200.f?.26f:.5f,dentRoom,pressed[item.id]);
+   if(e.pierced&&item.range2<2500.f&&vertices.size()+extras.size()+glows.size()+2500+size_t(shown-k)*600+9000<size_t(Stream::dynamicSlots))WarPaint::holes(vertices,body,e.x,0,e.z,e.dir+(e.speed<0?RoadPi:0.f),e,pressed[item.id]);
    if(e.harm>=50)WarPaint::burnt(vertices,body);
+   WarPaint::tossed(vertices,body,e);
    carStarts[k+1]=uint32_t(vertices.size());
    if(item.depth<63.f&&e.harm<50)trafficGlow(e,sat((63.f-item.depth)/21.f),glows);
    if(real){
@@ -1525,11 +1534,11 @@ struct Renderer {
    }
   }
   if(!preview&&!touring&&(sim.armed||sim.fragile)){const float eye[3]={view.x-8.f*sa,(real?view.lift:0.f)+3.2f,view.z-8.f*ca};const size_t before=glows.size();WarPaint::fire(view,glows,eye,view.lift,mount);
-   const size_t room=size_t(Stream::dynamicSlots)-std::min<size_t>(Stream::dynamicSlots,vertices.size()+before+600);if(glows.size()-before>room)glows.resize(before+room/6*6);}
+   const size_t room=size_t(Stream::dynamicSlots)-std::min<size_t>(Stream::dynamicSlots,vertices.size()+extras.size()+before+600);if(glows.size()-before>room)glows.resize(before+room/6*6);}
   const size_t loose=glows.size();
   if(!preview&&!touring&&!measured&&!real)rubber.draw(glows,sim.regionX,sim.regionZ,view.x,view.z);
   if(!preview&&!touring){
-   const size_t used=vertices.size()+glows.size()+3;
+   const size_t used=vertices.size()+extras.size()+glows.size()+3;
    if(used<size_t(Stream::dynamicSlots))spray.draw(glows,size_t(Stream::dynamicSlots)-used,view.x-8.f*sa,3.2f,view.z-8.f*ca);
   }
   settle(loose);
@@ -1548,6 +1557,8 @@ struct Renderer {
    nextSample=179;
   }
   wasMoving=moving;
+  const uint32_t tracedCount=uint32_t(vertices.size());
+  vertices.insert(vertices.end(),extras.begin(),extras.end());
   const uint32_t opaqueCount=uint32_t(vertices.size());
   // Fuse the origin translation with the upload. Keep the transient light
   // geometry separate until this write, without first appending it on the CPU.
@@ -1560,7 +1571,7 @@ struct Renderer {
   send(vertices);send(glows);
   for(auto xy:std::array<std::array<float,2>,3>{{{-1,-1},{3,-1},{-1,3}}})
    *dst++={xy[0],xy[1],0,0,0,0,0,99};
-  if(rt&&rays&&!preview)commitVehicles(slot,dynamicStart,opaqueCount,changed||command!=0||reference);
+  if(rt&&rays&&!preview)commitVehicles(slot,dynamicStart,tracedCount,changed||command!=0||reference);
   gpuStamp(1);
   float pace=sat((std::abs(view.speed)-26.f)/62.f);
   float follow=7.7f+.44f*pace;
@@ -1645,7 +1656,7 @@ struct Renderer {
   unsigned movingDraws=0;
   const bool refined=!preview&&!reference&&prepareFine(slot,
     {X,eyeY,Z,constants.eye[3],focal,aspect,shift},{X,Z,sa,ca,tanFov},touring,
-    vertices,carStarts.data(),shown,ox,oz,dynamicStart,movingDraws);
+    vertices,carStarts.data(),shown,ox,oz,dynamicStart,opaqueCount-tracedCount,movingDraws);
   if(!refined&&!preview&&!touring)prepareCity(slot,X,Z,sa,ca,tanFov,reference);
   if(refined&&recorded[slot])__android_log_print(ANDROID_LOG_INFO,"NeonDrive",
     "Visibility draws=%u outside=%u hidden=%u vertices/pass",fine.count,fine.outside,fine.hidden);
@@ -1863,6 +1874,9 @@ struct Renderer {
    }
    gpuStamp(9);
   }
+#ifdef HOST_VIEW
+  if(getenv("CPU")){const double t=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-cpuFrom).count();if(++cpuFrames>40){cpuSum+=t;cpuMost=std::max(cpuMost,t);}if(cpuFrames==220)printf("cpu %.2f ms mean, %.2f worst\n",cpuSum/180,cpuMost);}
+#endif
   CK(vkEndCommandBuffer(cb));CK(vkResetFences(dev,1,&fence));VkPipelineStageFlags wait=VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
   VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};submit.waitSemaphoreCount=1;submit.pWaitSemaphores=&ready;submit.pWaitDstStageMask=&wait;
   submit.commandBufferCount=1;submit.pCommandBuffers=&cb;submit.signalSemaphoreCount=1;submit.pSignalSemaphores=&sent[idx];

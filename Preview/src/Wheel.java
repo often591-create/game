@@ -9,6 +9,7 @@ final class Wheel {
 
  void reset(){count=0;turn=0;}
  private static boolean on(float x,float y,float h,boolean loose){return x<(loose?WIDTH:208)&&y>=h-HEIGHT;}
+ boolean holds(int id){return find(id)>=0;}
  private int find(int id){for(int i=0;i<count;i++)if(order[i]==id)return i;return -1;}
  private void drop(int i){for(count--;i<count;i++)order[i]=order[i+1];}
 

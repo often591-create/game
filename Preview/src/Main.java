@@ -172,6 +172,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   if(photoOpen){photoOpen=false;return;}
   if(hud.visitSlot>=0){hud.visitSlot=-1;return;}
   if(powerTest.result!=null){powerTest.result=null;hud.invalidate();return;}
+  if(hud.arranging){hud.arranging=false;getSharedPreferences("drive",0).edit().putString("pads",hud.pads.save()).apply();hud.invalidate();return;}
   if(garageOpen){hud.endGarage(false);return;}
   if(hud.pendingStage>=0)return;
   if(hud.pickingStage){hud.pickingStage=false;hud.invalidate();return;}
@@ -293,11 +294,12 @@ public class Main extends Activity implements SurfaceHolder.Callback {
       // Only consecutive failures mean the device cannot continue.
       if(++good==300)failures=0;
       measuring=status[14]==1;
-      // Ten seconds of plain driving below 48 frames: a smaller scene first.
+      // Several seconds of driving below 48 frames: a smaller scene. The last
+      // step is only for when even that stays slow.
       if(paused||preview||still||measuring||powerTest.active||!easing||status[14]!=0||cap>0&&cap<60||cmd!=0){slowFrom=now;slowFrames=0;}
-      else if(++slowFrames>0&&now-slowFrom>=10000000000L){
+      else if(++slowFrames>0&&now-slowFrom>=(armed?4000000000L:7000000000L)){
        float rate=slowFrames*1e9f/(now-slowFrom);slowFrom=now;slowFrames=0;
-       if(rate<48&&sceneSize()<2){eased++;hud.post(()->hud.message("幀數偏低，這次先改用"+(sceneSize()==1?" 1.5K ":" 1080P ")+"算圖（設定可改回）"));}
+       if(rate<48&&sceneSize()<2||rate<40&&sceneSize()<3){eased++;hud.post(()->hud.message("幀數偏低，這次先改用"+(sceneSize()==1?" 1.5K ":sceneSize()==2?" 1080P ":" 900P ")+"算圖（設定可改回）"));}
       }
       benchLog.sample(this,status);
       if(reports.enabled()){
@@ -665,7 +667,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   int heading;
   float mapX,mapZ;
   float mapL,mapT,mapSize,sidebar,panelW;
-  Hud(){super(Main.this);s[STAGE]=-1;setClickable(true);}
+  Hud(){super(Main.this);s[STAGE]=-1;setClickable(true);pads.load(getSharedPreferences("drive",0).getString("pads",null));}
   void rect(Canvas c,float x,float y,float w,float h,int color,float radius){
    p.setStyle(Paint.Style.FILL);p.setColor(color);c.drawRoundRect(x,y,x+w,y+h,radius,radius,p);
   }
@@ -686,6 +688,37 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   }
   void key(Canvas c,String t,float x,float y,float w,float h,int fill,int color){
    rect(c,x,y,w,h,fill,8);type(c,t,x+w/2,y+h/2+4.8f,13.5f,color,strong,Paint.Align.CENTER);
+  }
+  final Pads pads=new Pads();boolean arranging;
+  void driving(Canvas c,int id,int color,boolean active){pad(c,Pads.NAME[id],pads.x(id,W),pads.y(id,H),pads.r(id),color,active,0);}
+  // Every button in its place, to be dragged. Nothing drives behind it.
+  void arrange(Canvas c){
+   c.drawColor(0xb8060d18);
+   text(c,pads.crowded(W,H)?"有按鍵疊在一起了，拉開一點比較好按":pads.chosen<0?"按住按鍵拖到你要的位置":"已選  "+Pads.NAME[pads.chosen]+"  ·  "+Math.round(pads.size[pads.chosen]*100)+"%",W/2,64,13,pads.crowded(W,H)?gold:white,false,true);
+   key(c,"恢復預設",W/2-190,14,92,34,slate,white);
+   key(c,"縮小",W/2-90,14,62,34,slate,pads.chosen<0?gray:cyan);key(c,"放大",W/2-22,14,62,34,slate,pads.chosen<0?gray:cyan);
+   key(c,"完成",W/2+98,14,92,34,cyan,dark);
+   int[] tint={cyan,white,gold,red,gold,cyan,white,white};
+   for(int i=0;i<Pads.COUNT;i++){
+    float x=pads.x(i,W),y=pads.y(i,H),r=pads.r(i);boolean on=i==pads.chosen;
+    if(i==Pads.WHEEL){float w=r*42/36;pad(c,"",x-w,y,r,on?cyan:white,false,-1);pad(c,"",x+w,y,r,on?cyan:white,false,1);}
+    else pad(c,Pads.NAME[i],x,y,r,tint[i],false,0);
+    if(on)ring(c,x,y,i==Pads.WHEEL?r*2.25f:r+6,cyan,2.2f);
+   }
+  }
+  void arrangeTap(int action,float x,float y){
+   if(action==MotionEvent.ACTION_DOWN){
+    if(y<=52){
+     if(x>=W/2-194&&x<W/2-94)pads.reset();
+     else if(x>=W/2-94&&x<W/2-25)pads.grow(-.1f);
+     else if(x>=W/2-25&&x<W/2+44)pads.grow(.1f);
+     else if(x>=W/2+94&&x<W/2+194){
+      arranging=false;consumed=true;pads.chosen=-1;
+      getSharedPreferences("drive",0).edit().putString("pads",pads.save()).apply();message("按鍵位置記住了");
+     }
+    }else pads.grab(x,y,W,H);
+   }else if(action==MotionEvent.ACTION_MOVE)pads.drag(x,y,W,H);
+   invalidate();
   }
   void pad(Canvas c,String label,float x,float y,float r,int color,boolean active,int dir){
    boolean fade=camera==3&&s[7]>0&&!active&&buttons==0&&steering==0;
@@ -1162,8 +1195,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    text(c,period+(s[35]>0?"  ·  自動":"  ·  固定"),x+45.5f,44,10,tint,false,true);
    if(waiting&&!showStats){
     key(c,"城鄉選景",x,56,88,37,0xff543829,gold);key(c,armed?"戰鬥 開":"戰鬥 關",x+94,56,86,37,armed?0xff5a1f1f:slate,armed?0xffff8a7a:white);
-    rect(c,x,97,180,22,glass,6);
-    text(c,"即時車流目標  "+(int)s[36]+"  /  "+maxCars()+" 輛",x+90,112,11,white,false,true);
+    key(c,pads.moved()?"按鍵配置  ·  自訂":"按鍵配置",x,96,180,25,slate,cyan);
     key(c,touring()?"更換路線":"線上路線  ↗",x,124,88,37,0xee104955,cyan);
     key(c,"區間計時",x+93,124,87,37,0xff49352b,gold);
     key(c,"車庫",x,167,54,37,0xff56edd0,dark);key(c,"改裝",x+58,167,54,37,0xff4a3a1c,gold);
@@ -1296,6 +1328,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     message(freeDrive?"自己打方向、踩煞車、甩尾過彎":"鬆開加速，路口前按住方向就會轉彎");
     return;
    }
+   if(!showStats&&x>=W-251&&x<=W-71&&y>=95&&y<=122){arranging=consumed=true;return;}
    if(!showStats&&x>=W-152&&x<=W-71&&y>204&&y<237){
     fragile=!fragile;getSharedPreferences("drive",0).edit().putBoolean("fragile",fragile).apply();
     message(fragile?"會撞壞  ·  凹陷、冒煙、沒力，進車庫就修好":"怎麼撞都不會壞");return;
@@ -1442,8 +1475,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   void feelWar(){
    int shots=(int)s[WAR],blasts=(int)s[WAR+1];
    if(!paused){
-    if(seenShots>=0&&shots>seenShots&&soundOn)effects.shot();
-    if(seenBlasts>=0&&blasts>seenBlasts){if(soundOn)effects.boom();performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);}
+    if(seenBlasts>=0&&blasts>seenBlasts)performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
     boolean down=s[WAR+3]>0;if(down&&!broken)message("車子報廢了  ·  3 秒後修好");broken=down;
    }
    seenShots=shots;seenBlasts=blasts;
@@ -1481,10 +1513,12 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    float grow=clamp((shiftFlash-now)/240f,0,1);
    text(c,name,218,31+grow,14+6*grow,limit?red:grow>0?white:stopped||reverse?gold:cyan,true,true);
   }
+  int shownPads(){return 1<<Pads.GAS|1<<Pads.BRAKE|(s[LOOSE]>0?1<<Pads.HAND:0)|(war()?1<<Pads.GUN|1<<Pads.ROCKET:0)|(gearButtons()?1<<Pads.UP|1<<Pads.DOWN:0);}
   // Shift buttons answer the touch itself, also while the throttle is held.
   boolean gearTap(float x,float y){
-   if(paused||!gearButtons()||y<H-186||y>H-132||x<W-132)return false;
-   boolean up=x>=W-74;askedUp=up;
+   if(paused||!gearButtons())return false;
+   int hit=pads.at(x,y,W,H,1<<Pads.UP|1<<Pads.DOWN,9);if(hit<0||pads.at(x,y,W,H,shownPads(),9)!=hit)return false;
+   boolean up=hit==Pads.UP;askedUp=up;
    long until=SystemClock.elapsedRealtime()+130;
    if(up)upFlash=until;else downFlash=until;
    command.compareAndSet(0,up?SHIFT_UP:SHIFT_DOWN);
@@ -1643,25 +1677,24 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     type(c,navigating?nextStep():turn,W/2,33,12,navigating?gold:white,strong,Paint.Align.CENTER);
     if(navigating)text(c,place(pinned)+"    "+distance(routeMeters),W/2,51,11,white,false,true);
     }
-    pad(c,"",64,H-60,36,white,steering<-.2f,-1);
-    pad(c,"",148,H-60,36,white,steering>.2f,1);
-    int shift=free?74:0;
+    float wx=free?pads.x(Pads.WHEEL,W):106,wy=free?pads.y(Pads.WHEEL,H):H-60,wr=free?pads.r(Pads.WHEEL):36,wide=wr*42/36;
+    pad(c,"",wx-wide,wy,wr,white,steering<-.2f,-1);
+    pad(c,"",wx+wide,wy,wr,white,steering>.2f,1);
     if(gearButtons()){
      long now=SystemClock.elapsedRealtime();
-     pad(c,"升檔",W-44,H-158,24,cyan,now<upFlash,0);
-     pad(c,"降檔",W-104,H-158,24,white,now<downFlash,0);
+     driving(c,Pads.UP,cyan,now<upFlash);driving(c,Pads.DOWN,white,now<downFlash);
     }
     if(s[LOOSE]>0){
-     pad(c,"手煞",W-212,H-52,27,gold,(buttons&4)!=0,0);
-     rect(c,48,H-14,116,3,slate,1.5f);circle(c,106+58*steering,H-12.5f,4.5f,cyan);
+     driving(c,Pads.HAND,gold,(buttons&4)!=0);
+     float line=Math.min(H-14,wy+wr+10);rect(c,wx-58,line,116,3,slate,1.5f);circle(c,wx+58*steering,line+1.5f,4.5f,cyan);
      driftReadout(c);
     }
-    pad(c,"煞車",W-215+shift,H-57,32,white,(buttons&2)!=0,0);
-    pad(c,"加速",W-143+shift,H-66,38,cyan,(buttons&1)!=0,0);
+    if(free){driving(c,Pads.BRAKE,white,(buttons&2)!=0);driving(c,Pads.GAS,cyan,(buttons&1)!=0);}
+    else{pad(c,"煞車",W-215,H-57,32,white,(buttons&2)!=0,0);pad(c,"加速",W-143,H-66,38,cyan,(buttons&1)!=0,0);}
     if(!free)pad(c,"開火",W-61,H-74,42,red,(buttons&4)!=0,0);
     if(war()){
-     pad(c,"機槍",W-164,H-126,28,red,(buttons&GUN)!=0,0);
-     pad(c,s[WAR+2]>0?"裝填":"火箭",W-226,H-112,25,gold,(buttons&ROCKET)!=0||s[WAR+2]>0,0);
+     driving(c,Pads.GUN,red,(buttons&GUN)!=0);
+     pad(c,s[WAR+2]>0?"裝填":"火箭",pads.x(Pads.ROCKET,W),pads.y(Pads.ROCKET,H),pads.r(Pads.ROCKET),gold,(buttons&ROCKET)!=0||s[WAR+2]>0,0);
     }
     if(SystemClock.elapsedRealtime()<hintEnd&&noticeEnd<SystemClock.elapsedRealtime()){
      rect(c,W/2-130,H-35,260,24,glass,9);
@@ -1736,6 +1769,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    else if(map)worldMap(c);
    else if(s[14]==2)report(c);
    else if(powerTest.result!=null)powerResult(c,powerTest.result);
+   else if(arranging)arrange(c);
    else if(clockOpen)clockPicker(c);
    else if(pickingStop)destinations(c);
    else{
@@ -1805,6 +1839,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    }
    if(k<=0||s[11]<=0||!error.isEmpty())return true;
    float x=(ev.getX()-offsetX)/k,y=(ev.getY()-offsetY)/k;
+   if(arranging){arrangeTap(action,x,y);return true;}
    if(pickingStop){
     if(action==MotionEvent.ACTION_DOWN){consumed=true;pickStop(x,y);}
     invalidate();return true;
@@ -1847,14 +1882,17 @@ public class Main extends Activity implements SurfaceHolder.Callback {
      return true;
     }
    }
-   if(action==MotionEvent.ACTION_DOWN&&!paused&&!showStats&&s[7]>0&&s[8]==0&&s[14]==0&&s[STAGE]<0&&s[RUN]<=0
+   // Wherever the player put a button, it comes before what lies under it.
+   boolean onPad=action==MotionEvent.ACTION_DOWN&&!paused&&!showStats&&s[7]>0&&s[8]==0&&s[14]==0&&s[STAGE]<0&&s[RUN]<=0&&!clockOpen&&!pickingStage&&pads.at(x,y,W,H,shownPads(),0)>=0;
+   if(onPad)consumed=false;
+   if(!onPad&&action==MotionEvent.ACTION_DOWN&&!paused&&!showStats&&s[7]>0&&s[8]==0&&s[14]==0&&s[STAGE]<0&&s[RUN]<=0
      &&!touring()&&x>=141&&x<=244&&y>=14&&y<=85){
     consumed=true;manualGears=!manualGears;
     getSharedPreferences("drive",0).edit().putBoolean("manual",manualGears).apply();
     message(manualGears?"手排  ·  右側按鍵升降檔":"自排");
     return true;
    }
-   if(action==MotionEvent.ACTION_DOWN){
+   if(action==MotionEvent.ACTION_DOWN&&!onPad){
     consumed=true;
     if(pickingStage||s[STAGE]>=0){
      stageTap(x,y);
@@ -1901,12 +1939,16 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    for(int i=0;i<ev.getPointerCount();i++){
     if(i==ignore)continue;
     float px=(ev.getX(i)-offsetX)/k,py=(ev.getY(i)-offsetY)/k;
-    if(wheel.finger(ev.getPointerId(i),px,py,H,s[LOOSE]>0))continue;
-    if(war()){
-     if(Math.hypot(px-(W-164),py-(H-126))<34){keys|=GUN;continue;}
-     if(Math.hypot(px-(W-226),py-(H-112))<30){keys|=ROCKET;continue;}
+    if(free){
+     // A finger that has the wheel keeps it. Otherwise a button wins.
+     int id=ev.getPointerId(i),on=pads.at(px,py,W,H,shownPads(),0);float k2=pads.size[Pads.WHEEL];
+     if((wheel.holds(id)||on<0)&&wheel.finger(id,Wheel.CENTRE+(px-pads.x(Pads.WHEEL,W))/k2,H-60+(py-pads.y(Pads.WHEEL,H))/k2,H,s[LOOSE]>0))continue;
+     if(on<0)on=pads.at(px,py,W,H,shownPads(),28);
+     if(on==Pads.GAS)keys|=1;else if(on==Pads.BRAKE)keys|=2;else if(on==Pads.HAND)keys|=4;else if(on==Pads.GUN)keys|=GUN;else if(on==Pads.ROCKET)keys|=ROCKET;
+     continue;
     }
-    if(py<(px>W-110&&!gearButtons()?H-165:H-131)||gearButtons()&&px>=W-132&&py<H-132)continue;
+    if(wheel.finger(ev.getPointerId(i),px,py,H,false))continue;
+    if(py<H-131)continue;
     if(px<208)continue;
     if(!free&&px>=W-103)keys|=4;
     else if(s[LOOSE]>0&&px>=W-248&&px<W-183)keys|=4;

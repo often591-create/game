@@ -126,7 +126,7 @@ void drawCity(unsigned slot,bool reference){
 // flights, so switching between paths never invalidates a cached GPU list.
 bool prepareFine(unsigned slot,const Visibility::View& view,DrawPlan::Camera camera,bool route,
                  const std::vector<V>& actors,const uint32_t* starts,int cars,float ox,float oz,
-                 uint32_t dynamicStart,unsigned& movingDraws){
+                 uint32_t dynamicStart,uint32_t extra,unsigned& movingDraws){
  fine.begin();
 #ifdef HOST_VIEW
  if(getenv("COARSE"))return false; // The path taken when a view needs too many draws.
@@ -158,6 +158,7 @@ bool prepareFine(unsigned slot,const Visibility::View& view,DrawPlan::Camera cam
   auto b=Visibility::Bounds::of(actors.data()+first,size);
   if(!fine.append(fine.classify(view,b,-ox,-oz),dynamicStart+first,size))return false;
  }
+ if(extra)fine.append(Visibility::Keep,dynamicStart+starts[cars],extra);
  movingDraws=fine.count;
  if(!visit(false)||(!fine.outside&&!fine.hidden))return false;
  if(!route&&sim.real())fine.sort(movingDraws);

@@ -8,6 +8,30 @@ final class ShiftSounds {
  static final int RATE=44100,CRACK=0,BURBLE=3,VALVE=6,CLUNK=8,SQUEAL=9,ROAD=10,SCRAPE=11,THUD=12,COUNT=13;
  private ShiftSounds(){}
 
+ // Gunfire that repeats without a seam: twelve rounds, 95 ms apart.
+ static float[] gunfire(){
+  Random random=new Random(5);int gap=RATE*95/1000;float[] out=new float[gap*12];
+  for(int k=0;k<12;k++){
+   float low=0,air=0;double tone=140+random.nextInt(24),loud=.86+.14*random.nextDouble();
+   for(int i=0;i<gap*3;i++){
+    double t=i/(double)RATE,n=random.nextDouble()*2-1;low+=.42f*(n-low);air+=.06f*(n-air);
+    double v=(Math.exp(-t*85)*low*.95+Math.exp(-t*24)*air*1.5+Math.exp(-t*46)*.55*Math.sin(2*Math.PI*(tone-420*t)*t))*Math.min(1,i/22.);
+    out[(k*gap+i)%out.length]+=(float)(v*loud*.62);
+   }
+  }
+  for(int i=0;i<out.length;i++)out[i]=(float)Math.tanh(out[i]*1.2)*.82f;
+  return out;
+ }
+ // near: the crack and the body of a blast. far: what rolls back from the hills.
+ static float[] blast(){
+  Random random=new Random(9);float[] out=new float[RATE*21/10];float low=0,deep=0,deeper=0;
+  for(int i=0;i<out.length;i++){
+   double t=i/(double)RATE,n=random.nextDouble()*2-1;low+=(float)(.34/(1+7*t))*(n-low);deep+=.024f*(n-deep);deeper+=.007f*(n-deeper);
+   double v=Math.exp(-t*11)*low*2.3+Math.exp(-t*3.4)*deep*5.6+Math.exp(-t*1.5)*deeper*9*(1+.4*Math.sin(t*17))+Math.exp(-t*5)*.85*Math.sin(2*Math.PI*(52-13*t)*t);
+   out[i]=(float)(Math.tanh(v*1.25)*.93*Math.min(1,i/30.)*Math.min(1,(out.length-i)/(RATE*.25)));
+  }
+  return out;
+ }
  static float[] make(int id){
   Random random=new Random(41+id*17);
   float[] out=id<BURBLE?crack(random,id):id<VALVE?burble(random):id<CLUNK?valve(random,id-VALVE):id==CLUNK?clunk(random):id==SQUEAL?squeal(random):id==ROAD?road(random):id==SCRAPE?scrape(random):thud(random);

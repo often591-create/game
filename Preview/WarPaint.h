@@ -212,7 +212,7 @@ inline void arms(const Game& g,const Mount& m,std::vector<V>& out,float lift,flo
   block(out,o,side,y,b,.30f,.17f,.74f,steel);block(out,o,side,y+.09f,b,.26f,.015f,.62f,0x3b4148);
   for(int k=0;k<2;k++){const float r=side+(k?.072f:-.072f);const bool loaded=g.tube<=0||(k==1)!=(side>0);
    tube(out,o,r,y,b+.30f,b+.40f,.062f,.062f,dark,12);tube(out,o,r,y,b+.401f,b+.401f,.050f,.062f,bright,12);tube(out,o,r,y,b+.372f,b+.372f,0,.050f,0x050607,12);
-   if(loaded)tube(out,o,r,y,b+.375f,b+.47f,.040f,.006f,0xb23a2a,10);tube(out,o,r,y,b-.372f,b-.372f,0,.045f,0x08090a,10);}
+   tube(out,o,r,y,b+(loaded?.375f:.30f),b+(loaded?.47f:.31f),loaded?.040f:.001f,.001f,0xb23a2a,10);tube(out,o,r,y,b-.372f,b-.372f,0,.045f,0x08090a,10);}
  }
 }
 // A rocket in flight: body, warhead, four fins.
@@ -252,6 +252,15 @@ inline void holes(std::vector<V>& v,size_t from,float X0,float Y0,float Z0,float
  }
  for(V p:kept.rims){const float X=p.x,Z=p.z,nx=p.nx,nz=p.nz;p.x=X0+X*c+Z*s;p.z=Z0+Z*c-X*s;p.y+=Y0;p.nx=nx*c+nz*s;p.nz=nz*c-nx*s;v.push_back(p);}
 }
+// A car in the air, or on its roof.
+inline void tossed(std::vector<V>& v,size_t from,const Entity& e){
+ if(e.air<=0&&e.flip==0)return;
+ const float a=e.dir+(e.speed<0?RoadPi:0.f),s=std::sin(a),c=std::cos(a),u=std::sin(e.flip),w=std::cos(e.flip);
+ // About the middle of the body, which itself comes down to rest on what is lowest.
+ const float mid=.68f,high=e.air+mid+.02f+.24f*std::abs(u);
+ for(size_t i=from;i<v.size();i++){auto& q=v[i];const float X=q.x-e.x,Z=q.z-e.z,r=X*c-Z*s,f=X*s+Z*c,y=q.y-mid,R=r*w-y*u,Y=r*u+y*w;q.x=e.x+R*c+f*s;q.z=e.z+f*c-R*s;q.y=high+Y;
+  const float nr=q.nx*c-q.nz*s,nf=q.nx*s+q.nz*c,mr=nr*w-q.ny*u,my=nr*u+q.ny*w;q.nx=mr*c+nf*s;q.nz=nf*c-mr*s;q.ny=my;}
+}
 inline void burnt(std::vector<V>& v,size_t from){
  for(size_t i=from;i<v.size();i++){auto& q=v[i];if(q.kind==3||(q.kind>=20&&q.kind<=30))q.kind=0;q.rgb=dim(q.rgb,.10f)+0x0c0a09;}
 }
@@ -269,24 +278,35 @@ inline void fire(const Game& g,std::vector<V>& out,const float* eye,float lift,c
   const Frame3 car{g.x,lift,g.z,fs,fc};for(float e:{side,-side}){const float k=e==side?1.f:.45f;const Frame3 o=seat(g,m,e,car);const float x=o.x+e*o.c+1.98f*o.s,z=o.z+1.98f*o.c-e*o.s,y=o.y+m.hood+.11f;disc(out,eye,x,y,z,.20f*j*k+.05f,0xfff2c8,2.2f*k,95);disc(out,eye,x+.16f*o.s,y+.01f,z+.16f*o.c,.46f*j*k,0xff9a3c,.9f*k,95);}}
  for(const auto& r:g.rockets)if(r.life>0){disc(out,eye,r.x-r.dx*.8f,r.y,r.z-r.dz*.8f,.34f,0xfff0d0,2.3f,95);disc(out,eye,r.x-r.dx*1.3f,r.y,r.z-r.dz*1.3f,.75f,0xff8a30,1.1f,95);
   const float flown=(2.1f-r.life)*r.pace;for(int i=0;i<16;i++){const float d=1.6f+i*1.25f+std::fmod(flown,1.25f);if(d>flown)break;const float t=d/21.f;disc(out,eye,r.x-r.dx*d+.12f*std::sin(d*3.f),r.y+.35f*t,r.z-r.dz*d+.12f*std::cos(d*2.3f),.16f+.75f*t,0x00c800,.55f*(1-t),92);}}
- for(const auto& f:g.fires){
-  if(f.age>2.6f)continue;const float t=f.age,y=f.y,k=f.size;
+ // Every layer costs a pass over its pixels, so a frame has a budget of them,
+ // counted in screens. The nearest and newest explosions are served first.
+ float left=1.7f;auto disc=[&](std::vector<V>& to,const float* e,float x,float y,float z,float size,uint32_t rgb,float a,uint32_t kind){
+  const float X=x-e[0],Y=y-e[1],Z=z-e[2],d2=std::max(1.f,X*X+Y*Y+Z*Z),area=std::min(1.f,size*size*1.05f/d2);if(area>left||a<.012f)return;left-=area;WarPaint::disc(to,e,x,y,z,size,rgb,a,kind);};
+ // Scorched ground.
+ for(const auto& q:g.scars)if(q.age<26.f&&std::hypot(q.x-g.x,q.z-g.z)<150.f){const float a=1.25f*sat((26.f-q.age)*.2f);
+  for(int i=0;i<12;i++){const int k=(i+1)%12;const float u=i*.5235988f,w=k*.5235988f,r=q.size*(.72f+.28f*cell(i,int(q.x),3)),t=q.size*(.72f+.28f*cell(k,int(q.x),3));
+   out.push_back({q.x,q.y[12]+.045f,q.z,0,0,0,a,93});out.push_back({q.x+std::sin(u)*r,q.y[i]+.045f,q.z+std::cos(u)*r,0,1,0,a,93});out.push_back({q.x+std::sin(w)*t,q.y[k]+.045f,q.z+std::cos(w)*t,0,1,0,a,93});}}
+ for(int turn=0;turn<int(g.fires.size());turn++){
+  const auto& f=g.fires[(g.lit-1-turn+64*int(g.fires.size()))%g.fires.size()];const bool big=f.size>2.4f;
+  if(f.age>(big?3.6f:2.4f))continue;const float t=f.age,y=f.y,k=f.size,life=big?3.6f:2.4f;
   // Discs that reach into the road would end in a straight line. Keep them above it.
   auto up_=[&](float Y,float size){return std::max(Y,y-.9f+size*.80f);};
-  // A flash, then a ball of fire that tears up into smoke.
-  if(t<.16f)disc(out,eye,f.x,up_(y+.4f,(2.f+11.f*t)*k),f.z,(2.f+11.f*t)*k,0xffe6b8,1.7f*(1-t/.16f),95);
-  for(int i=0;i<7;i++){const float h=crumple(i*1.3f+f.x,i*2.1f,f.z),q=crumple(i*2.7f,f.z,i*.9f),a=i*.9f+h*5,o=(.5f+3.3f*std::min(1.f,t*3.2f)+.8f*t)*k*(.35f+.65f*q),up=t*(2.1f+2.f*h)*k;
-   const float x=f.x+std::cos(a)*o*.8f,z=f.z+std::sin(a)*o*.8f,Y=y+.3f+o*.45f*h+up;
-   disc(out,eye,x,up_(Y,(1.1f+2.6f*std::sqrt(t))*k),z,(1.1f+2.6f*std::sqrt(t))*k,0x010101,.50f*sat(t*5.f)*sat((2.6f-t)*.5f),92);
-   if(t<.75f)disc(out,eye,x,up_(Y,(.8f+1.7f*std::sqrt(t))*k),z,(.8f+1.7f*std::sqrt(t))*k,i&1?0xff6a1a:0xffa63c,1.05f*sat(1.f-t/.75f),95);}
+  if(t<.20f)disc(out,eye,f.x,up_(y+.4f,(2.f+11.f*t)*k),f.z,(2.f+11.f*t)*k,0xffe6b8,1.9f*(1-t/.20f),95);
+  if(big&&t<.9f){ // The blast wave drives dust along the ground.
+   const float r=20.f*(1.f-std::exp(-3.6f*t)),s_=1.1f+3.4f*t;for(int i=0;i<12;i++){const float a=i*.5235988f+f.x;disc(out,eye,f.x+std::cos(a)*r,y-.7f+s_*.8f,f.z+std::sin(a)*r,s_,0x00b400,.42f*(1-t/.9f),92);}}
+  const int balls=big?6:4;
+  for(int i=0;i<balls;i++){const float h=crumple(i*1.3f+f.x,i*2.1f,f.z),q=crumple(i*2.7f,f.z,i*.9f),a=i*1.05f+h*5,o=(.5f+2.6f*std::min(1.f,t*3.2f)+.6f*t)*k*(.35f+.65f*q),size=(1.1f+2.0f*std::sqrt(t))*k;
+   disc(out,eye,f.x+std::cos(a)*o*.8f,up_(y+.3f+o*.45f*h+t*(1.5f+1.5f*h)*k,size),f.z+std::sin(a)*o*.8f,size,0x001400,.62f*sat((t-.10f)*1.7f)*sat((life-t)*.6f),92);}
+  if(t<(big?1.5f:.85f)){const float fade=sat(1.f-t/(big?1.5f:.85f));for(int i=0;i<balls;i++){const float h=crumple(i*1.3f+f.x,i*2.1f,f.z),q=crumple(i*2.7f,f.z,i*.9f),a=i*1.05f+h*5,o=(.4f+2.2f*std::min(1.f,t*3.2f))*k*(.35f+.65f*q),size=(.85f+1.5f*std::sqrt(t))*k;
+   disc(out,eye,f.x+std::cos(a)*o*.8f,up_(y+.3f+o*.5f*h+t*(1.6f+1.6f*h)*k,size),f.z+std::sin(a)*o*.8f,size,i&1?0xff5a12:0xff9a30,1.9f*fade*(.55f+.45f*fade),95);}}
  }
  // Burning wrecks, and the player's bonnet when the engine suffers.
  auto plume=[&](float x,float y,float z,float strength,float seed,float vx=0,float vz=0){
-  for(int i=0;i<11;i++){const uint32_t tone=strength>.75f?0x003000:0x009000;const float t=std::fmod(g.clock*.55f+i/11.f+seed,1.f),w=std::sin(seed*40+i*2.4f),h=std::cos(seed*23+i*1.7f);
+  for(int i=0;i<8;i++){const uint32_t tone=strength>.75f?0x003000:0x009000;const float t=std::fmod(g.clock*.55f+i/8.f+seed,1.f),w=std::sin(seed*40+i*2.4f),h=std::cos(seed*23+i*1.7f);
    disc(out,eye,x+w*(.16f+.5f*t)+.5f*t-vx*t*.55f,y+.1f+3.4f*t*(1-.3f*t),z+h*(.16f+.5f*t)-vz*t*.55f,.22f+1.35f*t,tone,strength*1.15f*sat(t*9.f)*(1-t),92);}
   if(strength>.55f)for(int i=0;i<3;i++){const float t=std::fmod(g.clock*1.9f+i/3.f+seed,1.f);disc(out,eye,x+.3f*std::sin(i*9+seed*30),y+.1f+1.1f*t,z+.3f*std::cos(i*7+seed*20),.55f*(1.1f-t),i&1?0xff6a1c:0xffb040,1.5f*(1-t),95);}
  };
- for(int i=0;i<g.slots;i++){const auto& e=g.cars[i];if(e.type||e.harm<50||std::hypot(e.x-g.x,e.z-g.z)>120.f)continue;plume(e.x+std::sin(e.dir)*1.1f,(g.real()?e.y:0.f)+.95f,e.z+std::cos(e.dir)*1.1f,.75f*sat(e.wreck),i*.137f);}
+ for(int i=0;i<g.slots;i++){const auto& e=g.cars[i];if(e.type||e.harm<50||std::hypot(e.x-g.x,e.z-g.z)>120.f)continue;plume(e.x+std::sin(e.dir)*1.1f,(g.real()?e.y:0.f)+.95f+e.air,e.z+std::cos(e.dir)*1.1f,.75f*sat(e.wreck),i*.137f);}
  if(g.fragile&&(g.health<62||g.stall>0))plume(g.x+std::sin(g.angle)*1.45f,lift+.85f,g.z+std::cos(g.angle)*1.45f,g.stall>0?.9f:.80f*sat((66-g.health)/48.f)*(g.health<25?1.f:.68f),.31f,std::sin(g.heading)*std::max(0.f,g.speed)*.6f,std::cos(g.heading)*std::max(0.f,g.speed)*.6f);
 }
 }}

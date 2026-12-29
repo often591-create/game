@@ -49,6 +49,8 @@ struct Entity {
  float y=0,grade=0,along=0;int edge=-1;bool back=false;
  // Rounds taken. From 50 on it is a burning wreck.
  float harm=0;
+ // Thrown up by a rocket: height, speed upwards, and the roll it is in.
+ float air=0,rise=0,flip=0,turn=0;
  std::array<Dent,3> marks{};int marked=0;
  std::array<Hole,14> holes{};int pierced=0;
 };
@@ -182,7 +184,7 @@ struct Game {
   aimX-=dx;aimZ-=dz;impactX-=dx;impactZ-=dz;enemyX-=dx;enemyZ-=dz;
   for(auto& e:cars){e.x-=dx;e.z-=dz;}
   for(auto& p:sparks){p.x-=dx;p.z-=dz;}
-  for(auto& q:shards){q.x-=dx;q.z-=dz;}for(auto& r:rockets){r.x-=dx;r.z-=dz;}for(auto& f:fires){f.x-=dx;f.z-=dz;}
+  for(auto& q:shards){q.x-=dx;q.z-=dz;}for(auto& r:rockets){r.x-=dx;r.z-=dz;}for(auto& f:fires){f.x-=dx;f.z-=dz;}for(auto& q:scars){q.x-=dx;q.z-=dz;}
   bumpX-=dx;bumpZ-=dz;
  }
  int activeCount()const{return slots;}
@@ -1060,6 +1062,7 @@ struct Game {
  // body. A crash costs the player speed. It never throws the car sideways,
  // and at walking pace the other car simply gives way.
  void collide(Entity& e){
+  if(e.air>1.3f)return;
   const float pf=std::sin(angle),pg=std::cos(angle),ef=std::sin(e.dir),eg=std::cos(e.dir);
   float best=0,nx=0,nz=0,ea=0,pa=0;
   for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
@@ -1106,9 +1109,20 @@ struct Game {
  // A car that was hit rolls out, wobbles, and then drives on.
  bool wrecked(Entity& e,float dt){
   if(e.wreck<=0)return false;
+  if(e.air>0||e.rise>0){
+   e.rise-=9.81f*dt;e.air+=e.rise*dt;e.flip+=e.turn*dt;e.wreck=std::max(e.wreck,1.2f);
+   if(e.air<=0){
+    e.air=0;const float hit=-e.rise;
+    if(hit>2.5f){e.rise=hit*.30f;e.turn*=.55f;scatter(e.x,e.z,0,0,hit*1.3f,0x26282b);burst(e.x,(real()?e.y-alt:0.f)+.3f,e.z,sun,14);mark(e,e.x,e.z,std::sin(e.dir+hit),std::cos(e.dir+hit),hit,Thing{1e9f,1.1f,.9f,1.2f});}
+    else e.rise=0;
+   }
+  }else if(e.flip!=0){
+   // It rocks to rest on its wheels or on its roof.
+   const float level=std::round(e.flip/RoadPi)*RoadPi;e.flip+=(level-e.flip)*std::min(1.f,dt*7.f);e.turn=0;
+  }
   const float f=std::sin(e.home),g=std::cos(e.home);
   float on=e.kx*f+e.kz*g,side=e.kx*g-e.kz*f;
-  on-=std::copysign(std::min(std::abs(on),5.5f*dt),on);side*=std::exp(-3.5f*dt);
+  if(e.air<=0)on-=std::copysign(std::min(std::abs(on),5.5f*dt),on);side*=std::exp(-(e.air>0?0.f:3.5f)*dt);
   e.kx=on*f+side*g;e.kz=on*g-side*f;
   const float tilt=rad(e.dir-e.home);
   e.spin+=(-24.f*tilt-6.5f*e.spin)*dt;e.dir=rad(e.home+tilt+e.spin*dt);
@@ -1245,7 +1259,7 @@ struct Game {
     if(e.hp>=0)spawn(i,195.f+75.f*rng.next());
     continue;
    }
-   if(e.type==0&&e.harm>=50&&e.wreck<=dt){spawn(i,195.f+75.f*rng.next());continue;}
+   if(e.type==0&&cleared(e,dt)){spawn(i,195.f+75.f*rng.next());continue;}
    if(e.type==0)traffic(i,dt,ux,uz);
    else{
    float u=std::sin(e.dir),v=std::cos(e.dir);
@@ -1358,6 +1372,22 @@ struct Game {
  void autoDrive(float dt){
   step(dt,.54f*std::cos(clock*1.36f),true,false,true,true);
  }
+ // Splinters and tracers. They are seen but not traced: one round is a line
+ // tens of metres long, and every ray near it would have to look at it.
+ void flying(Batch& out)const{
+  out.clear();
+  for(const auto& q:shards)if(q.life>0)box(out,q.x,q.y-(real()?alt:0.f),q.z,q.w,q.h,q.d,q.rgb,0,q.a,q.b);
+  const float dx=std::sin(angle),dz=std::cos(angle);
+  if(laser>0&&armed)for(int s:{-1,1}){
+   const float X=x+dx*2.12f+s*dz*.5f,Z=z+dz*2.12f-s*dx*.5f,low=muzzle;
+   {
+    // A round is only seen as a streak somewhere on its way.
+    const float t=.12f+.60f*std::fmod(shots*.37f+(s>0?.5f:0.f),1.f),u=std::min(1.f,t+.26f),px=X+(aimX-X)*t,py=low+(aimY-low)*t,pz=Z+(aimZ-Z)*t;
+    const float ex=X+(aimX-X)*u,ey=low+(aimY-low)*u,ez=Z+(aimZ-Z)*u,L=std::hypot(ex-px,ez-pz);
+    box(out,(px+ex)*.5f,(py+ey)*.5f,(pz+ez)*.5f,.035f,.035f,std::hypot(L,ey-py),0xffd890,3,std::atan2(ex-px,ez-pz),std::atan2(ey-py,L));continue;
+   }
+  }
+ }
  void dynamic(Batch& out,bool coachbuilt=false,bool customTraffic=false)const{
   out.clear();
   auto vehicle=[&](float X,float Z,float a,uint32_t paint,bool player){
@@ -1432,21 +1462,13 @@ struct Game {
    box(out,impactX+u*t,.52f+2.f*t,impactZ+v*t,.32f,.29f,1.3f,rose,3,a);
    for(int s:{-1,1})box(out,impactX,.136f,impactZ,.15f,.04f,3.3f,rose,3,angle+s*.7854f);
   }
-  if(laser>0)for(int s:{-1,1}){
-   // Tracers from the guns on the bonnet, or the beam of the old mission.
-   const float wide=armed?.50f:.85f,ahead=armed?2.12f:1.7f,low=armed?muzzle:1.f;
+  if(laser>0&&!armed)for(int s:{-1,1}){
+   const float wide=.85f,ahead=1.7f,low=1.f;
    const float X=x+dx*ahead+s*dz*wide,Z=z+dz*ahead-s*dx*wide;
-   if(armed){
-    // A round is only seen as a streak somewhere on its way.
-    const float t=.12f+.60f*std::fmod(shots*.37f+(s>0?.5f:0.f),1.f),u=std::min(1.f,t+.26f),px=X+(aimX-X)*t,py=low+(aimY-low)*t,pz=Z+(aimZ-Z)*t;
-    const float ex=X+(aimX-X)*u,ey=low+(aimY-low)*u,ez=Z+(aimZ-Z)*u,L=std::hypot(ex-px,ez-pz);
-    box(out,(px+ex)*.5f,(py+ey)*.5f,(pz+ez)*.5f,.035f,.035f,std::hypot(L,ey-py),0xffd890,3,std::atan2(ex-px,ez-pz),std::atan2(ey-py,L));continue;
-   }
    const float L=std::hypot(aimX-X,aimZ-Z),dy=aimY-low;
    box(out,(X+aimX)*.5f,(aimY+low)*.5f,(Z+aimZ)*.5f,.074f,.075f,std::hypot(L,dy),
        ice,3,std::atan2(aimX-X,aimZ-Z),std::atan2(dy,L));
   }
-  for(const auto& q:shards)if(q.life>0)box(out,q.x,q.y-(real()?alt:0.f),q.z,q.w,q.h,q.d,q.rgb,0,q.a,q.b);
   if(!loose)for(const auto& p:sparks)if(p.life>0&&p.y>0)
    box(out,p.x,p.y,p.z,.115f,.12f,.4f,p.tint,3,p.life*18);
  }

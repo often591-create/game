@@ -2,7 +2,15 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.54（開發中，尚未發布）
+## 原生 Vulkan 0.55（開發中，尚未發布）
+
+- 新增「按鍵配置」：每顆駕駛按鍵與方向鍵都能拖動、縮放並記住，可隨時恢復預設。
+- 火箭威力提高：十二公尺內的車輛全毀並被炸飛翻滾，二十公尺內會被推開受損，附近的燈柱與樹倒下；加上火球、衝擊波揚塵與地面焦痕。
+- 戰鬥時的效能：曳光彈、碎片與火箭不再進入光線追蹤場景；煙火的透明疊層設上限；機槍改為單一循環音源。
+- 幀數過低時更快降低場景解析度，必要時降到 900P。
+- 燒毀的車輛離開視線後才清除。
+
+## 原生 Vulkan 0.54
 
 - 重慶的路燈與行道樹變成實體：慢速會被擋住，夠快會撞斷倒下；機槍與火箭也能打倒。樹越粗需要的速度越高，車頭留下窄而深的凹痕。
 

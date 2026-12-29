@@ -41,6 +41,17 @@ final class Motor {
  private int seenHops=-1;
  private int strikes=-1;private float thunderIn=-1,thunderFar;
  private int lastSplash;
+ private int gunClip,blastClip,gunStream,seenShots=-1,seenBlasts=-1;private float gunLeft;
+ // One stream runs while the trigger is held, instead of a new one per round.
+ private void weapons(float[] s,boolean showing,float dt){
+  int shots=showing?seenShots:(int)s[Main.WAR],blasts=showing?seenBlasts:(int)s[Main.WAR+1];
+  if(seenShots>=0&&shots>seenShots)gunLeft=.15f;
+  gunLeft-=dt;
+  if(gunLeft>0&&gunStream==0&&shotsReady)gunStream=pool.play(gunClip,.50f,.50f,1,-1,1);
+  else if(gunLeft<=0&&gunStream!=0){pool.stop(gunStream);gunStream=0;}
+  if(seenBlasts>=0&&blasts>seenBlasts&&shotsReady)pool.play(blastClip,1,1,2,0,.86f+.22f*random.nextFloat());
+  seenShots=shots;seenBlasts=blasts;
+ }
  private void bed(int k,float volume,float pitch,float dt){
   bedGain[k]+=(volume-bedGain[k])*Math.min(1,dt*(volume>bedGain[k]?16:9));
   if(bedGain[k]<.006f&&volume<=0){if(beds[k]!=0){pool.stop(beds[k]);beds[k]=0;}return;}
@@ -98,7 +109,7 @@ final class Motor {
   AudioAttributes attrs=new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build();
   audio=(AudioManager)c.getSystemService(Context.AUDIO_SERVICE);
-  pool=new SoundPool.Builder().setAudioAttributes(attrs).setMaxStreams(13).build();
+  pool=new SoundPool.Builder().setAudioAttributes(attrs).setMaxStreams(16).build();
   focus=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
    .setAudioAttributes(attrs).setOnAudioFocusChangeListener(v->{
     synchronized(this){allowed=v>0;if(!allowed)stopStream();}
@@ -123,6 +134,9 @@ final class Motor {
      ShiftSounds.write(file,ShiftSounds.make(i));
      synchronized(this){if(closed)return;shots[i]=pool.load(file.getPath(),1);}
     }
+    java.io.File guns=new java.io.File(c.getCacheDir(),"guns.wav"),bang=new java.io.File(c.getCacheDir(),"blast.wav");
+    ShiftSounds.write(guns,ShiftSounds.gunfire());ShiftSounds.write(bang,ShiftSounds.blast());
+    synchronized(this){if(closed)return;gunClip=pool.load(guns.getPath(),1);blastClip=pool.load(bang.getPath(),1);}
     shotsReady=true;
    }catch(java.io.IOException bad){Log.w("NeonDrive","Shift sounds unavailable",bad);}
   },"Neon.Shift").start();
@@ -144,6 +158,7 @@ final class Motor {
  }
  private void stopStream(){
   if(stream!=0){pool.stop(stream);stream=0;}
+  if(gunStream!=0){pool.stop(gunStream);gunStream=0;}gunLeft=0;
   gain=0;
   for(int k=0;k<beds.length;k++){if(beds[k]!=0)pool.stop(beds[k]);beds[k]=0;bedGain[k]=0;}
  }
@@ -183,7 +198,7 @@ final class Motor {
    requested=true;allowed=audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
   }
   if(!allowed)return;
-  surroundings(state,showing,dt);
+  surroundings(state,showing,dt);weapons(state,showing,dt);
   float desired=Math.max(.5f,Math.min(2,(.55f+1.30f*fraction)*PITCH[car]));
   float volume=showing?.15f+load*.38f:.13f+load*.21f+(throttle?.24f:0);
   if(brake&&!showing)volume*=.66f;

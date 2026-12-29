@@ -56,7 +56,7 @@ int main(){
    const float x=g->x,z=g->z;const auto rx=g->regionX;const int was=g->rescued;g->loose=true;g->step(H,s,true,false,false);m.tick(*g,H,s);
    CHECK(std::isfinite(g->x+g->z+g->alt+g->body.u+g->lift+g->health));CHECK(g->health>=0&&g->health<=100);
    if(rx==g->regionX&&was==g->rescued)km+=std::hypot(g->x-x,g->z-z)/1000;
-   CHECK(g->nearMiss.gain>=0);burning=0;for(auto& e:g->cars)burning+=e.type==0&&e.harm>=50;CHECK(burning<40);
+   CHECK(g->nearMiss.gain>=0);burning=0;for(auto& e:g->cars)burning+=e.type==0&&e.harm>=50;CHECK(burning<60);
   }
   kills+=g->kills;blasts+=g->blasts;
  }
