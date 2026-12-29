@@ -68,7 +68,7 @@ int main(){
  // What is left out behind walls really is behind a wall: follow the line of
  // sight to every corner of it. Trees show exactly one level at any distance.
  {
-  size_t hidden=0,shown=0,lines=0,trees=0;auto fine=std::make_unique<Visibility>();
+  size_t hidden=0,shown=0,lines=0,trees=0,thin=0;auto fine=std::make_unique<Visibility>();
   for(int n=0;n<26;n++){
    const auto& q=Real::Places[n%13];const float x=q[0]+(n>12?37.f:0.f),z=q[1]-(n>12?21.f:0.f),y=c.ground(x,z,q[3]+40.f).y+3.2f,yaw=q[2]+(n>12?1.9f:0.f);
    const int cx=Stream::grid(x),cz=Stream::grid(z);const Visibility::View view{x-cx*250.f,y,z-cz*250.f,yaw,1.69f,2.22f,0};fine->begin();
@@ -83,7 +83,8 @@ int main(){
      const auto seenAs=fine->classify(view,b.bounds,at[t][0],at[t][1]);if(seenAs!=Visibility::Hidden){shown+=b.vertices;continue;}
      hidden+=b.vertices;
      for(unsigned k=from;k<first;k+=17){
-      const V& v=raw[t][k];const float ax=view.x,az=view.z,bx=v.x+at[t][0],bz=v.z+at[t][1],dx=bx-ax,dz=bz-az;
+      const V& v=raw[t][k];if(v.kind&Visibility::Level::Foot)continue; // An empty triangle.
+      const float ax=view.x,az=view.z,bx=v.x+at[t][0],bz=v.z+at[t][1],dx=bx-ax,dz=bz-az;
       const float depth=dx*view.sa+dz*view.ca,side=dx*view.ca-dz*view.sa;if(depth<=0||std::abs(side)>depth*view.horizontal||v.y-y>depth*view.up||v.y-y<-depth*view.down)continue;
       bool wall=false;for(size_t u=0;u<all.size()&&!wall;u++)for(const auto& w:all[u].panels){
        const float px=w.x0+at[u][0]-ax,pz=w.z0+at[u][1]-az,ex=w.x1-w.x0,ez=w.z1-w.z0,den=dx*ez-dz*ex;if(std::abs(den)<1e-6f)continue;
@@ -92,10 +93,10 @@ int main(){
       lines++;CHECK(wall);
      }
     }
-    for(const auto& k:seen){trees++;CHECK(k.second[0]&&k.second[1]&&k.second[2]);}
+    for(const auto& k:seen){trees++;CHECK(k.second[0]&&k.second[1]);thin+=!k.second[2];}
    }
   }
-  std::printf("behind walls: %zu vertices left out, %zu kept, %zu lines of sight, %zu trees\n",hidden,shown,lines,trees);CHECK(hidden>300000&&lines>10000&&trees>2000);
+  std::printf("behind walls: %zu vertices left out, %zu kept, %zu lines of sight, %zu trees\n",hidden,shown,lines,trees);CHECK(thin<trees&&hidden>300000&&lines>10000&&trees>2000);
  }
  // Two minutes each with drivers who keep to the road and some who do not.
  double metres=0;int help=0,careful=0,jolts=0;

@@ -9,7 +9,7 @@ namespace ND {
 // intact for BLAS construction, reflection hit lookups and shadows.
 struct Visibility {
  // See levelled() in RealMesh.h.
- struct Level {static constexpr uint32_t Near=0x100,Mid=0x200,Far=0x400,Foot=0x800;};
+ struct Level {static constexpr uint32_t Near=0x100,Mid=0x200,Far=0x400,Foot=0x800,Thin=0x1000;};
  struct Bounds {
   float x0,y0,z0,x1,y1,z1;
   static Bounds of(const V* p,unsigned n){
@@ -40,7 +40,7 @@ struct Visibility {
   // An upright wall of a building in the real city, at any angle, and whether
   // it goes on from the wall before it.
   struct Panel { float x0,z0,x1,z1,low,high; bool joined; };
-  static constexpr float Fine=46.f,Coarse=125.f;
+  static constexpr float Fine=46.f,Coarse=125.f,Sparse=210.f; // Every other tree deep in the woods.
   std::vector<Block> blocks;
   std::vector<Bounds> walls;
   std::vector<Panel> panels;
@@ -62,18 +62,18 @@ struct Visibility {
    // Flat material is taken from the provoking vertex. Never split a triangle.
    const V* foot=nullptr;
    for(unsigned i=0;i<all;){
-    const uint32_t level=v[i].kind&(Level::Near|Level::Mid|Level::Far);
+    const uint32_t level=v[i].kind&(Level::Near|Level::Mid|Level::Far|Level::Thin);
     if(v[i].kind&Level::Foot)foot=&v[i];
     Material family=material(v[i].kind&0xff);
     unsigned end=i+3;
-    while(end<all&&end!=size&&end<i+step&&material(v[end].kind&0xff)==family&&(v[end].kind&0xf00)==level)end+=3;
+    while(end<all&&end!=size&&end<i+step&&material(v[end].kind&0xff)==family&&(v[end].kind&0x1f00)==level)end+=3;
     end=std::min(end,all);
     const bool empty=(v[i].kind&Level::Foot)&&end>i+3;
     Block b{Bounds::of(v.data()+i+(empty?3:0),end-i-(empty?3:0)),end-i,family};
     if(level&&foot){
      b.x=foot->x;b.z=foot->z;const bool fine=has(b.x,b.z,Level::Near),coarse=has(b.x,b.z,Level::Far);
      b.near=level==Level::Mid?fine?Fine:0.f:level==Level::Far?Coarse:0.f;
-     b.far=level==Level::Mid?coarse?Coarse:1e9f:level==Level::Near?Fine:1e9f;
+     b.far=level==Level::Mid?coarse?Coarse:1e9f:level==Level::Near?Fine:level==Level::Thin?Sparse:1e9f;
     }
     blocks.push_back(b);
     i=end;

@@ -2,7 +2,12 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.50（開發中，尚未發布）
+## 原生 Vulkan 0.51（開發中，尚未發布）
+
+- 修正重慶陡坡下坡時連續彈跳：落地後沿著坡面繼續走，不再被當成平飛而反覆離地；落地震動改看車輪與路面的相對速度。
+- 遠離道路的樹林在 210 公尺外只畫一半的樹，減少公園與山坡的繪製量。
+
+## 原生 Vulkan 0.50
 
 - 重慶的畫面負擔大幅降低：被建築牆面完全擋住的東西不再送去繪製；行道樹分三種細緻度，靠近才用細葉；光線追蹤只計算較簡化的樹；遠方天際線切成小塊，看不到的不畫。
 - 路面高度在路段交接與並行道路之間平滑過渡，減少重慶路上的彈跳。

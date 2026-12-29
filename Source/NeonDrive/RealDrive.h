@@ -108,9 +108,12 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
   if(airborne){
    fall-=9.81f*dt;alt+=fall*dt;
    if(alt<=mean){
-    if(fall<-3.f){hops++;hop=std::min(1.f,-fall/9.f);}
-    if(fall<-9.f)knock(std::min(12.f,-fall*.6f),0,0);
-    alt=mean;airborne=false;fall=0;
+    // What counts is how fast the car meets the road, not how fast it sinks:
+    // down a hill the road sinks too, and the wheels go on along it.
+    const float along=sat(grade*body.u,-24.f,24.f),meet=along-fall;
+    if(meet>2.f){hops++;hop=std::min(1.f,meet/9.f);}
+    if(meet>9.f)knock(std::min(12.f,meet*.6f),0,0);
+    alt=mean;airborne=false;fall=along;
    }
   }else{
    const float free_=alt+fall*dt-4.905f*dt*dt;

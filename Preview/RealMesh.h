@@ -245,8 +245,8 @@ inline void tree(Painter& p,P3 q,float size,uint32_t seed,int detail){
  const float lean=(rnd()-.5f)*.5f,lead=(rnd()-.5f)*.5f;const P3 fork{q.x+lean,q.y+bare,q.z+lead};
  if(detail)limb({q.x,q.y-.5f,q.z},fork,.035f*h,.024f*h,detail>1?6:3);
  // Big trees get more leaves, not bigger ones.
- const int clumps=detail?7:4,sprays=detail>2?std::clamp(int(26.f*h*h/30.f),26,64):detail>1?17:detail?6:5;
- const float card=(detail>2?.37f*std::sqrt(32.f/sprays):detail>1?.55f:detail?.92f:1.22f)*h/7.f;
+ const int clumps=detail?7:4,sprays=detail>2?std::clamp(int(26.f*h*h/30.f),26,64):detail>1?17:detail?10:5;
+ const float card=(detail>2?.37f*std::sqrt(32.f/sprays):detail>1?.55f:detail?.74f:1.22f)*h/7.f;
  const float turn=rnd()*6.28f;
  for(int k=0;k<clumps;k++){
   const float a=turn+k*2.399963f,o=k?spread*(.42f+.30f*rnd()):0.f,R=spread*(k?.52f+.16f*rnd():.68f);
@@ -272,7 +272,7 @@ inline void tree(Painter& p,P3 q,float size,uint32_t seed,int detail){
 // Levels of one tree: which vertices belong to which is written above the
 // material and taken off again before upload. An empty triangle at its foot
 // comes first, so all of a tree changes over at one distance.
-struct Level {static constexpr uint32_t Near=0x100,Mid=0x200,Far=0x400,Foot=0x800,Any=0xf00;};
+struct Level {static constexpr uint32_t Near=0x100,Mid=0x200,Far=0x400,Foot=0x800,Thin=0x1000;};
 inline void levelled(Painter& p,P3 q,float size,uint32_t seed,int detail,uint32_t level){
  for(int i=0;i<3;i++)p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,0,0,1,0,9|level|Level::Foot});
  const size_t from=p.out.size();tree(p,q,size,seed,detail);
@@ -483,8 +483,8 @@ std::vector<Tree> trees;
  // street comes near, the light version does at any distance.
  std::stable_sort(trees.begin(),trees.end(),[](const Tree& a,const Tree& b){return a.road<b.road;});
  size_t n=0;while(n<trees.size()&&trees[n].road<Deep)n++;
- size_t cost=0;for(const auto& t:trees)cost+=t.road<Deep?430:123;while(n&&kept.size()+cost>room){n--;cost-=307;} // A full tile gets fewer levels.
- for(size_t i=0;i<trees.size();i++){const auto& t=trees[i];if(!add([&](Painter& q){if(i<n)levelled(q,t.at,t.size,t.seed,1,Level::Mid);else tree(q,t.at,t.size,t.seed,0);}))break;}
+ size_t cost=0;for(const auto& t:trees)cost+=t.road<Deep?600:123;while(n&&kept.size()+cost>room){n--;cost-=477;} // A full tile gets fewer levels.
+ for(size_t i=0;i<trees.size();i++){const auto& t=trees[i];if(!add([&](Painter& q){if(i<n)levelled(q,t.at,t.size,t.seed,1,Level::Mid);else if(i&1)levelled(q,t.at,t.size,t.seed,0,Level::Thin);else tree(q,t.at,t.size,t.seed,0);}))break;}
  for(size_t i=0;i<n;i++)if(!add([&](Painter& q){const auto& t=trees[i];levelled(q,t.at,t.size,t.seed,0,Level::Far);}))break;
  for(size_t i=0;i<n;i++)if(!add([&](Painter& q){const auto& t=trees[i];levelled(q,t.at,t.size,t.seed,t.fine,Level::Near);}))break;
  out=std::move(kept);
