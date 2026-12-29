@@ -278,7 +278,7 @@ inline void wounds(const Game& g,std::vector<V>& out,const float* eye){
   if(b.age>1e3f||b.w<=0)continue;const float X=eye[0]-b.x,Z=eye[2]-b.z,on=X*b.nx+Z*b.nz;if(on<.1f||X*X+Z*Z>160.f*160.f)continue;
   const float grow=std::min(1.f,.35f+b.age*7.f),W=b.w*.80f,H=b.h*.80f,far=std::sqrt(X*X+Z*Z),off=.05f+far*.0012f;
   const uint32_t rgb=uint32_t(std::min(255.f,b.w*20.f))<<16|uint32_t(std::min(255.f,b.h*20.f))<<8|(b.seed&255u);
-  auto at=[&](float i,float j){out.push_back({b.x+b.nz*i*W+b.nx*off,std::max(b.floor+.02f,b.y+j*H),b.z-b.nx*i*W+b.nz*off,rgb,i,(std::max(b.floor+.02f,b.y+j*H)-b.y)/H,grow,89});};
+  auto at=[&](float i,float j){out.push_back({b.x+b.nz*i*W+b.nx*off,std::max(b.floor+.02f,b.y+j*H),b.z-b.nx*i*W+b.nz*off,rgb,i,(std::max(b.floor+.02f,b.y+j*H)-b.y)/H,grow,91});};
   at(-1,-1);at(1,1);at(1,-1);at(1,1);at(-1,-1);at(-1,1);
   if(b.age<2.6f)for(int i=0;i<5;i++){const float t=b.age,h=cell(i,int(b.seed&1023),5),k=cell(i,int(b.seed&1023),9),r=(.5f+1.5f*std::sqrt(t))*(.6f+.16f*b.w);
    disc(out,eye,b.x+b.nz*(h-.5f)*b.w+b.nx*(.4f+(1.f+2.f*k)*(1-std::exp(-2.f*t))),std::max(b.floor+r*.6f,b.y+(k-.5f)*b.h*.6f+.3f*t),b.z-b.nx*(h-.5f)*b.w+b.nz*(.4f+(1.f+2.f*k)*(1-std::exp(-2.f*t))),r,0x00c000,.50f*sat((2.6f-t)*.55f)*sat(t*9.f),92);}

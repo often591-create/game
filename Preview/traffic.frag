@@ -61,7 +61,7 @@ void main(){
   return;
  }
  float night=1.-smoothstep(.14,.87,pc.climate.x);
- if(mat==89u){
+ if(mat==91u){
   // A hole in a wall. The edge follows the courses of the bricks; behind it is
   // a room, found by following the eye ray to its back, floor and sides.
   vec2 half_=vec2(col.r,col.g)*255./40.,p=n.xy/.80*half_*.80;float seed=col.b*255.;
