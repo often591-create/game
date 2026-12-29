@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="tw.neondrive" android:versionCode="60" android:versionName="0.60">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="tw.neondrive" android:versionCode="61" android:versionName="0.61">
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36"/>
  <uses-feature android:name="android.hardware.vulkan.version" android:version="4198400" android:required="true"/>

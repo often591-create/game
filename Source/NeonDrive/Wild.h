@@ -7,7 +7,7 @@
 // drawn: the same boxes that make the picture, as they stand after the roads
 // were bent. Nothing here is stored; tiles are made again when needed.
 namespace ND { namespace Wild {
-enum Shape:uint8_t {Wall,Round,Loose,Crop};
+enum Shape:uint8_t {Wall,Round,Loose};
 struct Thing {float x,z,hw,hd,s,c,top;Shape shape;};
 struct Flat {float x,z,hw,hd,s,c,top;bool wet;};
 struct Land {
@@ -44,12 +44,17 @@ inline void build(Land& land){
  const bool town=!country(land.ix*250.f+125,land.iz*250.f+125,land.rx,land.rz);
  for(const auto& o:b){
   const float low=o.y-.5f*o.h,high=o.y+.5f*o.h;
+  // A harvested field carries the car on its stubble, not on the soil below.
+  if(o.kind==16&&o.w>40.f&&o.d>40.f&&high<.1f&&high>-.09f){land.flats.push_back({o.x,o.z,.5f*o.w,.5f*o.d,std::sin(o.rot),std::cos(o.rot),high+.08f,false});continue;}
+  // The planted mound of a square, and bales lying on their side.
+  if(o.kind==9&&o.w>10.f&&o.d>10.f&&o.h>3.f&&low<.5f){land.things.push_back({o.x,o.z,.47f*o.w,.47f*o.d,std::sin(o.rot),std::cos(o.rot),high,Round});continue;}
+  if(o.kind==17&&std::abs(o.slope)>.95f&&low<1.f&&high>.55f){land.things.push_back({o.x,o.z,.48f*std::max(o.w,o.h),.48f*o.d,std::sin(o.rot),std::cos(o.rot),high,Round});continue;}
   if(o.kind==2||o.kind==9||o.kind==10||o.kind==11||o.kind==16||o.kind==19||o.kind==18)continue;
   const float s=std::sin(o.rot),c=std::cos(o.rot);
-  // Crops are driven through and only hold the car back. Bunds are climbed.
+  // Rows of seedlings and stubble pass between the wheels. Bunds are climbed.
   const float longest=std::max(o.w,o.d),narrow=std::min(o.w,o.d);
   const bool field=o.kind==0&&longest>40.f&&longest<80.f&&narrow<1.5f&&high<.9f;
-  if(field&&high>.42f){land.things.push_back({o.x,o.z,.5f*o.w,.5f*o.d,s,c,high,Crop});continue;}
+  if(field&&high<.15f)continue;
   if(high<.35f||field){
    if(o.w*o.d>4.f&&high>-.09f&&o.kind!=14)land.flats.push_back({o.x,o.z,.5f*o.w,.5f*o.d,s,c,high,o.kind==12});
    continue;
@@ -57,7 +62,8 @@ inline void build(Land& land){
   if(low>1.25f||std::abs(o.slope)>.95f||o.kind==3||o.kind==12)continue;
   const float hw=.5f*o.w,hd=.5f*o.d;
   // Lamp posts, signals and sign gantries have rules of their own: posts().
-  if(std::max(hw,hd)<.27f&&high>4.5f&&onKerb(o.x-land.ix*250.f,o.z-land.iz*250.f,town))continue;
+  const bool bark=o.rgb==0x523e33||o.rgb==0x885f40;
+  if(!bark&&std::max(hw,hd)<.27f&&high>4.5f&&onKerb(o.x-land.ix*250.f,o.z-land.iz*250.f,town))continue;
   if(o.kind==13||o.kind==15||o.kind==17){
    // Rocks and hills narrow towards the top. Take them at bumper height.
    const float up=sat((.5f-low)/std::max(.5f,o.h)),k=(o.kind==17?1.f:.90f)*(1.f-.55f*up);

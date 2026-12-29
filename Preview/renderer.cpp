@@ -25,6 +25,7 @@ using namespace ND;
 #include "BeamLayers.h"
 #include "CloudChannels.h"
 #include "GpuTiming.h"
+#include "Choice.h"
 #include "PipelineStore.h"
 #include "SessionStore.h"
 #include "Scenic.h"
@@ -149,7 +150,10 @@ struct Renderer {
  VkCommandPool pool{};VkCommandBuffer cb{};std::vector<VkSemaphore> sent;
  struct Flight {VkCommandBuffer commands{};VkFence done{};VkSemaphore acquired{};};
  Flight flight[2];unsigned frameNo=0;
- VkQueryPool clocks{};uint64_t tickMask=0;double tickMs=0;bool recorded[2]{};
+ VkQueryPool clocks{},duelClock{};int duelSide[2]{-1,-1};
+ // Kept when the renderer is made again for another resolution.
+ static inline ND::Choice choices[2]{};
+ uint64_t tickMask=0;double tickMs=0;bool recorded[2]{};
  static constexpr unsigned marks=12;
  struct Sample { int effect=-1,ray=0; bool depth=false,split=false,reflection=false,early=false; };
  Sample sample[2]; unsigned nextEffect=0;
@@ -480,8 +484,18 @@ struct Renderer {
   VkShaderModule result;CK(vkCreateShaderModule(dev,&info,nullptr,&result));return result;
  }
  // The surfaces, sky and clouds of the real city, made on the first visit.
- struct Dress {VkPipeline pipe{},ray{},road{},solid{},control{},sky{},skyBase{},march{};} spare;
- bool forCity=false,dressedCity=false,cityMade=false;
+ struct Dress {VkPipeline pipe{},ray{},road{},solid{},control{},sky{},skyBase{},march{};} spare,pictures[2];
+ bool withMap=false,forCity=false,dressedCity=false,cityMade=false;
+ // The same three, with the town's distant shadows looked up. See Choice.h.
+ void pictured(int city){
+  if(!sunMap.ready||!rayPipe||!roadPipe||!solidPipe||!duelClock)return;
+  withMap=true;auto& d=pictures[city];
+  try{d.ray=pipeline(Pass::RaySurface);d.road=pipeline(Pass::Road);d.solid=pipeline(Pass::Solid);}catch(const std::exception& e){
+   __android_log_print(ANDROID_LOG_WARN,"NeonDrive","Sun map pipelines unavailable: %s",e.what());
+   for(auto q:{&d.ray,&d.road,&d.solid}){vkDestroyPipeline(dev,*q,nullptr);*q=VK_NULL_HANDLE;}
+  }
+  withMap=false;
+ }
  void wearCity(bool city){
   if(city==dressedCity)return;
   if(!cityMade){
@@ -492,6 +506,7 @@ struct Renderer {
     if(controlPipe)spare.control=pipeline(Pass::Control);if(baseSkyPipe)spare.skyBase=pipeline(Pass::SkyBase);
     if(cloudPass.march)spare.march=screenPipeline("cloud.vert.spv","cloud_march.spv",layout,cloudPass.pass);
    }catch(...){forCity=false;throw;}
+   pictured(1);
    forCity=false;cityMade=true;
    // The characters on the shop signs lie behind the clouds' own numbers.
    static_assert(sizeof(Signs::Glyph)==396*16&&sizeof(CloudPass::View)==48);
@@ -514,7 +529,7 @@ struct Renderer {
   VkPipelineShaderStageCreateInfo stages[2]{};
   for(int j=0;j<2;j++){auto& s=stages[j];s.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;s.module=j?fs:vs;s.pName="main";s.stage=j?VK_SHADER_STAGE_FRAGMENT_BIT:VK_SHADER_STAGE_VERTEX_BIT;}
   const VkBool32 cached=lightCache.ready&&!direct;
-  const VkBool32 constants[4]={cached,cloudPass.ready&&!direct,forCity,sunMap.ready};
+  const VkBool32 constants[4]={cached,cloudPass.ready&&!direct,forCity,withMap};
   const VkSpecializationMapEntry entry[4]={{0,0,sizeof(VkBool32)},{1,sizeof(VkBool32),sizeof(VkBool32)},{2,2*sizeof(VkBool32),sizeof(VkBool32)},{3,3*sizeof(VkBool32),sizeof(VkBool32)}};
   const VkSpecializationInfo special{4,entry,sizeof(constants),constants};
   if(!post&&!glow&&!depthPass&&kind!=Pass::SkyCopy)stages[1].pSpecializationInfo=&special;
@@ -744,6 +759,7 @@ struct Renderer {
    VkQueryPoolCreateInfo q{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
    q.queryType=VK_QUERY_TYPE_TIMESTAMP;q.queryCount=marks*2;
    if(vkCreateQueryPool(dev,&q,nullptr,&clocks)!=VK_SUCCESS)clocks=VK_NULL_HANDLE;
+   q.queryCount=6;if(vkCreateQueryPool(dev,&q,nullptr,&duelClock)!=VK_SUCCESS)duelClock=VK_NULL_HANDLE;
    tickMask=UINT64_MAX>>(64-bits);tickMs=prop.limits.timestampPeriod*1.e-6;
   }
   VkSurfaceCapabilitiesKHR caps;CK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(gpu,surface,&caps));
@@ -806,6 +822,7 @@ struct Renderer {
     __android_log_print(ANDROID_LOG_WARN,"NeonDrive","Optional RT specialization unavailable: %s",e.what());
    }
   }
+  if(rt)pictured(0);
   skyPipe=pipeline(Pass::Sky);
   // Depth-only rasterization uses the identical vertex shader, viewport, sample count
   // and draw order. No fragment shader, ray query, extra depth image or render pass.
@@ -1120,6 +1137,12 @@ struct Renderer {
   float gpuMs[18];
   std::fill_n(gpuMs,18,-1.f);
   const uint32_t first=slot*marks;
+  if(duelSide[slot]>=0){
+   // Before the pictures, after them, after the scene.
+   uint64_t t[3]{};const int side=duelSide[slot];duelSide[slot]=-1;
+   if(vkGetQueryPoolResults(dev,duelClock,slot*3,3,sizeof(t),t,sizeof(uint64_t),VK_QUERY_RESULT_64_BIT)==VK_SUCCESS)
+    choices[side>>1].add(side&1,float(((t[2]-t[side&1?0:1])&tickMask)*tickMs));
+  }
   // Read the completed slot only. No query WAIT flag or new CPU fence.
   if(measure&&recorded[slot]&&sample[slot].ray==rays){
    uint64_t ticks[marks]{};
@@ -1163,6 +1186,9 @@ struct Renderer {
      gpuMs[13]=timeBetween(6,7);
     }
     if(sample[slot].effect>=0)gpuMs[9+sample[slot].effect]=timeBetween(8,9);
+    // From 0.61 these two fields carry the measured scene: all traced, and with
+    // the distant shadows looked up. The smaller is the one in use.
+    if(const auto& c=choices[dressedCity];c.settled()){gpuMs[10]=c.cost(false);gpuMs[12]=c.cost(true);}
    }
   }
   // Sample GPU stages once a second. Frame intervals are still measured for
@@ -1712,7 +1738,16 @@ struct Renderer {
   const bool early=rt&&rays&&!preview&&!reference;
   sample[slot].early=early;
   if(!preview&&!reference)refreshLight(constants.sunlight,constants.cycle[1]);
-  if(rt&&rays)refreshSunMap(constants.sunlight,constants.eye[0],real?view.lift:0.f,constants.eye[2],constants.eye[3],ox,oz,!preview&&!touring&&!reference);
+  auto& choice=choices[real];const auto& other=pictures[real];
+  const bool able=rt&&rays&&other.ray&&!preview&&!touring&&!reference;
+  const bool looked=choice.turn(able,!paused&&!photo&&sim.speed>3.f);
+  const bool contest=able&&choice.counts()&&!recorded[slot];
+  auto duelStamp=[&](unsigned i){if(contest)vkCmdWriteTimestamp(cb,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,duelClock,slot*3+i);};
+  if(contest){vkCmdResetQueryPool(cb,duelClock,slot*3,3);duelSide[slot]=int(real)*2+int(looked);}
+  duelStamp(0);
+  if(rt)refreshSunMap(constants.sunlight,constants.eye[0],real?view.lift:0.f,constants.eye[2],constants.eye[3],ox,oz,able&&choice.wanted());
+  duelStamp(1);
+  const VkPipeline rayNow=looked?other.ray:rayPipe,roadNow=looked?other.road:roadPipe,solidNow=looked?other.solid:solidPipe;
   // Benchmark A marches every pixel; everything else reads the sky dome.
   updateClouds(constants,skyTime,!preview&&!reference);
   const VkPipeline visibleSky=reference&&skyDirect?skyDirect:skyPipe;
@@ -1781,7 +1816,7 @@ struct Renderer {
    auto pl=post?screenLayout:layout;
    const bool trace=rt&&rays&&!preview;
    const bool prefill=trace&&!reference;
-   const VkPipeline surfacePipe=reference&&surfaceDirect?surfaceDirect:pipe,tracePipe=reference&&rayDirect?rayDirect:rayPipe;
+   const VkPipeline surfacePipe=reference&&surfaceDirect?surfaceDirect:pipe,tracePipe=reference&&rayDirect?rayDirect:rayNow;
    vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,post?fastPost?glowPass.screen:screen:prefill?depthOnly:trace?tracePipe:surfacePipe);
    vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,pl,0,1,post?&texSet[slot]:&rtSet,0,nullptr);
    vkCmdPushConstants(cb,pl,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(Frame),&constants);
@@ -1792,15 +1827,15 @@ struct Renderer {
      if(refined)drawFine(slot,0,movingDraws);
      else vkCmdDraw(cb,opaqueCount,1,dynamicStart,0);
      if(profile)gpuStamp(4);
-     if(refined&&(profile||control)&&prefill&&roadPipe&&solidPipe){
+     if(refined&&(profile||control)&&prefill&&roadNow&&solidNow){
       // No sorting: preserve coplanar ties. Adjacent compatible indirect
       // commands share one shader bind and one multi-draw.
       for(unsigned start=movingDraws;start<fine.count;){
        auto family=fine.families[start];
        unsigned end=start+1;
        while(end<fine.count&&fine.families[end]==family)++end;
-       VkPipeline p=family==Visibility::Solid?solidPipe:control?controlPipe:
-                    family==Visibility::Road?roadPipe:rayPipe;
+       VkPipeline p=family==Visibility::Solid?solidNow:control?controlPipe:
+                    family==Visibility::Road?roadNow:rayNow;
        vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,p);
        drawFine(slot,start,end);
        start=end;
@@ -1809,9 +1844,9 @@ struct Renderer {
      else if(!preview&&touring)vkCmdDraw(cb,roadVertices,1,Stream::maxVertices,0);
      else if(!preview)drawCity(slot,reference);
      if(real){
-      if(refined&&(profile||control)&&prefill&&solidPipe)vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,solidPipe);
+      if(refined&&(profile||control)&&prefill&&solidNow)vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,solidNow);
       drawHorizon(0,horizonSolid);
-      if(refined&&(profile||control)&&prefill&&solidPipe)vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,control?controlPipe:rayPipe);
+      if(refined&&(profile||control)&&prefill&&solidNow)vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,control?controlPipe:rayNow);
       drawHorizon(horizonSolid,unsigned(horizon.size()));
      }
     };
@@ -1859,7 +1894,7 @@ struct Renderer {
       gpuStamp(10);
      }else if(!splitSky)gpuStamp(10);
      resume(split?shadeStorePass:shadePass);
-     vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,rayPipe);
+     vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,rayNow);
      // LESS_OR_EQUAL keeps ties in the original order.
      sample[slot].depth=true;
      drawOpaque(true);
@@ -1895,13 +1930,14 @@ struct Renderer {
     }
    }
    vkCmdEndRenderPass(cb);
-   gpuStamp(7+post);
+   if(!post)duelStamp(2);
+  gpuStamp(7+post);
   }
   // One isolated 4096-pixel probe per sampled frame, rotating effects.
   // It never touches scene history. Times include the tiny render pass overhead.
   if(recorded[slot]){
    if(probePipe){
-    const int effect=int(nextEffect++%(rays&&rayProbe?4u:2u));
+    const int effect=rays&&rayProbe&&(nextEffect++&1)?2:0;
     sample[slot].effect=effect;
     probeFrame.params[3]=float(effect);
     VkClearValue clear[2]{};clear[1].depthStencil={1,0};
@@ -1997,6 +2033,8 @@ struct Renderer {
    }
    vkDeviceWaitIdle(dev);
    if(clocks)vkDestroyQueryPool(dev,clocks,nullptr);
+   if(duelClock)vkDestroyQueryPool(dev,duelClock,nullptr);
+   for(auto& d:pictures)for(auto q:{d.ray,d.road,d.solid})vkDestroyPipeline(dev,q,nullptr);
    vkDestroyFramebuffer(dev,testFb,nullptr);
    for(auto p:{spare.pipe,spare.ray,spare.road,spare.solid,spare.control,spare.sky,spare.skyBase,spare.march})vkDestroyPipeline(dev,p,nullptr);
    for(auto p:{skyPipe,probePipe,rayProbe,baseSkyPipe})vkDestroyPipeline(dev,p,nullptr);

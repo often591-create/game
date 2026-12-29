@@ -41,9 +41,10 @@ int main(){
   if(idle&&kind!=Race::Delivery)CHECK(q->state==Race::Lost&&q->medal==0);
   if(kind==Race::Versus&&idle)for(int i=0;i<q->rivals;i++)CHECK(q->rival[i].done>0||q->rival[i].at>200.f);
  }
- // Better parts make a faster car, and only with free steering.
+ // Better parts make a clearly faster car, whichever way it is steered.
  auto run=[](int level,bool loose){auto g=std::make_unique<Game>();g->reset();g->model=12;g->setTraffic(0);g->teleport(2,-1280,0);for(auto& e:g->cars)e=Entity{};
   g->parts={level,level,level,level};float d=0;for(int i=0;i<60*8;i++){g->loose=loose;for(auto& e:g->cars){e=Entity{};e.hp=-99;}g->step(1/60.f,0,true,false,false);d+=std::abs(g->speed)/60;}return d;};
- CHECK(run(3,true)>run(0,true)*1.05f);CHECK(run(1,true)>run(0,true));CHECK(std::abs(run(3,false)-run(0,false))<.01f);
+ for(bool loose:{true,false}){CHECK(run(3,loose)>run(0,loose)*1.10f);CHECK(run(1,loose)>run(0,loose)*1.03f);}
+ std::printf("8 s from rolling: %.0f m, level 1 %.0f m, level 3 %.0f m\n",run(0,true),run(1,true),run(3,true));
  std::printf("Race checks passed.\n");
 }

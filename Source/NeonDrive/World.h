@@ -269,7 +269,7 @@ struct Generator {
      // Uncut verge between the gravel shoulder and the field.
      if(lod==0&&(type==Fields||type==Coast||type==Alpine))for(int k=0;k<7;k++){
       const float at=u+(k-3)*11.7f,out=12.1f+1.9f*float(hash(j*7+k,s+2,seed)%100)*.01f;
-      add(at,out*s,.27f,2.6f,.52f,8.6f,k%3?0x71853c:0x8d9148,9);
+      add(at,out*s,.10f,2.6f,.30f,8.6f,k%3?0x71853c:0x8d9148,9);
      }
     }
    }

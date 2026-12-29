@@ -454,10 +454,6 @@ vec3 pane(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
  return mix(wallColor,window,glass);
 }
 #ifdef RAYS
-// Two of the four pixels of a quad lead. From the others both leaders are next
-// door, one across and one up or down, and a derivative tells what they hold.
-#define LEAD (((int(gl_FragCoord.x)^int(gl_FragCoord.y))&1)==0)
-#define ACROSS (1.-2.*vec2(ivec2(gl_FragCoord.xy)&1))
 bool bounce(vec3 start,vec3 dir,uint layer,float near,float far,out vec3 result){
  rayQueryEXT rq;
  rayQueryInitializeEXT(rq,city,gl_RayFlagsOpaqueEXT,layer,start,near,dir,far);
@@ -741,44 +737,27 @@ void main(){
  // Under a closed cloud deck a tenth of the sun is left, without an edge that
  // anyone could see. Nearby shadows fade out with it and are not traced.
  const float edged=1.-smoothstep(.90,.985,overcast);
- // Of every four pixels two trace, on the diagonal. Where they agree the other
- // two see the same; where they do not there is an edge, and those trace too.
- // The four always belong to one triangle, so nothing leaks across an outline.
  bool mapped=SUNMAP&&sunView.centre[1].w>.5;
- bool shaded=edged>0.&&moonlit>.01&&pc.params.x>.5&&(d<pc.params.y||mapped&&d<760.)&&cloudSun>.003&&(road||(highlight>.0&&mat<20u&&mat!=3u));
- {
+ if(edged>0.&&moonlit>.01&&pc.params.x>.5&&d<(mapped?760.:pc.params.y)&&cloudSun>.003&&(road||(highlight>.0&&mat<20u&&mat!=3u))){
   // Interleaved noise over the disc. Two opposite samples close by, where the
   // eye would catch the grain.
   vec3 from=pos+(mat==7u||mat==4u?face*.06:N*(road?.03:.034));
   float seed=fract(52.982919*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))+.3819*mod(floor(pc.lens.z*60.),8.)));
   float turn=6.2831853*seed,wide=.0026*sqrt(fract(seed*7.31+.21));
   vec2 disc_=wide*vec2(cos(turn),sin(turn));
-  // One traversal in the program: a second copy of it would take registers from
-  // every pixel, and with them speed.
-  // Traced around the car. Beyond it the town is looked up, and the only rays
-  // left are for what moves: a handful of cars, no streets.
-  float far_=mapped?smoothstep(24.,33.,d):0.;bool ask=shaded&&(far_<1.||d<100.);uint who=far_<1.?1u:4u;
-  float direct=2.;bool open_=ask&&LEAD;
-  for(int stage_=0;stage_<2;stage_++){
-   if(open_){
-    direct=0.;int rays_=d<11.?2:1;
-    for(int k=0;k<rays_;k++)direct+=shadow(from,k==0?disc_:-disc_.yx*vec2(1.,-1.),who,mapped?62.:186.);
-    direct/=float(rays_);
-   }
-   if(stage_==0){
-    float ax=direct+ACROSS.x*dFdxFine(direct),ay=direct+ACROSS.y*dFdyFine(direct);
-    open_=ask&&!LEAD;
-    if(open_&&ax==ay&&ax>=0.&&ax<=1.){direct=ax;open_=false;}
-   }
+  // With the pictures: around the car a ray looks for what is close and the
+  // picture for the towers behind it. Further away the picture answers for the
+  // town, and the ray only meets what moves.
+  bool close_=!mapped||d<24.+9.*seed;
+  uint who=close_?1u:4u;float far=close_?mapped?62.:186.:30.,direct=1.;
+  if(!mapped||d<100.){
+   direct=shadow(from,disc_,who,far);
+   if(d<11.)direct=.5*(direct+shadow(from,-disc_.yx*vec2(1.,-1.),who,far));
   }
-  if(shaded){
-  if(!ask)direct=1.;
-  // Near by a ray looks for what is close, the picture for the towers behind it.
-  if(mapped)direct=min(direct,far_<1.?mix(pictured(pos,N,60.),pictured(pos,N,0.),far_):mix(pictured(pos,N,0.),1.,smoothstep(600.,750.,d)));
+  if(mapped)direct=min(direct,mix(pictured(pos,N,close_?60.:0.),1.,smoothstep(600.,750.,d)));
   direct=mix(1.,direct,edged*(pc.sunlight.w<0.?min(1.,moonlit*1.2):1.));
   if(road)roadVisibility*=direct;
   else{highlight*=direct;cloudSun*=direct;}
-  }
  }
 #endif
  if(CACHED_LIGHT){
@@ -868,23 +847,11 @@ void main(){
  if((road||paint||water)&&pc.params.x>.5&&d<(water&&wide?3600.:pc.params.y)){
   traced=true;
   if(bend>=1.)needSky=false;
- }
- {
-  // The same for what they mirror: alike on the diagonal, alike in between.
-  bool mirrors=traced&&bend<1.,open_=mirrors&&LEAD;vec4 seen=vec4(0.,0.,0.,-8.);
-  for(int stage_=0;stage_<2;stage_++){
-   if(open_){
-    vec3 from=pos+N*(road?.029:paint?.041:.08);
-    bool none=!bounce(from,ray,1u,.045,280.,reflected);
-    // Across the river: the towers beyond the streets around the car.
-    if(none&&wide&&!paint&&ray.y<.75&&(water||ray.y>.012))none=!bounce(from,ray,2u,water?260.:640.,6200.,reflected);
-    needSky=none;seen=none?vec4(0.):vec4(reflected,1.);
-   }
-   if(stage_==0){
-    vec4 ax=seen+ACROSS.x*dFdxFine(seen),ay=seen+ACROSS.y*dFdyFine(seen);vec3 gap=abs(ax.rgb-ay.rgb);
-    open_=mirrors&&!LEAD;
-    if(open_&&ax.a==ay.a&&(ax.a==0.||ax.a==1.)&&max(gap.r,max(gap.g,gap.b))<.045){reflected=.5*(ax.rgb+ay.rgb);needSky=ax.a==0.;open_=false;}
-   }
+  else {
+   vec3 from=pos+N*(road?.029:paint?.041:.08);
+   needSky=!bounce(from,ray,1u,.045,280.,reflected);
+   // Across the river: the towers beyond the streets around the car.
+   if(needSky&&wide&&!paint&&ray.y<.75&&(water||ray.y>.012))needSky=!bounce(from,ray,2u,water?260.:640.,6200.,reflected);
   }
  }
 #endif
@@ -1013,18 +980,10 @@ void main(){
   vec3 lit=ambientLight(N,up,sunE)*ao+sunE*facing+vec3(1.,.72,.46)*(.030+.17*exp(-max(world.y,0.)*.16))*lamps;
 #if defined(RAYS) && !defined(REFLECTION_CONTROL)
   // The street, its cars and its neon in the glass across the pavement.
-  vec4 near_=vec4(0.,0.,0.,-8.);
   if(pc.params.x>.5&&d<72.&&world.y<17.){
    vec3 seen;bool glass;
    vec3 tilted=paneTilt(world,N,col,glass);
-   if(glass&&LEAD)near_=bounce(pos+N*.09,reflect(v,tilted),1u,.045,280.,seen)?vec4(seen,1.):vec4(0.);
-   else if(glass)near_.a=-4.;
-  }
-  {
-   vec4 ax=near_+ACROSS.x*dFdxFine(near_),ay=near_+ACROSS.y*dFdyFine(near_);
-   // Panes are not quite plane: half the pixels are plenty for what they mirror.
-   if(near_.a==-4.)near_=ax.a>=0.&&ay.a>=0.?.5*(ax+ay):ax.a>=0.?ax:ay.a>=0.?ay:vec4(0.);
-   if(near_.a>0.)facedBy=vec4(near_.rgb/near_.a,near_.a*(1.-smoothstep(48.,72.,d))*(1.-smoothstep(12.,17.,world.y)));
+   if(glass&&bounce(pos+N*.09,reflect(v,tilted),1u,.045,280.,seen))facedBy=vec4(seen,(1.-smoothstep(48.,72.,d))*(1.-smoothstep(12.,17.,world.y)));
   }
 #endif
   spec=pane(world,N,col,v,lit,d);
@@ -1118,7 +1077,18 @@ void main(){
    alb*=.62+.68*rock;
   }
  }
- if(mat==0u||mat==14u){
+ if(!real&&(mat==0u||mat==16u)&&world.y<.4&&c.r>.72&&c.g>.55&&c.g<.82&&c.b<.36){
+  // A field after the harvest: cut stalks standing in rows, straw lying about,
+  // and the soil showing through between them.
+  float nearby=1.-smoothstep(14.,64.,d),low=mat==16u?1.:0.;
+  float patchy=fb(world.xz*.047)*.6+fb(world.xz*.29)*.4,lying=fb(world.xz*vec2(3.3,2.1)+low*17.);
+  float strand=fb(vec2(world.x*1.9+world.z*11.,world.z*1.6-world.x*8.)),stalk=noise(floor(world.xz*26.)+floor(world.y*9.));
+  float straw=clamp(.62-.42*low+.9*(lying-.5)+.5*(patchy-.5)+nearby*(.8*(strand-.5)+.45*(stalk-.5)),0.,1.);
+  alb=mix(vec3(.105,.068,.038),mix(vec3(.37,.235,.075),vec3(.44,.315,.125),strand),straw);
+  if(N.y<.5)alb*=.55+.5*stalk;
+  ao=.72+.28*straw;
+  float wetted=dampness(world.xz*1.1+7.,0.,0.);alb*=1.-.45*wetted;
+ }else if(mat==0u||mat==14u){
   // Tile ridges, plaster, paving and crop rows stay locked to the world.
   vec2 facade=vec2(abs(N.x)>.5?world.z:world.x,world.y);
   bool plant=c.g>c.r*1.02&&c.g>c.b*1.16;

@@ -216,17 +216,19 @@ template<class F> void cropland(const F& f,bool rice){
   f.add(u,-.067f,v,66,.092f,55,rice?0x3d8278:0xcba44f,rice?12:16);
   if(g.lod<2){
    for(int s:{-1,1}){
-    f.add(u+s*33.6f,.15f,v,1.3f,.48f,56.7f,0x808443);
-    f.add(u,.15f,v+s*27.95f,66,.48f,1,0x94a253);
+    f.add(u+s*33.6f,.045f,v,1.3f,.25f,56.7f,0x808443);
+    f.add(u,.045f,v+s*27.95f,66,.25f,1,0x94a253);
    }
    bool across=bool((g.seed>>(row*3+n))&1);
    int rows=g.lod?5:rice?17:22;
    for(int j=0;j<rows;j++){
     uint32_t tint=rice?(j%3==0?0x87b937:0x669c37):(j%2?0xe6bd55:0xd49834);
     float line=(j+.5f)/rows-.5f;
-    float thickness=rice?.41f:1.25f;
-    f.add(u+(across?0:64*line),rice?.12f:.38f,v+(across?53*line:0),across?64:thickness,
-          rice?.28f:.81f,across?thickness:53,tint);
+    float thickness=rice?.41f:1.45f;
+    // Seedlings, and the stubble left by the harvest: no higher than the
+    // wheels of a car that drives over them.
+    f.add(u+(across?0:64*line),rice?.02f:.055f,v+(across?53*line:0),across?64:thickness,
+          rice?.12f:.17f,across?thickness:53,tint);
    }
   }
   f.bind(first);

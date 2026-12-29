@@ -2,7 +2,14 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.60（開發中，尚未發布）
+## 原生 Vulkan 0.61（開發中，尚未發布）
+
+- 修正 0.60 變慢：手機報告顯示市區由 43～49 幀降到 22～41 幀。四像素共用光線的寫法已移除，光影程式恢復 0.59 的版本。
+- 遠處影子查深度圖的做法改為第二套程式。每種場景開車約四秒後各量一輪，明顯較快才採用；無法量測時維持全光追。0.61 起回傳欄位 `probeShaftMs`、`probeShadowMs` 分別是全光追與查圖的場景耗時中位數，較小且差距達 4% 的一方為採用者。
+- 田地改為收割後的麥茬，車輪壓在田面上，不再插進田壟；乾草捆、人行道旁的樹幹與廣場大花壇現在會擋住車。
+- 改裝零件每級：動力 +17%、極速 +6%、抓地 +10%、煞車 +20%、反應 +20%，自動轉向時同樣有效。
+
+## 原生 Vulkan 0.60（未發布，效能退步）
 
 - 解析度自動調整後不再跳回起點：重建畫面若頭幾幀失敗，保留的駕駛狀態會再用於重試。
 - 陰影與反射的光線由每四個像素的對角兩個先追蹤，一致就共用，邊緣仍各自追蹤。

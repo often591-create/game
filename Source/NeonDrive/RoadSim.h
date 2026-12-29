@@ -124,9 +124,12 @@ struct Game {
  // this size as a temporary from its default member values alone.
  Game(){}
  int model=0;
- // Parts fitted in the garage, 0 to 3 each. Only free steering uses them, so
- // the timed runs stay comparable.
- struct Parts {int engine=0,tyres=0,brakes=0,chassis=0;} parts;
+ // Parts fitted in the garage, 0 to 3 each. They have to be felt from the first
+ // step on. The drag strip does without, so its times stay comparable.
+ struct Parts {int engine=0,tyres=0,brakes=0,chassis=0;
+  float power()const{return 1.f+.17f*engine;} float reach()const{return 1.f+.06f*engine;}
+  float grip()const{return 1.f+.10f*tyres;} float stop()const{return 1.f+.20f*brakes;} float answer()const{return 1.f+.20f*chassis;}
+ } parts;
  bool launchTest=false;
  const DriveProfile& profile()const{
   return driveProfiles[model>=0&&model<int(sizeof(driveProfiles)/sizeof(*driveProfiles))?model:0];
@@ -403,7 +406,12 @@ struct Game {
  bool pressing=false; // The throttle is down.
  void forwardStep(float dt,float steer,bool gas,bool brake){
   pressing=gas;
-  const auto& car=profile();
+  DriveProfile car=profile();
+  if(!launchTest){
+   const float r=parts.reach(),p=parts.power();
+   car.top*=r;car.boostedTop*=r;car.accel*=p;car.boostAccel*=p;car.zero100/=p;
+   car.braking*=parts.stop();car.steering*=1.f+.5f*(parts.grip()-1.f)+.4f*(parts.answer()-1.f);
+  }
   speed=std::min(speed,car.boostedTop);
   const float ring=WorldDetail::ring;
   if(onRing&&std::abs(std::abs(x)-ring)>10&&std::abs(std::abs(z)-ring)>10)onRing=false;
@@ -766,7 +774,7 @@ struct Game {
   body.u-=std::copysign(std::min(std::abs(body.u),std::min(8.5f,.0021f*body.u*body.u)*dirt*dt),body.u);
   const auto bend=Bends::sample(float(X),float(Z),regionX,regionZ);
   const float s=std::sin(heading),c=std::cos(heading);
-  const float gx=float(X)+bend.x,gz=float(Z)+bend.z;float mx=0,mz=0,crops=0;
+  const float gx=float(X)+bend.x,gz=float(Z)+bend.z;float mx=0,mz=0;
   Wild::around(gx,gz,60.f,regionX,regionZ,[&](const Wild::Land& l,float ox,float oz){
    for(const auto& t:l.things){
     const float X0=gx+mx-ox-t.x,Z0=gz+mz-oz-t.z,far=t.hw+t.hd+3.4f;
@@ -777,7 +785,6 @@ struct Game {
      if(d>best){best=d;nx=a;nz=b;arm=1.22f*i;}
     }
     if(best<=0)continue;
-    if(t.shape==Wild::Crop){crops=1;continue;}
     if(t.shape==Wild::Loose){
      Fallen n;n.ix=l.ix;n.iz=l.iz;n.rx=l.rx;n.rz=l.rz;n.axis=2;n.u=t.x-l.ix*250.f;n.v=t.z-l.iz*250.f;
      n.wide=t.hw;n.deep=t.hd;n.s=t.s;n.c=t.c;
@@ -810,7 +817,6 @@ struct Game {
     }
    }
   });
-  if(crops>0)body.u*=std::exp(-.28f*dt);
   if(mx!=0||mz!=0){
    const float det=1.f/std::max(.2f,1.f-bend.dx*bend.dz);
    X+=(mx-bend.dx*mz)*det;Z+=(mz-bend.dz*mx)*det;
@@ -902,9 +908,9 @@ struct Game {
    driftTime=driftScore=driftGap=0;
   }
   body.car=model;body.u=speed;
-  body.rubber=(1.f+.055f*parts.tyres)*(1.f-.27f*dirt);body.keen=1.f+.10f*parts.chassis;
+  body.rubber=parts.grip()*(1.f-.27f*dirt);body.keen=parts.answer();
   const float worn=fragile?.72f+.28f*health/100.f:1.f; // A battered engine pulls less.
-  const float pull=(1.f+.085f*parts.engine)*worn,reach=1.f+.035f*parts.engine,stopping=car.braking*(1.f+.10f*parts.brakes);
+  const float pull=parts.power()*worn,reach=parts.reach(),stopping=car.braking*parts.stop();
   float thrust=0,stop=0;
   retry=std::max(0.f,retry-dt);
   // Nose against a tree with the throttle held: roll back and turn away.

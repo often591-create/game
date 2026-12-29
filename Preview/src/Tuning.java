@@ -6,7 +6,7 @@ import android.graphics.Paint;
 final class Tuning extends Board {
  static final String[] PART={"引擎","輪胎","煞車","懸吊"};
  private static final String[] SAYS={"加速更猛，極速更高","抓地更強，過彎更快","煞得更短","方向反應更快"};
- private static final String[] UNIT={"動力 +8.5%","抓地 +5.5%","煞車 +10%","反應 +10%"};
+ private static final String[] UNIT={"動力 +17%  極速 +6%","抓地 +10%","煞車 +20%","反應 +20%"};
  boolean open;String note="";long noteEnd;
  final Wallet wallet;
  Tuning(Wallet w){wallet=w;}
@@ -53,7 +53,8 @@ final class Tuning extends Board {
    int cost=wallet.price(car,i);
    if(cost==0){say(PART[i]+"已經滿級",clock);return 0;}
    if(!wallet.upgrade(car,i)){say("還差 "+cash(cost-wallet.money),clock);return 0;}
-   say(PART[i]+"升到第 "+wallet.parts[car][i]+" 級",clock);return 2;
+   int l=wallet.parts[car][i];
+   say(PART[i]+" "+l+" 級  "+(i==0?"動力 +"+17*l:i==1?"抓地 +"+10*l:i==2?"煞車 +"+20*l:"反應 +"+20*l)+"%",clock);return 2;
   }
   for(int k=0;k<2;k++){
    int n=k==0?Wallet.PAINT.length:Wallet.GLOW.length;

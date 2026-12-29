@@ -40,7 +40,8 @@ void initSunMap(){
  if((support.optimalTilingFeatures&needed)!=needed)throw std::runtime_error("No sampled depth");
  m.ready=(support.optimalTilingFeatures&VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)!=0;m.extent=m.ready?SunMap::side:1;
 #ifdef HOST_VIEW
- if(getenv("NOSUNMAP"))m.ready=false;
+ if(getenv("NOSUNMAP"))for(auto& c:choices)c.force(false);
+ if(getenv("SUNMAPS"))for(auto& c:choices)c.force(true);
 #endif
  VkSamplerCreateInfo sam{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};sam.minFilter=sam.magFilter=m.ready?VK_FILTER_LINEAR:VK_FILTER_NEAREST;
  sam.addressModeU=sam.addressModeV=sam.addressModeW=VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;sam.compareEnable=VK_TRUE;sam.compareOp=VK_COMPARE_OP_LESS_OR_EQUAL;
