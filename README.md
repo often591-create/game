@@ -2,7 +2,11 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.62（開發中，尚未發布）
+## 原生 Vulkan 0.63（開發中，尚未發布）
+
+- 效能紀錄自動存在手機：每約十秒一行，最多兩小時，連同異常結束原因。點右上角 FPS →「效能紀錄 · 分享」可把檔案傳給任何 app 或複製文字，不需要電腦、帳號或連線。遊戲本身不會主動上傳；可暫停記錄或清除。原本的電腦自動回傳移到同一選單。
+
+## 原生 Vulkan 0.62
 
 - 撞倒的欄杆與矮牌會在車頭前倒平，不再穿過車身；長欄杆沿自身長度倒下。
 - 乾草捆改為有草層、切口與捆繩的表面。
@@ -347,7 +351,7 @@
 
 [下載電腦接收器](https://github.com/often591-create/game/releases/download/v0.19/NeonDrive-Receiver-0.19.zip) · [配對與報告說明](Receiver/README.md)
 
-手機和電腦在同一私人區網時開啟接收器。原生版點右上角 FPS → 自動回傳，UE 版在啟動頁點自動回傳。預設關閉，配對後每約 10 秒傳送效能摘要至自己的電腦，離線暫存最近 48 筆。原生版新增 Vulkan 分段計時，縮小跨幀同步的範圍並合併陰影查詢程式。畫質、解析度和光追設定保持原樣。尚未在實體手機驗證效能差異。
+手機和電腦在同一私人區網時開啟接收器。原生版點右上角 FPS → 效能紀錄 → 改用電腦自動回傳，UE 版在啟動頁點自動回傳。預設關閉，配對後每約 10 秒傳送效能摘要至自己的電腦，離線暫存最近 48 筆。原生版新增 Vulkan 分段計時，縮小跨幀同步的範圍並合併陰影查詢程式。畫質、解析度和光追設定保持原樣。尚未在實體手機驗證效能差異。
 
 ## 啟動閃退與卡頓測試
 

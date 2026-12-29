@@ -40,9 +40,11 @@ jobs:
           # Isolated mode ignores PYTHONUTF8. The receiver prints Chinese.
           python -I -X utf8 -B Tests/test_receiver.py
           if($LASTEXITCODE){throw 'Receiver tests'}
-          javac -encoding UTF-8 -d Preview/build/report-tests Source/NeonDrive/Android/DriveReportStats.java Tests/ReportStatsTest.java
+          javac -encoding UTF-8 -d Preview/build/report-tests Source/NeonDrive/Android/DriveReportStats.java Source/NeonDrive/Android/DriveReportLog.java Tests/ReportStatsTest.java Tests/ReportLogTest.java
           if($LASTEXITCODE){throw 'Java test compile'}
           java -ea -cp Preview/build/report-tests tw.neondrive.ReportStatsTest
+          if($LASTEXITCODE){throw 'Java tests'}
+          java -ea -cp Preview/build/report-tests tw.neondrive.ReportLogTest
           if($LASTEXITCODE){throw 'Java tests'}
           javac -encoding UTF-8 -d Preview/build/report-tests Preview/src/CoDriver.java Preview/src/CityMemory.java Preview/src/Trip.java Tests/CoDriverTest.java
           if($LASTEXITCODE){throw 'Co-driver compile'}

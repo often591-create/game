@@ -25,6 +25,8 @@
   <resourceCopies>
     <copyFile src="$S(PluginDir)/DriveReports.java" dst="$S(BuildDir)/src/tw/neondrive/DriveReports.java"/>
     <copyFile src="$S(PluginDir)/DriveReportStats.java" dst="$S(BuildDir)/src/tw/neondrive/DriveReportStats.java"/>
+    <copyFile src="$S(PluginDir)/DriveReportLog.java" dst="$S(BuildDir)/src/tw/neondrive/DriveReportLog.java"/>
+    <copyFile src="$S(PluginDir)/DriveReportFile.java" dst="$S(BuildDir)/src/tw/neondrive/DriveReportFile.java"/>
     <copyFile src="$S(PluginDir)/LaunchActivity.java" dst="$S(BuildDir)/src/tw/neondrive/unreal/LaunchActivity.java"/>
   </resourceCopies>
   <gameActivityClassAdditions>

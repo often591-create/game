@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="tw.neondrive" android:versionCode="62" android:versionName="0.62">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="tw.neondrive" android:versionCode="63" android:versionName="0.63">
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="36"/>
  <uses-feature android:name="android.hardware.vulkan.version" android:version="4198400" android:required="true"/>
@@ -6,5 +6,7 @@
  <meta-data android:name="android.game_mode_config" android:resource="@xml/game_mode_config"/>
  <activity android:name=".Main" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|uiMode|density" android:screenOrientation="sensorLandscape" android:exported="true">
  <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
- </activity></application>
+ </activity>
+ <provider android:name=".DriveReportFile" android:authorities="tw.neondrive.log" android:exported="false" android:grantUriPermissions="true"/>
+ </application>
 </manifest>

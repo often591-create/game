@@ -29,6 +29,9 @@ public final class DriveReports {
     private final Context app;
     private final File dir,config;
     private final boolean ue;
+    // Kept on the phone and shared by hand: no computer, no account.
+    private final DriveReportLog log;
+    private volatile boolean keeping;private volatile int kept;
     private final ExecutorService disk=Executors.newSingleThreadExecutor(), network=Executors.newSingleThreadExecutor();
     private volatile JSONObject peer;
     private volatile String status="尚無新報告";
@@ -48,8 +51,11 @@ public final class DriveReports {
         app=c; ue=c.getPackageName().endsWith(".unreal");
         dir=new File(c.getNoBackupFilesDir(),"reports");
         config=new File(dir,"peer");
+        log=new DriveReportLog(new File(dir,"log.txt"),METRICS);keeping=!ue;
     }
-    public boolean enabled(){return peer!=null;}
+    public boolean enabled(){return peer!=null||keeping;}
+    int kept(){return kept;}
+    boolean keeping(){return keeping;}
     private static String read(File f)throws IOException {
         return new String(Files.readAllBytes(f.toPath()),StandardCharsets.UTF_8);
     }
@@ -61,7 +67,8 @@ public final class DriveReports {
     private void resume(){
         try {
             dir.mkdirs();
-            if(!config.isFile()){peer=null;return;}
+            keeping=!ue&&!new File(dir,"nolog").exists();kept=keeping?log.count():0;
+            if(!config.isFile()){peer=null;if(keeping)exits();return;}
             JSONObject p=new JSONObject(read(config));
             if(peer==null||!peer.optString("token").equals(p.getString("token")))peer=p;
             if(!ue||Application.getProcessName().endsWith(":launcher"))exits();
@@ -78,7 +85,7 @@ public final class DriveReports {
     private void exits() {
         try {
             File watermark=new File(dir,"exit");
-            long since=peer.getLong("since");
+            JSONObject p=peer;long since=p==null?0:p.getLong("since");
             if(watermark.exists())since=Math.max(since,new JSONObject(read(watermark)).getLong("at"));
             List<ApplicationExitInfo> items=app.getSystemService(ActivityManager.class)
                 .getHistoricalProcessExitReasons(app.getPackageName(),0,20);
@@ -91,7 +98,7 @@ public final class DriveReports {
                 case ApplicationExitInfo.REASON_SIGNALED:
                     JSONObject e=event("exit").put("at",x.getTimestamp()).put("reason",x.getReason())
                         .put("status",x.getStatus()).put("pssKB",x.getPss());
-                    enqueue(e);
+                    keep(e,x.getDescription());if(p!=null)enqueue(e);
                     save(watermark,new JSONObject().put("at",x.getTimestamp()));
                 }
             }
@@ -170,10 +177,12 @@ public final class DriveReports {
     private void finish(){
         DriveReportStats a=stats;stats=new DriveReportStats();
         JSONObject p=peer;
-        if(a.count==0||p==null||a.ms<1000)return;
+        if(a.count==0||(p==null&&!keeping)||a.ms<1000)return;
         disk.execute(()->{
             try{
-                if(peer!=p||!config.isFile()||!p.getString("token").equals(new JSONObject(read(config)).getString("token")))return;
+                boolean send=p!=null;
+                if(send&&(peer!=p||!config.isFile()||!p.getString("token").equals(new JSONObject(read(config)).getString("token"))))send=false;
+                if(!send&&!keeping)return;
                 JSONObject e=event("frames").put("mode",a.mode).put("width",a.width).put("height",a.height)
                   .put(ue?"rtSupport":"rt",a.rt).put("frames",a.count).put("ms",Math.round(a.ms))
                   .put("fps",round(a.fps())).put("low1",round(a.low())).put("worstMs",round(a.frames[a.count-1])).put("over100",a.stalls);
@@ -182,9 +191,17 @@ public final class DriveReports {
                 for(int i=0;i<METRICS.length;i++)if(a.valid[i]>0)e.put(METRICS[i],Math.round(10000.*a.sums[i]/a.valid[i])/10000.);
                 if(!ue&&a.valid[26]>0)e.put("skyPairs",a.valid[26]);
                 if(!ue&&a.valid[28]>0)e.put("reflectionPairs",a.valid[28]);
-                enqueue(e);sendPending();
+                keep(e,null);if(send){enqueue(e);sendPending();}
             }catch(Exception ignored){status="無法暫存報告";}
         });
+    }
+    private void keep(JSONObject e,String note)throws Exception {
+        if(!keeping)return;
+        Map<String,Object> m=new HashMap<>();
+        for(Iterator<String> i=e.keys();i.hasNext();){String k=i.next();m.put(k,e.get(k));}
+        m.put("time",new java.text.SimpleDateFormat("MM-dd HH:mm:ss",Locale.US).format(new Date(e.getLong("at"))));
+        if("exit".equals(e.getString("kind")))m.put("kind","exit reason "+e.optInt("reason")+" status "+e.optInt("status")+" MB "+e.optLong("pssKB")/1024+(note==null?"":" "+note));
+        log.add(log.line(m));kept=log.count();
     }
     private static double round(double value){return Math.round(value*100.)/100.;}
     private File[] queue(){
@@ -283,6 +300,42 @@ public final class DriveReports {
         field.setInputType(ip?InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI:
             InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_VARIATION_PASSWORD);
         return field;
+    }
+    /** The menu behind the button: what is kept, and what to do with it. */
+    void menu(Activity a){
+        flush();
+        String[] items={"分享給 Claude（傳送檔案）","複製文字（貼到聊天裡）",keeping?"暫停記錄":"開始記錄","清除手機裡的紀錄","改用電腦自動回傳…"};
+        new AlertDialog.Builder(a).setTitle("效能紀錄  ·  "+(keeping?"已存 "+kept+" 筆":"未記錄"))
+          .setItems(items,(d,i)->{
+              if(i==4){settings(a);return;}
+              disk.execute(()->{
+                  try{
+                      if(i==2){
+                          File off=new File(dir,"nolog");
+                          if(keeping)Files.write(off.toPath(),new byte[0]);else Files.deleteIfExists(off.toPath());
+                          keeping=!keeping;kept=keeping?log.count():0;toast(a,keeping?"開始記錄":"已暫停記錄");return;
+                      }
+                      if(i==3){log.clear();kept=0;toast(a,"已清除");return;}
+                      if(log.count()==0){toast(a,"還沒有紀錄，先開車十秒以上");return;}
+                      if(i==1){
+                          String text=log.text(120);
+                          a.runOnUiThread(()->{
+                              ((ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("NeonDrive",text));
+                              Toast.makeText(a,"已複製最近 20 分鐘，到聊天長按貼上",Toast.LENGTH_LONG).show();
+                          });return;
+                      }
+                      File out=DriveReportFile.file(app);out.getParentFile().mkdirs();
+                      Files.write(out.toPath(),log.text(DriveReportLog.KEEP).getBytes(StandardCharsets.UTF_8));
+                      a.runOnUiThread(()->{
+                          android.net.Uri u=DriveReportFile.uri(app);
+                          Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM,u).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                          send.setClipData(ClipData.newRawUri(DriveReportFile.NAME,u));
+                          try{a.startActivity(Intent.createChooser(send,"傳送效能紀錄"));}
+                          catch(ActivityNotFoundException e){toast(a,"找不到可以接收檔案的 app，請改用複製文字");}
+                      });
+                  }catch(Exception e){toast(a,"沒有完成，請檢查手機儲存空間");}
+              });
+          }).setNegativeButton("返回",null).show();
     }
     public void settings(Activity a){
         JSONObject p=peer;

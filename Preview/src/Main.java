@@ -771,7 +771,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    stat(c,"電池電流",benchLog.current,164);stat(c,"每幀耗能估算",benchLog.frameEnergy,180);
    boolean waiting=paused||s[8]!=0;
    text(c,waiting?"暫停時保留最後畫面":(capIndex==0?"浮動幀率":"上限 "+CAPS[capIndex]+" FPS")+"  ·  "+(int)s[11]+"×"+(int)s[12],14,197,10,waiting?gray:cyan,false,false);
-   key(c,reports.enabled()?"自動回傳  ·  已開啟":"自動回傳  ·  設定",10,208,188,37,slate,cyan);c.restore();
+   key(c,reports.keeping()?"效能紀錄 "+reports.kept()+" 筆  ·  分享":"效能紀錄  ·  設定",10,208,188,37,slate,cyan);c.restore();
   }
   // Both maps use world metres. X grows east, Z north, and headings turn clockwise.
   void point(float x,float z){
@@ -1939,7 +1939,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     else if(s[14]==0&&y<=55&&x>=W-254&&x<W-157){openClock();return true;}
     else if(y<=55&&x>=W-157&&x<W-67){showStats=!showStats;invalidate();return true;}
     else if(showStats&&x>=W-213&&x<=W-25&&y>=263&&y<=300){
-     hold();reports.settings(Main.this);return true;
+     hold();reports.menu(Main.this);return true;
     }
     else if(paused||s[8]!=0){menuInput(x,y);return true;}
     else if(y<=55&&x>=W-67){
