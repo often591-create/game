@@ -1289,10 +1289,10 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   }
   // The start and pause screen: one large button, four pages of at most eight
   // tiles. Every tile names one thing and, on the right, how it stands.
-  static final String[] TAB={"玩法","車輛","設定","紀錄"};
+  final String[] TAB={"玩法","車輛","設定","紀錄"};
   static final int T_EVENTS=0,T_WAR=1,T_PLACES=2,T_ROUTE=3,T_TIMED=4,T_SPRINT=5,T_ATLAS=6,T_PHOTO=7,T_GARAGE=8,T_TUNE=9,T_HARM=10,T_STEER=11,T_FLOW=12,T_GHOST=13,T_VOICE=14,T_ENGINE=15,
    T_SKY=16,T_HOUR=17,T_RATE=18,T_SHARP=19,T_RAYS=20,T_KEYS=21,T_DIARY=22,T_VIEWS=23,T_LOG=24,T_POWER=25,T_TEST_A=26,T_TEST_B=27;
-  static final int[][] PAGE={{T_EVENTS,T_WAR,T_PLACES,T_ROUTE,T_TIMED,T_SPRINT,T_ATLAS,T_PHOTO},{T_GARAGE,T_TUNE,T_HARM,T_STEER,T_FLOW,T_GHOST,T_ENGINE,T_VOICE},{T_SKY,T_HOUR,T_RATE,T_SHARP,T_RAYS,T_KEYS},{T_DIARY,T_VIEWS,T_LOG,T_POWER,T_TEST_A,T_TEST_B}};
+  final int[][] PAGE={{T_EVENTS,T_WAR,T_PLACES,T_ROUTE,T_TIMED,T_SPRINT,T_ATLAS,T_PHOTO},{T_GARAGE,T_TUNE,T_HARM,T_STEER,T_FLOW,T_GHOST,T_ENGINE,T_VOICE},{T_SKY,T_HOUR,T_RATE,T_SHARP,T_RAYS,T_KEYS},{T_DIARY,T_VIEWS,T_LOG,T_POWER,T_TEST_A,T_TEST_B}};
   int tab=0;
   int openDailies(){int left=0;for(int i=0;i<3;i++)if(events.daily(i))left++;return left;}
   void tile(Canvas c,int id,float x,float y){
