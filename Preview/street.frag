@@ -1172,7 +1172,7 @@ void main(){
  // right shoulder. High beam adds a narrow central lobe beyond the cutoff.
  float range=car.y-pc.action.w;
  vec3 mist=vec3(0.);
- if(range>0.&&range<142.&&abs(car.x)<18.&&(real?pos.y-pc.climate.w<6.2:pos.y<7.)&&mat!=3u&&!(REAL&&water)){
+ if(range>0.&&range<142.&&abs(car.x)<30.&&(real?pos.y-pc.climate.w<6.2:pos.y<7.)&&mat!=3u&&!(REAL&&water)){
   float high=pc.params.z,spacing=pc.params.w;
   float fall=pos.y-pc.climate.w;
   float width=.27+range*.196;
@@ -1182,11 +1182,14 @@ void main(){
   float low=(pair.x+pair.y)*cutoff*smoothstep(.68,5.5,range)*.51;
   vec2 centre=vec2(car.x,fall*2.65)/(.52+.108*range);
   float spot=(1.-smoothstep(.17,1.08,dot(centre,centre)))*high;
-  float cone=low/(1.+.0010*range*range)+spot/(1.+.00038*range*range);
+  // Outside the hot spot a low beam still spreads over some forty degrees to
+  // each side and shows the verge, the kerb and the fence.
+  float flood=(1.-smoothstep(.30,1.,abs(car.x)/(1.7+.66*range)))*cutoff*smoothstep(.9,6.5,range)*.62;
+  float cone=low/(1.+.00062*range*range)+flood/(1.+.0021*range*range)+spot/(1.+.00038*range*range);
   cone*=lamps*(1.-smoothstep(114.,142.,range));
   vec3 led=mix(vec3(.80,.90,1.),vec3(1.,.97,.92),min(1.,range*.03));
-  extra+=led*cone*(road?3.6:2.3*(.25+.75*abs(dot(N,vec3(dir.x,0.,dir.y)))));
-  mist=led*cone*(.012+.11*rain)*smoothstep(3.,13.,range);
+  extra+=led*cone*(road?4.6+1.8*wet:mix(2.3*(.25+.75*abs(dot(N,vec3(dir.x,0.,dir.y)))),4.4,smoothstep(.6,.95,N.y)));
+  mist=led*(cone-flood*.8/(1.+.0021*range*range)*lamps)*(.012+.11*rain)*smoothstep(3.,13.,range);
  }
  // Sun on a wet road after rain: a thin vapour drifts low over the asphalt.
  float vapour=0.;
