@@ -54,7 +54,9 @@ int main(){
  float heldX=g.cars[16].x;
  float minHeadway=100.f;
  for(int i=0;i<120*16;i++){
-  g.step(dt,0,true,false,false);
+  // The car only keeps its distance by itself while the throttle is up.
+  float room=100.f;for(auto& car:g.cars)if(!car.type&&!car.crossing&&std::abs(car.x-g.x)<=2&&car.z>g.z)room=std::min(room,car.z-g.z);
+  g.step(dt,0,room>9.f+g.speed*1.1f,false,false);
   for(auto& car:g.cars){
    if(car.type||car.crossing||std::abs(car.x-g.x)>2||car.z<g.z)continue;
    minHeadway=std::min(minHeadway,car.z-g.z);

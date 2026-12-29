@@ -134,8 +134,8 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
   sx=X;sz=Z;x=float(sx);z=float(sz);angle=heading;
   // Held against something with the throttle: back out, as elsewhere.
   if(gas&&!brake&&backing<=0){
-   pinned=body.pace()<.8f?pinned+dt:std::max(0.f,pinned-dt*2.f);
-   if(pinned>.65f){
+   pinned=pushing>0?0.f:body.pace()<.8f?pinned+dt:std::max(0.f,pinned-dt*2.f);
+   if(pinned>(armed?5.f:.65f)){
     const bool again=retry>0;
     if(again)escape=-escape;else if(std::abs(asked)>.25f)escape=std::copysign(1.f,asked);
     backing=again?1.7f:1.05f;retry=6.f;pinned=0;attempts=again?attempts+1:0;
@@ -239,7 +239,7 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
      limit=std::min(limit,std::max(0.f,with)+std::max(0.f,on-7.2f)*.55f);
     };
     for(int j=0;j<slots;j++)if(j!=i&&!cars[j].type)see(cars[j].x,cars[j].y,cars[j].z,cars[j].speed,cars[j].dir,false);
-    see(x,alt,z,body.pace(),heading,true);
+    if(!ghost)see(x,alt,z,body.pace(),heading,true);
     // Slow down for the bend that comes.
     Entity probe=e;probe.along+=4.f+e.speed*.9f;probe.hp=0;realPut(probe);
     limit=std::min(limit,16.f/(1.f+7.f*std::abs(rad(probe.dir-e.dir))));
@@ -265,7 +265,7 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
    realPut(e);
    {// Overtaking counts here as it does everywhere else.
     const float hx=std::sin(heading),hz=std::cos(heading),ex=e.x-x,ez=e.z-z,ahead=ex*hx+ez*hz,side=std::abs(ex*hz-ez*hx),along=std::cos(e.dir-heading);
-    if(e.previous>0&&e.previous<12.f&&ahead<=0&&cruise&&std::abs(e.y-alt)<2.f&&std::abs(along)>.88f&&body.pace()>4.f){
+    if(e.previous>0&&e.previous<12.f&&ahead<=0&&cruise&&!ghost&&std::abs(e.y-alt)<2.f&&std::abs(along)>.88f&&body.pace()>4.f){
      if(along>0&&side<15.f)passCount++;
      nearMiss.pass(side,body.pace()-e.speed*along,body.pace(),along<0);
     }

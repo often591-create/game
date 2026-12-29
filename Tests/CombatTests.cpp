@@ -86,6 +86,16 @@ int main(){
   std::printf("%d drives, %d broken walls, %.0f min on squares, height %.2f to %.2f, longest standstill %.1f s\n",runs,holes,inside/3600.f,lowest,highest,longest);
   CHECK(holes>40&&inside>3600&&longest<12.f);
  }
+ // Traffic that is driven through never slows the player, and none means none.
+ for(int city=0;city<2;city++)for(int how=1;how<3;how++){
+  auto g=fresh(city,7);g->fragile=true;g->trafficLevel=2;g->ignore(how,false);int seen=0,met=0;const int before=g->impacts;
+  if(how==1){auto& e=g->cars[0];const float s=std::sin(g->angle),c=std::cos(g->angle);e=Entity{};e.type=0;e.x=g->x+s*18;e.z=g->z+c*18;e.dir=g->angle;e.speed=.01f;e.pace=0;e.hp=0;if(city){int k;float t;CHECK(Real::city().nearest(e.x,g->alt,e.z,e.edge,k,t));e.y=g->alt;}}
+  for(int i=0;i<60*12;i++){g->loose=true;g->step(H,0,i<200,false,false);seen+=g->slots;for(int k=0;k<g->slots;k++)met+=g->cars[k].type==0&&std::hypot(g->cars[k].x-g->x,g->cars[k].z-g->z)<1.8f;}
+  std::printf("city %d ignoring %d: %d car frames, %d inside another car, %d knocks\n",city,how,seen,met,g->impacts-before);
+  if(how==2)CHECK(seen==0);else CHECK(seen>0);
+  if(how==1&&!city)CHECK(met>0&&g->impacts==before&&g->health==100);
+  g->ignore(0,false);for(int i=0;i<30;i++){g->loose=true;g->step(H,0,false,false,false);}CHECK(g->slots>0);
+ }
  // Even at full speed no wall finishes a car that was whole, and it mends.
  {auto g=fresh(false,2);g->fragile=true;g->knock(60.f,0,1);CHECK(g->health>=50&&g->health<70);for(int i=0;i<60*40;i++){g->loose=true;g->quiet=1;g->body.u=0;g->step(H,0,false,true,false);if(g->impacts>1)break;}CHECK(g->health>50);}
  std::puts("combat ok");

@@ -206,8 +206,16 @@ struct Game {
   return n;
  }
  float signalHour()const{return float(phase);}
+ // Other traffic: 0 as in life, 1 one drives through it, 2 empty roads.
+ int ghost=0;
+ void ignore(int how,bool racing){
+  if(how==ghost)return;const int was=ghost;ghost=how;
+  if(how==2){for(auto& e:cars)e=Entity{};slots=0;}
+  else if(was==2&&!racing)density(true,true); // Rivals of a race keep their places.
+ }
  void density(bool immediate,bool rebuild=false){
   int demand=real()?std::min(44,TrafficClock::demand(trafficLevel,hour,2,-1280,0,0)):targetCars();
+  if(ghost==2)demand=0;
   if(real()){realDensity(demand,rebuild);return;}
   if(rebuild){for(auto& e:cars)e=Entity{};slots=0;}
   while(slots<demand){
@@ -392,7 +400,9 @@ struct Game {
   centerZ=z-turn*radius*std::sin(track);
   entry=track;arc=0;speed=sat(speed,5.f,1.25f*cornerSpeed(radius));vx=0;
  }
+ bool pressing=false; // The throttle is down.
  void forwardStep(float dt,float steer,bool gas,bool brake){
+  pressing=gas;
   const auto& car=profile();
   speed=std::min(speed,car.boostedTop);
   const float ring=WorldDetail::ring;
@@ -439,7 +449,7 @@ struct Game {
     const bool corner=onRing&&std::abs(std::abs(exitX)-ring)<.5f&&std::abs(std::abs(exitZ)-ring)<.5f;
     if(corner&&leftOpen)turn=-1;
     // Too late to turn in at this speed means going straight on.
-    else if(junction>std::min(13.f,speed*.6f)&&!gas&&!locked&&steerTime>=.12f&&((direction<0&&leftOpen)||(direction>0&&rightOpen))){
+    else if(junction>std::min(13.f,speed*.6f)&&!gas&&!locked&&steerTime>=.45f&&((direction<0&&leftOpen)||(direction>0&&rightOpen))){
      turn=direction;onRing=false;
     }
     // At a dead end keep moving along an available road.
@@ -488,7 +498,9 @@ struct Game {
   vx=advance(vx,desired,(direction==0||turn?44.f:33.f)*dt*car.steering);
   float side=sat(offset+vx*dt,-available,available)-offset;
   if(std::abs(side)+.0004f<std::abs(vx*dt))vx=0;
-  if(!launchTest&&trafficLevel==3&&speed>=0){
+  // In a jam the car follows the one ahead by itself, but only while the
+  // throttle is up. Whoever presses it wants to go.
+  if(!launchTest&&trafficLevel==3&&speed>=0&&!pressing&&!ghost){
    speed=std::min(speed,jamLimit(std::sin(track),std::cos(track),side));
    if(speed<32)boosting=false;
   }
@@ -1001,9 +1013,11 @@ struct Game {
   }
   // A last resort that needs no reason: whoever holds the throttle for most of
   // a second without moving is eased back towards the lane, facing along it.
+  // Not against another car: that one gives way, and a wheel that turns by
+  // itself is the last thing one wants. In a fight only after a long while.
   if(!held&&pedal&&!brake&&backing<=0){
-   pinned=body.pace()<1.f?pinned+dt:std::max(0.f,pinned-dt*2.f);
-   if(pinned>.65f){
+   pinned=pushing>0?0.f:body.pace()<1.f?pinned+dt:std::max(0.f,pinned-dt*2.f);
+   if(pinned>(armed?5.f:.65f)){
     // Twice in a row at the same spot: try the other side, and further.
     const bool again=retry>0;
     if(again)escape=-escape;else if(std::abs(asked)>.25f)escape=std::copysign(1.f,asked);
@@ -1082,7 +1096,7 @@ struct Game {
  // body. A crash costs the player speed. It never throws the car sideways,
  // and at walking pace the other car simply gives way.
  void collide(Entity& e){
-  if(e.air>1.3f)return;
+  if(ghost||e.air>1.3f)return;
   const float pf=std::sin(angle),pg=std::cos(angle),ef=std::sin(e.dir),eg=std::cos(e.dir);
   float best=0,nx=0,nz=0,ea=0,pa=0;
   for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
@@ -1298,7 +1312,7 @@ struct Game {
    else if(e.type==0&&!e.crossing){
     if(e.previous>0&&forward<=0&&e.speed>0&&speed>e.speed&&
        std::abs(side)>2.f&&std::abs(side)<15&&std::cos(e.dir-track)>.96f&&e.wreck<=0)passCount++;
-    if(e.previous>0&&forward<=0&&cruise&&!launchTest&&e.wreck<=0&&std::abs(std::cos(e.dir-track))>.96f&&(!loose||std::cos(angle-track)>.90f)){
+    if(e.previous>0&&forward<=0&&cruise&&!ghost&&!launchTest&&e.wreck<=0&&std::abs(std::cos(e.dir-track))>.96f&&(!loose||std::cos(angle-track)>.90f)){
      const float along=e.speed*std::cos(e.dir-track);
      nearMiss.pass(std::abs(side),speed-along,speed,along<0);
     }
@@ -1311,7 +1325,8 @@ struct Game {
     if(e.type==2){
      health=std::min(100.f,health+18.f);boost=std::min(100.f,boost+36.f);
      burst(e.x,.8f,e.z,ice);
-    }else if(cruise&&!launchTest&&committed()&&(radius>0||offset>-.5f)&&trafficLevel!=3){
+    }else if(ghost&&cruise)continue;
+    else if(cruise&&!launchTest&&committed()&&(radius>0||offset>-.5f)&&trafficLevel!=3){
      // Contact in a corner is nobody's fault. Neither car is stopped.
      continue;
     }else if(cruise&&!launchTest&&inv<=0&&speed-e.speed*std::cos(e.dir-track)>6.f){

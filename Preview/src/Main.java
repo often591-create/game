@@ -38,7 +38,9 @@ public class Main extends Activity implements SurfaceHolder.Callback {
  static final int HIDE_GHOST=1<<17,LAMP_SHIFT=18,PANORAMA=1<<20,REFERENCE_TEST=1<<21;
  static final int REPORT_TIMES=1<<22,MANUAL=1<<23,FREE_DRIVE=1<<24,SHIFT_UP=55,SHIFT_DOWN=56;
  // Weapons share bits with the photo settings, which are never sent with them.
- static final int GUN=1<<11,ROCKET=1<<12,ARMED=1<<13,FRAGILE=1<<14;
+ static final int GUN=1<<11,ROCKET=1<<12,ARMED=1<<13,FRAGILE=1<<14,GHOST_SHIFT=15;
+ volatile int ghost; // Other cars: as in life, driven through, or none.
+ static final String[] CARS={"車輛 正常","車輛 穿過","車輛 沒有"};
  volatile boolean armed,fragile;
  volatile boolean manualGears,freeDrive=true;
  boolean coDriver=true;
@@ -74,7 +76,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
  volatile float[] ahead={};
  void startEvent(Events.Event e){
   if(e==null)return;
-  if(e.kind==Events.DRIFT&&!freeDrive){freeDrive=true;getSharedPreferences("drive",0).edit().putBoolean("freeDrive",true).apply();}
+  if(e.kind==Events.DRIFT&&!freeDrive){freeDrive=true;getSharedPreferences("drive",0).edit().putBoolean("steerFree",true).apply();}
   diary.finish();events.now=e;events.gain=0;hud.eventPage=false;hud.seenEvent=0;
   eventAsked.set(new int[]{e.kind,e.number,e.city,e.tier,e.hour,e.sky});
   hud.navigating=hud.intro=hud.fromDrive=showStats=false;hud.consumed=true;camera=camera==3?0:camera;
@@ -133,8 +135,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   drivingCar=shownCar=Math.min(15,Math.max(0,settings.getInt("car",12)));
   soundOn=settings.getBoolean("sound",true);
   manualGears=settings.getBoolean("manual",false);
-  freeDrive=settings.getBoolean("freeDrive",true);
-  coDriver=settings.getBoolean("coDriver",true);fragile=settings.getBoolean("fragile",false);
+  freeDrive=settings.getBoolean("steerFree",true);
+  coDriver=settings.getBoolean("coDriver",true);fragile=settings.getBoolean("fragile",false);ghost=Math.max(0,Math.min(2,settings.getInt("ghost",0)));
   wallet.load(settings.getString("wallet",null));
   city.load(settings.getString("city",null));passenger.city=city;
   diary.read(new java.io.File(getFilesDir(),"diary.txt"));
@@ -248,7 +250,9 @@ public class Main extends Activity implements SurfaceHolder.Callback {
       long now=System.nanoTime();
       int cap=CAPS[capIndex];
       if(cap!=requested){
-       try{target.setFrameRate(cap==0?peakRefresh:cap,Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);}
+       // At 60 the game keeps its own time, two refreshes to a frame. A phone that
+       // is told 60 slows its GPU down to match, and then cannot reach 60 in town.
+       try{target.setFrameRate(cap==0||cap==60&&peakRefresh>=119?peakRefresh:cap,Surface.FRAME_RATE_COMPATIBILITY_DEFAULT);}
        catch(IllegalArgumentException|IllegalStateException ignored){}
        requested=cap;
       }
@@ -277,9 +281,11 @@ public class Main extends Activity implements SurfaceHolder.Callback {
       if(referenceTest)packed|=REFERENCE_TEST;
       if(reports.enabled())packed|=REPORT_TIMES;
       if(manualGears)packed|=MANUAL;
-      if(freeDrive)packed|=FREE_DRIVE;
+      // Weapons need a car that goes where one points it: the assisted steering
+      // would take every corner while a thumb rests on an arrow.
+      if(freeDrive||armed)packed|=FREE_DRIVE;
       packed|=lampMode<<LAMP_SHIFT;
-      if(!still){if(armed)packed|=ARMED;if(fragile)packed|=FRAGILE;}
+      if(!still){if(armed)packed|=ARMED;if(fragile)packed|=FRAGILE;packed|=ghost<<GHOST_SHIFT;}
       if(still)packed|=(photo.look<<11)|(photo.exposure<<13)|(photo.landscape?1<<16:0);
       // A paused, unchanged background stays on the Surface. Android draws
       // the menu separately. Keep rendering for camera tools and transitions.
@@ -647,7 +653,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    int pick=paper.touch(x,y,W,H);if(pick==-2)return;
    paper.open=false;consumed=true;if(pick<0){if(fromDrive)paused=false;fromDrive=false;return;}
    pickingStop=intro=navigating=fromDrive=false;buttons=0;steering=0;hintEnd=0;camera=camera==3?0:camera;noticeEnd=0;
-   if(!freeDrive){freeDrive=true;getSharedPreferences("drive",0).edit().putBoolean("freeDrive",true).apply();}
+   if(!freeDrive){freeDrive=true;getSharedPreferences("drive",0).edit().putBoolean("steerFree",true).apply();}
    command.set(CHONGQING+pick);paused=false;message(RealMap.PLACE[pick]+"    ·    "+RealMap.NOTE[pick]);
   }
   boolean navigating;
@@ -1205,7 +1211,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    text(c,period+(s[35]>0?"  ·  自動":"  ·  固定"),x+45.5f,44,10,tint,false,true);
    if(waiting&&!showStats){
     key(c,"城鄉選景",x,56,88,37,0xff543829,gold);key(c,armed?"戰鬥 開":"戰鬥 關",x+94,56,86,37,armed?0xff5a1f1f:slate,armed?0xffff8a7a:white);
-    key(c,pads.moved()?"按鍵配置  ·  自訂":"按鍵配置",x,96,180,25,slate,cyan);
+    key(c,pads.moved()?"按鍵 自訂":"按鍵配置",x,96,88,25,slate,cyan);key(c,CARS[ghost],x+94,96,86,25,ghost>0?0xff164a4d:slate,ghost>0?cyan:white);
     key(c,touring()?"更換路線":"線上路線  ↗",x,124,88,37,0xee104955,cyan);
     key(c,"區間計時",x+93,124,87,37,0xff49352b,gold);
     key(c,"車庫",x,167,54,37,0xff56edd0,dark);key(c,"改裝",x+58,167,54,37,0xff4a3a1c,gold);
@@ -1217,7 +1223,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     key(c,"拍照",x+101,237,79,37,slate,white);
     key(c,"風景 "+album.count()+"/32",x,280,86,37,0xed16494d,cyan);
     key(c,"行車日記",x+92,280,88,37,0xed16494d,gold);
-    key(c,freeDrive?"自由駕駛":"自動轉彎",x,323,95,33,slate,freeDrive?cyan:white);
+    key(c,freeDrive?"轉向 自由":"轉向 自動",x,323,95,33,slate,freeDrive?cyan:white);
     key(c,coDriver?"副駕 開":"副駕 關",x+101,323,79,33,slate,coDriver?gold:white);
    }
   }
@@ -1334,11 +1340,15 @@ public class Main extends Activity implements SurfaceHolder.Callback {
      remarkEnd=0;message(coDriver?"副駕上車了，偶爾說一句":"副駕先不說話");
      return;
     }
-    freeDrive=!freeDrive;getSharedPreferences("drive",0).edit().putBoolean("freeDrive",freeDrive).apply();
-    message(freeDrive?"自己打方向、踩煞車、甩尾過彎":"鬆開加速，路口前按住方向就會轉彎");
+    freeDrive=!freeDrive;getSharedPreferences("drive",0).edit().putBoolean("steerFree",freeDrive).apply();
+    message(freeDrive?"完全自己打方向，路口不會自動轉":"自動沿著路開  ·  路口前鬆開加速、按住方向半秒才會轉彎");
     return;
    }
-   if(!showStats&&x>=W-251&&x<=W-71&&y>=95&&y<=122){arranging=consumed=true;return;}
+   if(!showStats&&x>=W-251&&x<=W-71&&y>=95&&y<=122){
+    if(x<W-160){arranging=consumed=true;return;}
+    ghost=(ghost+1)%3;getSharedPreferences("drive",0).edit().putInt("ghost",ghost).apply();
+    message(ghost==0?"路上的車撞得到":ghost==1?"直接從車子中間穿過去，不會撞、不減速":"整條路都是你的");return;
+   }
    if(!showStats&&x>=W-152&&x<=W-71&&y>204&&y<237){
     fragile=!fragile;getSharedPreferences("drive",0).edit().putBoolean("fragile",fragile).apply();
     message(fragile?"會撞壞  ·  凹陷、冒煙、沒力，進車庫就修好":"怎麼撞都不會壞");return;

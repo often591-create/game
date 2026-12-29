@@ -189,6 +189,7 @@ struct Renderer {
  int weather=0;
  Tour tour;
  bool touring=false,restoreCity=false,lastPreview=false;
+ std::array<unsigned,Stream::base[3]> slotDrawn{};std::array<std::vector<uint8_t>,Stream::base[1]> levelTags; // Last frame of each tile's memory; levels of its triangles.
  int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;Toppled toppled;std::vector<V> extras;WarPaint::Mount mount;WarPaint::Pressed ownPress;std::array<WarPaint::Pressed,Game::Count> pressed;float barrels=0,barrelRate=0;float realPitch=0,zoomSpeed=0,surge=0,rush=0,punch=0,punchRate=0;int zoomShifts=-1,zoomUps=0;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
  // The look of the player's car: parts, paint and the lights below it.
  uint32_t paint=0,underglow=0;uint32_t stockPaint[16]{};
@@ -1208,7 +1209,7 @@ struct Renderer {
    if(!photo&&!preview){
     if(sim.fragile!=frail||(war&&!sim.armed))sim.repair();
     if(war&&!sim.armed)sim.kills=0;
-    sim.armed=war;sim.fragile=frail;
+    sim.armed=war;sim.fragile=frail;sim.ignore(open&&race.state==Race::Idle?(keys>>tw_neondrive_Main_GHOST_SHIFT)&3:0,race.state!=Race::Idle);
    }else if(preview&&sim.fragile)sim.repair();
    sim.trigger=war&&(keys&tw_neondrive_Main_GUN);sim.launch=war&&(keys&tw_neondrive_Main_ROCKET);}
   sim.stands=nullptr;if(sim.real()&&!touring){toppled.gather(cache.live);sim.stands=&toppled.stands;}
@@ -1267,13 +1268,18 @@ struct Renderer {
   if(sim.stands){
    for(size_t i=0;i<toppled.stands.size();i++)if(toppled.stands[i].gone&&!toppled.stale){
     const auto [slot_,index]=toppled.where[i];const auto& p=toppled.tiles[slot_][index];if(toppled.gone.count(Toppled::key(p.x,p.z)))continue;
-    for(const auto& t:cache.live.chunks)if(!t.lod&&t.slot==slot_){syncPrevious();Toppled::empty((V*)town.ptr+t.offset(),p,t.x*Stream::width,t.z*Stream::width);dirty[slot_]=true;broken=true;}
+    for(const auto& t:cache.live.chunks)if(!t.lod&&t.slot==slot_){Toppled::empty((V*)town.ptr+t.offset(),p,t.x*Stream::width,t.z*Stream::width);dirty[slot_]=true;broken=true;}
     toppled.fell(p,toppled.stands[i]);
    }
    if(!paused)toppled.tick(std::min(elapsed,.12f));
   }
+  // Memory that no frame on its way draws from can be written at once. Waiting
+  // for the last frame here was a stutter at every new tile. Emptying a few
+  // triangles that are still being drawn does no harm either: they are small,
+  // and gone in the next frame.
+  for(const auto& t:cache.live.chunks)slotDrawn[t.slot]=frameNo;
   bool changed=!touring&&cache.advance(sim.x,sim.z,sim.speed,sim.angle,travel||timed||visiting||exploring||command==tw_neondrive_Main_POWER_RUN||command==tw_neondrive_Main_POWER_END,[this,&syncPrevious](const Stream::TileRef& t,const std::vector<V>& data){
-   syncPrevious();
+   if(frameNo-slotDrawn[t.slot]<3)syncPrevious();
    const V* from=data.data();std::vector<V> altered;
    if(!t.lod)for(int i=std::max(0,sim.felled-Game::Posts);i<sim.felled;i++){
     const auto& post=sim.fallen[i%Game::Posts];
@@ -1284,6 +1290,7 @@ struct Renderer {
    if(!altered.empty())from=altered.data();
    tileBounds[t.slot].build(altered.empty()?data:altered);
    {V* to=(V*)town.ptr+t.offset();for(size_t i=0;i<data.size();i++){V v=from[i];v.kind&=0xffu;to[i]=v;}}
+   if(!t.lod){auto& tag=levelTags[t.slot];tag.resize(data.size()/3);for(size_t i=0;i<tag.size();i++)tag[i]=uint8_t(data[3*i].kind>>8);}
    if(!t.lod){
     if(t.rx==Real::Region){
      const float ax=t.x*Stream::width,az=t.z*Stream::width;toppled.list(t.slot,data,ax,az);
@@ -1301,7 +1308,6 @@ struct Renderer {
   if(!touring&&!paused){
    const bool settled=felled.tick(std::min(elapsed,.12f),sim);
    if(settled||felled.seen!=sim.felled){
-    syncPrevious();
     std::vector<int> touched;
     auto tile=[&](const Game::Fallen& post)->const Stream::TileRef*{
      for(const auto& t:cache.live.chunks)if(Felled::holds(post,t))return &t;
@@ -1333,7 +1339,8 @@ struct Renderer {
     }
     for(const auto& t:cache.live.chunks)if(!t.lod&&std::find(touched.begin(),touched.end(),t.slot)!=touched.end()){
      const V* v=(V*)town.ptr+t.offset();
-     tileBounds[t.slot].build(std::vector<V>(v,v+t.count));dirty[t.slot]=true;changed=true;
+     std::vector<V> whole(v,v+levelTags[t.slot].size()*3);for(size_t i=0;i<whole.size();i++)whole[i].kind|=uint32_t(levelTags[t.slot][i/3])<<8;
+     tileBounds[t.slot].build(whole);dirty[t.slot]=true;changed=true;
     }
    }
   }
@@ -1353,6 +1360,12 @@ struct Renderer {
   }
   float ox=touring?roadX:cache.live.ox(sim.regionX),oz=touring?roadZ:cache.live.oz(sim.regionZ);
   Game view=touring?sim:scenePose(sim);
+  // A car one drives through is not drawn while it is around one's own car or
+  // around the camera behind it.
+  if(view.ghost==1)for(int i=0;i<view.slots;i++){
+   auto& e=view.cars[i];if(e.type)continue;const float X=e.x-view.x,Z=e.z-view.z,s=std::sin(view.angle),c=std::cos(view.angle),on=X*s+Z*c,aside=std::abs(X*c-Z*s);
+   if(on>-12.5f&&on<5.2f&&aside<2.6f)e.type=3;
+  }
   if(preview){view.x=ox;view.z=oz;view.angle=0;view.boosting=false;view.vx=view.slip=view.lean=view.dive=view.wheels=view.look=0;view.flash=0;}
   if(preview)vertices.clear();
   else{
@@ -1816,7 +1829,11 @@ struct Renderer {
       // Same depth, clear and store as the full replay, which overwrites it.
       resume(shadeStorePass);
       vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,controlPipe);
+      // Neither reflections nor shadows: what is left is materials and geometry.
+      Frame plain=constants;plain.params[0]=0;
+      vkCmdPushConstants(cb,pl,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(Frame),&plain);
       drawOpaque(false,true);
+      vkCmdPushConstants(cb,pl,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(Frame),&constants);
       vkCmdEndRenderPass(cb);
       gpuStamp(10);
      }else if(!splitSky)gpuStamp(10);
