@@ -128,6 +128,9 @@ bool prepareFine(unsigned slot,const Visibility::View& view,DrawPlan::Camera cam
                  const std::vector<V>& actors,const uint32_t* starts,int cars,float ox,float oz,
                  uint32_t dynamicStart,unsigned& movingDraws){
  fine.begin();
+#ifdef HOST_VIEW
+ if(getenv("COARSE"))return false; // The path taken when a view needs too many draws.
+#endif
  if(!route)cityPlan.prepare(camera);
  unsigned n=route?1:cityPlan.count();
  // An occluder must also belong to a submitted tile of this generation.

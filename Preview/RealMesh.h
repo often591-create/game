@@ -315,7 +315,16 @@ inline void road(Painter& p,const City& c,const Seg& s,int lod){
  auto lay=[&](const P3& q,float x,float z){p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,asphalt,x,z,form,31});};
  lay(L(-half,up),-half,run);lay(R(-half,up),-half,run+len);lay(R(half,up),half,run+len);
  lay(L(-half,up),-half,run);lay(R(half,up),half,run+len);lay(L(half,up),half,run);
- if(lod>1)return;
+ if(lod>1){
+  // Half a kilometre away a bridge is still a deck with an edge and piers.
+  const float mx=.5f*(a.x+b.x),mz=.5f*(a.z+b.z),my=.5f*(a.y+b.y),earth=c.terrain(mx,mz);
+  if(e.bridge()&&earth<my-1.6f){
+   p.bar({a.x,a.y,a.z},{b.x,b.y,b.z},half+City::verge(e),-DeckDepth,up-.05f,0x8b8d8c);
+   for(int side:{-1,1}){const float w=side*(half+City::verge(e));p.bar(L(w,0),R(w,0),.15f,0,.8f,0x9b9d9c);}
+   if(my-earth>4.5f&&s.k%12==4)p.bar({mx-1.2f,earth-2.f,mz},{mx+1.2f,earth-2.f,mz},1.3f,0,my-DeckDepth-earth+2.f,0x8a8c8b,0,true);
+  }
+  return;
+ }
  const float verge=City::verge(e);const bool lifted=e.kind<5&&!e.link()&&!e.tunnel();
  const float mx=.5f*(a.x+b.x),my=.5f*(a.y+b.y),mz=.5f*(a.z+b.z);const float earth=c.terrain(mx,mz);
  for(int side:{-1,1}){
@@ -423,10 +432,10 @@ inline void mesh(const Stream::TileRef& ref,std::vector<V>& out){
 // Order matters: when a tile runs full, trees are what is left out.
  const auto r=share.segs.find(Share::key(ref.x,ref.z));
  if(r!=share.segs.end())for(const auto& s:r->second){
-  if(ref.lod==2&&c.edges[s.edge].kind>3)continue;
+  if(ref.lod==2&&c.edges[s.edge].kind>4&&!c.edges[s.edge].bridge())continue;
   if(!add([&](Painter& q){road(q,c,s,ref.lod);}))break;
  }
- if(ref.lod<2)add([&](Painter& q){railway(q,c,ref.x,ref.z,ref.lod);});
+ add([&](Painter& q){railway(q,c,ref.x,ref.z,ref.lod);});
  const auto h=share.houses.find(Share::key(ref.x,ref.z));
  if(h!=share.houses.end()){
   auto order=h->second;

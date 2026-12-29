@@ -15,12 +15,15 @@ void main(){
  if(i>=pc.count)return;
  uint idx=pc.first+i;
  int code=int(commands[idx].w);
- ivec2 cell=ivec2(bitfieldExtract(code,0,4),bitfieldExtract(code,4,4));
+ ivec2 cell=ivec2(bitfieldExtract(code,0,8),bitfieldExtract(code,8,8));
  precise vec2 d=vec2(cell)*250.+125.-pc.eye;
  precise float ahead=d.x*pc.axis.x+d.y*pc.axis.y;
  precise float side=d.x*pc.axis.y-d.y*pc.axis.x;
  precise float limit=ahead*pc.tanFov+pc.margin+52.;
  precise float range2=d.x*d.x+d.y*d.y;
- bool hidden=ahead< -231.||abs(side)>limit||range2>1160.*1160.;
+ // The real city has houses that overhang their tile, and a skyline that only
+ // starts where the last tile ends. Same rule as DrawPlan::prepare().
+ bool wide=pc.margin*pc.margin>90000.*(1.+pc.tanFov*pc.tanFov);
+ bool hidden=ahead<(wide?-531.:-231.)||abs(side)>limit||range2>(wide?2400.*2400.:1160.*1160.);
  commands[idx].y=hidden?0u:1u;
 }

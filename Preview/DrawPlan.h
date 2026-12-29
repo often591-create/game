@@ -66,11 +66,13 @@ public:
   invalid=false;
   last=c;
   const float margin=c.margin();
+  // city.comp repeats this rule and the unpacking of the tile numbers.
+  const float behind=Camera::reach>300.f?-531.f:-231.f,far=Camera::reach>300.f?2400.f:1160.f;
   for(uint32_t i=0;i<size;i++){
    auto& t=tiles[i];
    float dx=t.x-c.x,dz=t.z-c.z;
    float ahead=dx*c.sa+dz*c.ca,side=dx*c.ca-dz*c.sa;
-   const bool visible=!(ahead< -231||std::abs(side)>ahead*c.tanFov+margin+52||dx*dx+dz*dz>1160.f*1160.f);
+   const bool visible=!(ahead<behind||std::abs(side)>ahead*c.tanFov+margin+52||dx*dx+dz*dz>far*far);
    changed|=t.visible!=visible;
    t.visible=visible;
   }

@@ -62,6 +62,17 @@ struct Skyline {
     spent+=54;town[(j+64)*256+i+64].push_back({x,z,w,w*(.6f+r),3.f*q,y-6.f,y,y+tall,0,facades[(seed>>9)%10],seed});
    }
   }
+  // Decks and piers of the great bridges, with their lights.
+  std::map<int,std::vector<V>> decks;
+  for(const auto& e:c.edges)if(e.bridge()&&!e.tunnel())for(int k=0;k+1<e.count;k+=6){
+   const P3 a=c.at(e,k),b=c.at(e,std::min<int>(k+6,e.count-1));const float under=c.terrain(a.x,a.z);if(under>a.y-3.f)continue;
+   const int i=Stream::grid(.5f*(a.x+b.x)),j=Stream::grid(.5f*(a.z+b.z));std::vector<V> deck;Painter p{deck,CX*250.f,CZ*250.f};
+   p.bar(a,b,e.width*.5f+1,-DeckDepth,0,0x74777a);
+   if(c.names[e.name].find("\xe5\xa4\xa7\xe6\xa1\xa5")!=std::string::npos){   const float dx=b.x-a.x,dz=b.z-a.z,l=(e.width*.5f+.9f)/std::max(1e-4f,std::hypot(dx,dz));
+   for(float side:{-l,l})p.bar({a.x+dz*side,a.y,a.z-dx*side},{b.x+dz*side,b.y,b.z-dx*side},.2f,-.2f,.7f,0xffb648,3);}
+   if(k%12==0)p.bar({a.x-2,under-3,a.z},{a.x+2,under-3,a.z},2,0,a.y-under+2,0x8a8c8b,0,true);
+   auto& in=decks[(j+64)*256+i+64];in.insert(in.end(),deck.begin(),deck.end());
+  }
   std::vector<V> river;
   for(int j=Z0;j<=Z1;j++)for(int i=X0;i<=X1;i++){
    Cell cell{i,j,uint32_t(verts.size()),0,0};Painter p{verts,CX*Stream::width,CZ*Stream::width};
@@ -79,21 +90,8 @@ struct Skyline {
    if(low<3.f){Painter r{river,p.ox,p.oz};const float y=-.03f;const P3 a{ox,y,oz},b{ox,y,oz+250},d{ox+250,y,oz+250},e{ox+250,y,oz};r.quad(a,b,d,e,0x3f6b62,12);}
    const auto t=town.find((j+64)*256+i+64);
    if(t!=town.end())for(const auto& b:t->second){tower(p,b.x,b.z,b.w,b.l,b.turn,b.base,b.front,b.top,b.rgb,crown(b.seed,b.top-b.front));high=std::max(high,b.top);}
+   const auto over=decks.find((j+64)*256+i+64);if(over!=decks.end()){verts.insert(verts.end(),over->second.begin(),over->second.end());high=std::max(high,130.f);}
    cell.count=uint32_t(verts.size())-cell.first;cell.top=high;cells.push_back(cell);
-  }
-  // Decks and piers of the great bridges, with their lights.
-  for(const auto& e:c.edges)if(e.bridge()&&e.kind<=2)for(int k=0;k+1<e.count;k+=6){
-   const P3 a=c.at(e,k),b=c.at(e,std::min<int>(k+6,e.count-1));if(c.terrain(a.x,a.z)>-1.f&&c.terrain(b.x,b.z)>-1.f)continue;
-   const int i=Stream::grid(.5f*(a.x+b.x)),j=Stream::grid(.5f*(a.z+b.z));std::vector<V> deck;Painter p{deck,CX*250.f,CZ*250.f};
-   p.bar(a,b,e.width*.5f+1,-DeckDepth,0,0x74777a);
-   const float dx=b.x-a.x,dz=b.z-a.z,l=(e.width*.5f+.9f)/std::max(1e-4f,std::hypot(dx,dz));
-   for(float side:{-l,l})p.bar({a.x+dz*side,a.y,a.z-dx*side},{b.x+dz*side,b.y,b.z-dx*side},.2f,-.2f,.7f,0xffb648,3);
-   if(k%12==0)p.bar({a.x-2,-3,a.z},{a.x+2,-3,a.z},2,0,a.y+2,0x8a8c8b,0,true);
-   // Into its cell: later cells move up.
-   for(size_t n=0;n<cells.size();n++)if(cells[n].x==i&&cells[n].z==j){
-    verts.insert(verts.begin()+cells[n].first+cells[n].count,deck.begin(),deck.end());cells[n].count+=uint32_t(deck.size());
-    for(size_t m=n+1;m<cells.size();m++)cells[m].first+=uint32_t(deck.size());break;
-   }
   }
   water=uint32_t(verts.size());verts.insert(verts.end(),river.begin(),river.end());
  }

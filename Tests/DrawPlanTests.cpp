@@ -1,3 +1,6 @@
+#include <fstream>
+#include <iterator>
+#include <string>
 // g++ -std=c++17 -O2 -pthread -ISource/NeonDrive Tests/DrawPlanTests.cpp -o Preview/build/DrawPlanTests
 #include "../Preview/DrawPlan.h"
 #include <cassert>
@@ -37,6 +40,14 @@ void compare(const Stream::Set& live,const Camera& c,const std::vector<Command>&
 }
 
 int main(){
+ // Three places unpack the tile numbers. When the compute shader lagged behind,
+ // whole blocks vanished from busy views.
+ for(const char* name:{"Preview/city.comp","Preview/street.vert"}){std::ifstream in(name);std::string text((std::istreambuf_iterator<char>(in)),{});
+  assert(text.find(",0,8)")!=std::string::npos&&text.find(",8,8)")!=std::string::npos&&text.find(",4,4)")==std::string::npos);}
+ {std::ifstream in("Preview/city.comp");std::string text((std::istreambuf_iterator<char>(in)),{});
+  assert(text.find("wide?-531.:-231.")!=std::string::npos&&text.find("wide?2400.*2400.:1160.*1160.")!=std::string::npos);}
+ {ND::DrawPlan::Camera c{0,0,0,1,1.3f};auto wide=[&]{return c.margin()*c.margin()>90000.f*(1.f+c.tanFov*c.tanFov);};assert(!wide());ND::DrawPlan::Camera::reach=480.f;assert(wide());ND::DrawPlan::Camera::reach=180.f;}
+
  Plan plan;
  std::array<Command,2*Plan::capacity> mapped{};
  Stream::Set live;

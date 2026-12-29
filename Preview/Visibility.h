@@ -74,7 +74,7 @@ struct Visibility {
    x(X),y(Y),z(Z),sa(std::sin(yaw)),ca(std::cos(yaw)),horizontal(aspect/focal),
    up((1.f-.154f-shift)/focal),down((1.f+.154f+shift)/focal){}
  };
- static constexpr unsigned maxWalls=8,limit=512;
+ static constexpr unsigned maxWalls=8,limit=3072;
  std::array<Rect,maxWalls> covers{};
  unsigned wallCount=0,count=0,outside=0,hidden=0;
  std::array<DrawPlan::Command,limit> commands{};
