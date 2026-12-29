@@ -89,7 +89,7 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
       // Along a railing the nose is brought parallel, so one can drive on.
       if(std::abs(side)>.55f&&body.pace()>1.f)heading=rad(heading+sat(-(nx*f+nz*g)*side*-1.f*2.2f,-1.6f,1.6f)*dt);
       escape=side<0?-1.f:side>0?1.f:escape;
-      if(into>1.8f)knock(into,-nx,-nz);else if(body.pace()>4.f)scraping=true;
+      if(into>1.8f){touchX=px;touchZ=pz;knock(into,-nx,-nz,true,false,std::abs(side)>.8f?.8f:1.35f);}else if(body.pace()>4.f)scraping=true;
      }
     }
    }
@@ -211,6 +211,7 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
    auto& e=cars[i];
    const float dx=e.x-x,dz=e.z-z,far=dx*dx+dz*dz;
    if(e.type!=0||e.edge<0||far>84100.f){realSpawn(e,150.f,270.f);continue;}
+   if(e.harm>=50&&e.wreck<=dt){realSpawn(e,150.f,270.f);continue;}
    if(e.wreck>0){
     wrecked(e,dt);
     if(e.wreck<=0){

@@ -79,6 +79,7 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
     auto&g=R->sim;auto&q=R->race;auto a=q.pose(std::min(q.length,q.progress+8+g.speed*.45f),3.f);const float e2=ND::rad(std::atan2(a.x-g.x,a.z-g.z)-g.angle);steerNow=ND::sat(e2*2.4f,-1.f,1.f);
     float lim=1e9f;for(float d2=0;d2<120;d2+=6){auto b=q.pose(q.progress+d2,3.f);if(b.bend){lim=std::sqrt(225+22*std::max(0.f,d2-8));break;}}
     keysNow=extra|(g.speed>lim+1?2:g.speed>lim?0:1);}grab=k>=0&&k%every==0;FakeClock::t+=tick;
+   if(getenv("HURT")&&i==5){auto&g=R->sim;g.fragile=true;const float hits[][2]={{.5f,14},{-.35f,20},{3.3f,16},{1.6f,12}};for(auto&h:hits){const float t=g.angle+h[0];g.dent(std::sin(t),std::cos(t),h[1],1.25f,g.x,g.z);}g.health=atof(getenv("HURT"));}
    R->render(steerNow,keysNow,0,st,0,0,yaw,pitch,zoom);
    if(grab){char b[32];snprintf(b,32,"_%03d.final",k/every);save(std::string(v[2])+b,shot,0,0);}}
   if(getenv("KEEP")){R->rubber.dirty=true;R->rubber.save(getenv("KEEP"));}

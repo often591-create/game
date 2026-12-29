@@ -32,11 +32,14 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   ST_NEXT=64,ST_LANE=65,ST_OFFSET=66,ST_GHOST=67,BENCH_MS=68,BEAM=69,WAIT_MS=70,
   CHAIN=WAIT_MS+26,POWERING=CHAIN+8,
   GEAR=CHAIN+9,GEAR_REFUSED=GEAR+4,GEAR_LIMIT=GEAR+5,GEAR_MANUAL=GEAR+6,
-  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,FAULTS=LOOSE+11,MARKS=LOOSE+12,STRIKES=LOOSE+13,STRIKE_FAR=LOOSE+14,HOPS=LOOSE+15,HOP=LOOSE+16,EVENT=LOOSE+17,STREET=EVENT+20,METRICS=STREET+4,DAYLIGHT=26,RAINING=27;
+  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,FAULTS=LOOSE+11,MARKS=LOOSE+12,STRIKES=LOOSE+13,STRIKE_FAR=LOOSE+14,HOPS=LOOSE+15,HOP=LOOSE+16,EVENT=LOOSE+17,STREET=EVENT+20,WAR=STREET+4,METRICS=WAR+4,DAYLIGHT=26,RAINING=27;
  // From GEAR: gear, rpm, upshifts, downshifts, refused requests, limiter, manual.
  // From CHAIN: pending score, multiplier, time left, passes, grade, gain, ended chains, settled score.
  static final int HIDE_GHOST=1<<17,LAMP_SHIFT=18,PANORAMA=1<<20,REFERENCE_TEST=1<<21;
  static final int REPORT_TIMES=1<<22,MANUAL=1<<23,FREE_DRIVE=1<<24,SHIFT_UP=55,SHIFT_DOWN=56;
+ // Weapons share bits with the photo settings, which are never sent with them.
+ static final int GUN=1<<11,ROCKET=1<<12,ARMED=1<<13,FRAGILE=1<<14;
+ volatile boolean armed,fragile;
  volatile boolean manualGears,freeDrive=true;
  boolean coDriver=true;
  final CoDriver passenger=new CoDriver();final CityMemory city=new CityMemory();final Diary diary=new Diary();
@@ -131,7 +134,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   soundOn=settings.getBoolean("sound",true);
   manualGears=settings.getBoolean("manual",false);
   freeDrive=settings.getBoolean("freeDrive",true);
-  coDriver=settings.getBoolean("coDriver",true);
+  coDriver=settings.getBoolean("coDriver",true);fragile=settings.getBoolean("fragile",false);
   wallet.load(settings.getString("wallet",null));
   city.load(settings.getString("city",null));passenger.city=city;
   diary.read(new java.io.File(getFilesDir(),"diary.txt"));
@@ -274,6 +277,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
       if(manualGears)packed|=MANUAL;
       if(freeDrive)packed|=FREE_DRIVE;
       packed|=lampMode<<LAMP_SHIFT;
+      if(!still){if(armed)packed|=ARMED;if(fragile)packed|=FRAGILE;}
       if(still)packed|=(photo.look<<11)|(photo.exposure<<13)|(photo.landscape?1<<16:0);
       // A paused, unchanged background stays on the Surface. Android draws
       // the menu separately. Keep rendering for camera tools and transitions.
@@ -1157,15 +1161,16 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    type(c,clockValue,x+47,30,15,white,strong,Paint.Align.CENTER);
    text(c,period+(s[35]>0?"  ·  自動":"  ·  固定"),x+45.5f,44,10,tint,false,true);
    if(waiting&&!showStats){
-    key(c,"城鄉選景",x,56,88,37,0xff543829,gold);key(c,"城市戰鬥",x+94,56,86,37,slate,s[7]>0?white:gray);
+    key(c,"城鄉選景",x,56,88,37,0xff543829,gold);key(c,armed?"戰鬥 開":"戰鬥 關",x+94,56,86,37,armed?0xff5a1f1f:slate,armed?0xffff8a7a:white);
     rect(c,x,97,180,22,glass,6);
     text(c,"即時車流目標  "+(int)s[36]+"  /  "+maxCars()+" 輛",x+90,112,11,white,false,true);
     key(c,touring()?"更換路線":"線上路線  ↗",x,124,88,37,0xee104955,cyan);
     key(c,"區間計時",x+93,124,87,37,0xff49352b,gold);
     key(c,"車庫",x,167,54,37,0xff56edd0,dark);key(c,"改裝",x+58,167,54,37,0xff4a3a1c,gold);
     key(c,soundOn?"聲浪 開":"聲浪 關",x+117,167,63,37,slate,soundOn?white:gray);
-    rect(c,x,208,180,23,glass,6);
-    type(c,Garage.NAME[drivingCar],x+90,224,11.5f,white,strong,Paint.Align.CENTER);
+    rect(c,x,208,95,25,glass,6);
+    type(c,Garage.NAME[drivingCar],x+47.5f,224,10,white,strong,Paint.Align.CENTER);
+    key(c,fragile?"車損 開":"車損 關",x+101,207,79,27,fragile?0xff5a3a1c:slate,fragile?gold:white);
     key(c,"400 m 衝刺",x,237,95,37,0xff30374a,gold);
     key(c,"拍照",x+101,237,79,37,slate,white);
     key(c,"風景 "+album.count()+"/32",x,280,86,37,0xed16494d,cyan);
@@ -1291,10 +1296,14 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     message(freeDrive?"自己打方向、踩煞車、甩尾過彎":"鬆開加速，路口前按住方向就會轉彎");
     return;
    }
+   if(!showStats&&x>=W-152&&x<=W-71&&y>204&&y<237){
+    fragile=!fragile;getSharedPreferences("drive",0).edit().putBoolean("fragile",fragile).apply();
+    message(fragile?"會撞壞  ·  凹陷、冒煙、沒力，進車庫就修好":"怎麼撞都不會壞");return;
+   }
    if(!showStats&&x>=W-251&&x<=W-71&&y>=56&&y<=93){
     if(x>=W-160){
      if(inEvent())message("先結束這場賽事");
-     else if(s[7]>0){command.set(2);navigating=intro=false;paused=false;buttons=0;steering=0;}
+     else{armed=!armed;if(s[7]<=0)command.set(2);message(armed?"武器上膛  ·  機槍連射，火箭會炸飛一片":"武器收起來了");}
      return;
     }
     hold();pickingStop=true;return;
@@ -1428,7 +1437,20 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    c.restore();
   }
   int seenImpacts=-1,seenHops=-1;
+  // The guns are heard and felt; the renderer only counts.
+  int seenShots=-1,seenBlasts=-1;boolean broken;
+  void feelWar(){
+   int shots=(int)s[WAR],blasts=(int)s[WAR+1];
+   if(!paused){
+    if(seenShots>=0&&shots>seenShots&&soundOn)effects.shot();
+    if(seenBlasts>=0&&blasts>seenBlasts){if(soundOn)effects.boom();performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);}
+    boolean down=s[WAR+3]>0;if(down&&!broken)message("車子報廢了  ·  3 秒後修好");broken=down;
+   }
+   seenShots=shots;seenBlasts=blasts;
+  }
+  boolean war(){return armed&&s[7]>0&&s[14]==0&&!inEvent()&&!touring()&&s[STAGE]<0&&s[RUN]<=0&&!powerTest.active;}
   void feelImpacts(){
+   feelWar();
    int hops=(int)s[HOPS];
    if(seenHops>=0&&hops>seenHops&&!paused)performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
    seenHops=hops;
@@ -1472,10 +1494,14 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    int passes=(int)s[CHAIN+3],ends=(int)s[CHAIN+6];
    long now=SystemClock.elapsedRealtime();
    if(show&&passes>seenPasses){
-    int grade=(int)clamp(s[CHAIN+4],1,6);boolean smash=grade==5;
+    int grade=(int)clamp(s[CHAIN+4],1,7);
+    if(grade==7){
+     popText="擊毀   +"+score(s[CHAIN+5]);popColor=gold;popUntil=now+950;seenPasses=passes;grade=0;
+    }
+    if(grade>0){boolean smash=grade==5;
     if(grade==6){
-     popText="撞牆   -"+score(-s[CHAIN+5]);popColor=red;popUntil=now+1100;
-     if(soundOn)effects.crash();performHapticFeedback(HapticFeedbackConstants.REJECT);
+     popText="撞擊   +"+score(s[CHAIN+5]);popColor=white;popUntil=now+950;
+     if(soundOn)effects.crash();
      seenPasses=passes;seenEnds=ends;return;
     }
     if(smash)grade=2;
@@ -1484,6 +1510,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     popColor=grade==3?gold:grade==2?cyan:white;popUntil=now+950;
     if(soundOn)effects.pass(grade,(int)s[CHAIN+1]);
     if(grade>1)performHapticFeedback(grade==3?HapticFeedbackConstants.CONFIRM:HapticFeedbackConstants.KEYBOARD_TAP);
+    }
    }
    if(show&&ends>seenEnds){
     float settled=s[CHAIN+7];settleUntil=now+1900;
@@ -1568,7 +1595,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     circle(c,198,144,3.6f,green?cyan:red);
     text(c,green?"綠燈":"紅燈",207,148,10,white,false,false);
    }
-   rect(c,141,14,103,free?71:96,glass,11);
+   boolean fight=war(),hurt=fragile&&free;rect(c,141,14,103,!free||fight?96:hurt?79:71,glass,11);
    text(c,Integer.toString(Math.round(Math.abs(s[2]))),150,44,27,white,true,false);
    boolean stopped=Math.abs(s[2])<.36f;
    gearReadout(c,stopped);
@@ -1579,6 +1606,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    float revs=clamp((motor.rpm-850f)/(Motor.redline(drivingCar)-850f),0,1);
    rect(c,151,76,83,3,slate,1.5f);rect(c,226,76,8,3,0x99ff5a5f,1.5f);
    rect(c,151,76,83*revs,3,revs>.93f?red:gold,1.5f);
+   if(!free||hurt){rect(c,151,81,83,4,slate,2);rect(c,151,81,83*clamp(s[3]/100,0,1),4,s[3]<35?red:s[3]<65?gold:cyan,2);}
+   if(fight)text(c,"擊毀  "+(int)s[6],151,100,11,white,false,false);
    if(!free){
     rect(c,151,81,83,4,slate,2);rect(c,151,81,83*clamp(s[3]/100,0,1),4,red,2);
     text(c,"擊落  "+(int)s[6]+" / 10",151,100,11,white,false,false);
@@ -1625,6 +1654,10 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     pad(c,"煞車",W-215+shift,H-57,32,white,(buttons&2)!=0,0);
     pad(c,"加速",W-143+shift,H-66,38,cyan,(buttons&1)!=0,0);
     if(!free)pad(c,"開火",W-61,H-74,42,red,(buttons&4)!=0,0);
+    if(war()){
+     pad(c,"機槍",W-164,H-126,28,red,(buttons&GUN)!=0,0);
+     pad(c,s[WAR+2]>0?"裝填":"火箭",W-226,H-112,25,gold,(buttons&ROCKET)!=0||s[WAR+2]>0,0);
+    }
     if(SystemClock.elapsedRealtime()<hintEnd&&noticeEnd<SystemClock.elapsedRealtime()){
      rect(c,W/2-130,H-35,260,24,glass,9);
      text(c,touring()?"自動循線  ·  左右換道  ·  點小地圖更換路線":s[LOOSE]>0?"左側滑動打方向  ·  手煞＋方向就能甩尾":free?bestChain==0?"貼近別的車超過去就得分 · 5 秒內接著超車，倍率往上疊":"鬆開加速，路口前按住方向轉彎 · 長按煞車倒車":"按住開火鎖定無人機 · 收集青色補給恢復耐久",W/2,H-19,10.5f,white,false,true);
@@ -1864,6 +1897,10 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     if(i==ignore)continue;
     float px=(ev.getX(i)-offsetX)/k,py=(ev.getY(i)-offsetY)/k;
     if(wheel.finger(ev.getPointerId(i),px,py,H,s[LOOSE]>0))continue;
+    if(war()){
+     if(Math.hypot(px-(W-164),py-(H-126))<34){keys|=GUN;continue;}
+     if(Math.hypot(px-(W-226),py-(H-112))<30){keys|=ROCKET;continue;}
+    }
     if(py<(px>W-110&&!gearButtons()?H-165:H-131)||gearButtons()&&px>=W-132&&py<H-132)continue;
     if(px<208)continue;
     if(!free&&px>=W-103)keys|=4;

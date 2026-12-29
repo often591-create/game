@@ -33,6 +33,7 @@ using namespace ND;
 #include "Spray.h"
 #include "RoadMemory.h"
 #include "Walkers.h"
+#include "WarPaint.h"
 #include "Storm.h"
 #include "Felled.h"
 #include "../Source/NeonDrive/Race.h"
@@ -187,7 +188,7 @@ struct Renderer {
  int weather=0;
  Tour tour;
  bool touring=false,restoreCity=false,lastPreview=false;
- int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;float realPitch=0;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
+ int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;float realPitch=0,zoomSpeed=0,surge=0,rush=0,punch=0,punchRate=0;int zoomShifts=-1,zoomUps=0;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
  // The look of the player's car: parts, paint and the lights below it.
  uint32_t paint=0,underglow=0;uint32_t stockPaint[16]{};
  float sinceSaved=0;bool wasMeasured=false;
@@ -1193,6 +1194,13 @@ struct Renderer {
   const bool reference=bench==1&&(keys&tw_neondrive_Main_REFERENCE_TEST)!=0;
   timing.sample(elapsed);
   sim.loose=(keys&tw_neondrive_Main_FREE_DRIVE)&&sim.cruise&&stage.id<0&&!sim.launchTest&&!touring&&!powerRun&&!bench;
+  {const bool open=sim.cruise&&stage.id<0&&!sim.launchTest&&!touring&&!powerRun&&!bench&&!preview&&!photo,war=open&&(keys&tw_neondrive_Main_ARMED)&&race.state==Race::Idle,frail=(open||photo)&&(keys&tw_neondrive_Main_FRAGILE);
+   if(!photo&&!preview){
+    if(sim.fragile!=frail||(war&&!sim.armed))sim.repair();
+    if(war&&!sim.armed)sim.kills=0;
+    sim.armed=war;sim.fragile=frail;
+   }else if(preview&&sim.fragile)sim.repair();
+   sim.trigger=war&&(keys&tw_neondrive_Main_GUN);sim.launch=war&&(keys&tw_neondrive_Main_ROCKET);}
   if(!paused&&!bench){
    peopleClock+=std::min(elapsed,.12f);
    storm.tick(std::min(elapsed,.12f),touring||powerRun?0.f:Wetness::rainfall(weather,skyTime));
@@ -1334,6 +1342,10 @@ struct Renderer {
   playerMesh(view,vertices,primaryCache);
   if(std::abs(view.lift)>.001f&&!preview)for(size_t i=bodyAt;i<vertices.size();i++)vertices[i].y+=view.lift;
   repaint(vertices,bodyAt,std::clamp(view.model,0,15));
+  if(!preview){
+   for(size_t i=bodyAt;i<vertices.size();i+=3)if(vertices[i].kind==7||vertices[i].kind==4){sim.coat=vertices[i].rgb;break;}
+   WarPaint::crush(vertices,bodyAt,view.x,view.lift,view.z,view.angle+view.slip,view.dents.data(),view.dented,.24f);
+  }
   std::vector<V> jets;
   if(view.boosting&&!preview){
    const float at=view.angle+(orbit?yaw:view.look);
@@ -1463,8 +1475,10 @@ struct Renderer {
    int lod=k<12?0:k<38?1:2;
    const size_t body=vertices.size(),glow=glows.size();
    trafficCar(e,item.id,vertices,view.clock,lod);
+   if(e.marked&&item.range2<8100.f)WarPaint::crush(vertices,body,e.x,0,e.z,e.dir+(e.speed<0?RoadPi:0.f),e.marks.data(),e.marked,item.range2<1200.f?.26f:.5f);
+   if(e.harm>=50)WarPaint::burnt(vertices,body);
    carStarts[k+1]=uint32_t(vertices.size());
-   if(item.depth<63.f)trafficGlow(e,sat((63.f-item.depth)/21.f),glows);
+   if(item.depth<63.f&&e.harm<50)trafficGlow(e,sat((63.f-item.depth)/21.f),glows);
    if(real){
     const float s=sinf(e.dir),c=cosf(e.dir);
     auto lift=[&](V& v){v.y+=e.y+e.grade*((v.x-e.x)*s+(v.z-e.z)*c);};
@@ -1472,6 +1486,7 @@ struct Renderer {
     for(size_t i=glow;i<glows.size();i++)lift(glows[i]);
    }
   }
+  if(!preview&&!touring&&(sim.armed||sim.fragile)){const float eye[3]={view.x-8.f*sa,(real?view.lift:0.f)+3.2f,view.z-8.f*ca};WarPaint::fire(view,glows,eye,view.lift);}
   const size_t loose=glows.size();
   if(!preview&&!touring&&!measured&&!real)rubber.draw(glows,sim.regionX,sim.regionZ,view.x,view.z);
   if(!preview&&!touring){
@@ -1510,6 +1525,18 @@ struct Renderer {
   gpuStamp(1);
   float pace=sat((std::abs(view.speed)-26.f)/62.f);
   float follow=7.7f+.44f*pace;
+  // The view opens up as the car surges, never when it brakes. Every
+  // gear change is a short jolt: with the clutch down everything shrinks away,
+  // then it springs back a little too close and settles.
+  if(!preview&&!paused&&elapsed>0){
+   const float dt=std::min(elapsed,.05f),now=std::abs(view.speed),gain=std::abs(now-zoomSpeed)>12.f?0.f:(now-zoomSpeed)/std::max(elapsed,.004f);zoomSpeed=now;
+   surge+=(gain-surge)*std::min(1.f,dt*7.f);
+   const float want=sat(surge/6.5f)*sat(now/5.f);rush+=(want-rush)*std::min(1.f,dt*(want>rush?3.4f:2.4f));
+   const int shifts=view.gearbox.ups+view.gearbox.downs;
+   if(shifts!=zoomShifts){if(zoomShifts>=0)punchRate-=(view.gearbox.ups>zoomUps?1.f:.75f)*(.65f+.35f*std::abs(view.gearbox.kick))*2.1f;zoomShifts=shifts;zoomUps=view.gearbox.ups;}
+   for(int i=0;i<4;i++){const float h=dt*.25f;punchRate+=h*(-170.f*punch-7.5f*punchRate);punch+=h*punchRate;}
+   punch=sat(punch,-.12f,.12f);
+  }
   float eyeY=3.23f, focal=view.boosting?1.44f:1.69f-.17f*pace,shift=0.f;
   if(orbit){
    follow=preview?8.f:8.9f;
@@ -1526,6 +1553,10 @@ struct Renderer {
   }else if(camera==2){
    follow=-1.04f;eyeY=carId==8||carId==9?1.68f:1.24f;shift=-.073f;focal=1.77f-.2f*pace;
   }
+  if(!orbit&&!preview){const float open=(camera==2?.10f:.13f)*rush;focal*=(1.f-open)*(1.f+punch);if(camera!=2)follow+=.55f*rush-2.2f*punch;}
+#ifdef HOST_VIEW
+  if(getenv("ZOOMS"))printf("v %.1f gear %d rush %.3f punch %.3f focal %.3f follow %.2f\n",view.speed,view.gearbox.gear,rush,punch,focal,follow);
+#endif
   if(real){
    const auto& c=Real::city();
    realPitch+=(sim.gradeNow-realPitch)*std::min(1.f,elapsed*4.f);
@@ -1821,7 +1852,8 @@ struct Renderer {
    race.routed()&&race.active()?std::max(0.f,race.gate[race.next].at-race.progress):0.f,raceTurn(),raceBearing(),
    float(race.place),float(race.rivals+1),race.cargo,float(race.medal),race.length>0?race.progress/race.length:0.f,
    race.bronze,race.silver,race.gold,race.finish,
-   real?float(sim.around.street):-1.f,sim.alt,float(sim.around.under),float(sim.around.over)};
+   real?float(sim.around.street):-1.f,sim.alt,float(sim.around.under),float(sim.around.over),
+   float(sim.shots),float(sim.blasts),std::max(0.f,sim.tube),std::max(0.f,sim.stall)};
   static_assert(sizeof(data)==tw_neondrive_Main_METRICS*sizeof(float));
   memcpy(stats,data,sizeof(data));
  }

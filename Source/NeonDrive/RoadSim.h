@@ -15,6 +15,9 @@ constexpr float RoadPi=3.141592653589793f,Quarter=RoadPi*.5f;
 inline float rad(float a){return std::remainder(a,2.f*RoadPi);}
 inline float advance(float a,float b,float d){return a+sat(b-a,-d,d);}
 inline bool inWorld(float X,float Z){return X>=-50000.f&&X<50000.f&&Z>=-50000.f&&Z<50000.f;}
+// A dent, in the frame of the car: where the outline was touched, the way it
+// was pushed in, how deep, and how broad the thing was that hit it.
+struct Dent {float x=0,z=0,nx=0,nz=0,deep=0,wide=1;};
 struct Entity {
  float x=0,z=0,dir=0,speed=0,hp=0;
  int type=3;
@@ -28,6 +31,9 @@ struct Entity {
  float urgent=0;
  // In the real city: height, slope, and the place on its road.
  float y=0,grade=0,along=0;int edge=-1;bool back=false;
+ // Rounds taken. From 50 on it is a burning wreck.
+ float harm=0;
+ std::array<Dent,3> marks{};int marked=0;
 };
 struct Spark { float x,y,z,vx,vy,vz,life;uint32_t tint; };
 // Arcade handling settings. Speed in m/s, acceleration and braking in m/s².
@@ -159,6 +165,8 @@ struct Game {
   aimX-=dx;aimZ-=dz;impactX-=dx;impactZ-=dz;enemyX-=dx;enemyZ-=dz;
   for(auto& e:cars){e.x-=dx;e.z-=dz;}
   for(auto& p:sparks){p.x-=dx;p.z-=dz;}
+  for(auto& q:shards){q.x-=dx;q.z-=dz;}for(auto& r:rockets){r.x-=dx;r.z-=dz;}for(auto& f:fires){f.x-=dx;f.z-=dz;}
+  bumpX-=dx;bumpZ-=dz;
  }
  int activeCount()const{return slots;}
  // The street that traffic is placed on. Half way round a corner this is
@@ -545,7 +553,7 @@ struct Game {
   cars[i]=car;return true;
  }
  void spawn(int i,float d,bool initial=false){
-  const int type=cruise||i>=18?0:(i%5==1?1:i%5==3?2:0);
+  const int type=(cruise&&!armed)||i>=18?0:(i%5==1?1:i%5==3?2:0);
   const Way road=way();
   const float track=road.track,offset=road.offset;
   float dx=std::sin(track),dz=std::cos(track);
@@ -829,9 +837,10 @@ struct Game {
   fallen[felled++%Posts]=n;
   body.u-=std::copysign(std::min(std::abs(body.u)*.45f,1.4f+.07f*pace),body.u);
   body.r*=.5f;
-  knock(std::min(6.5f,2.f+pace*.16f),f,g);
+  touchX=x+g*b*.8f;touchZ=z-f*b*.8f;knock(std::min(6.5f,2.f+pace*.16f),f,g,true,false,.34f);
  }
  float kerbTime=0,kerbSide=0,quiet=0,pushing=0,pinned=0;
+#include "Combat.h"
 #include "RealDrive.h"
  void freeStep(float dt,float steer,bool gas,bool brake,bool hand){
   const float asked=steer;const bool pedal=gas;
@@ -843,7 +852,8 @@ struct Game {
   }
   body.car=model;body.u=speed;
   body.rubber=(1.f+.055f*parts.tyres)*(1.f-.27f*dirt);body.keen=1.f+.10f*parts.chassis;
-  const float pull=1.f+.085f*parts.engine,reach=1.f+.035f*parts.engine,stopping=car.braking*(1.f+.10f*parts.brakes);
+  const float worn=fragile?.50f+.50f*health/100.f:1.f; // A battered engine pulls less.
+  const float pull=(1.f+.085f*parts.engine)*worn,reach=1.f+.035f*parts.engine,stopping=car.braking*(1.f+.10f*parts.brakes);
   float thrust=0,stop=0;
   retry=std::max(0.f,retry-dt);
   // Nose against a tree with the throttle held: roll back and turn away.
@@ -1003,15 +1013,19 @@ struct Game {
  }
  // Something was hit at this closing speed, in the given direction.
  // Only a crash the player drove into costs points. Being hit does not.
- void knock(float closing,float nx,float nz,bool fault=true,bool car=false){
+ void knock(float closing,float nx,float nz,bool fault=true,bool car=false,float wide=1.2f){
+  const float mx=touchX,mz=touchZ;touchX=touchZ=1e9f;
   // One crash is one knock, not a rattle.
   if(quiet>0&&closing<impactPower*1.25f)return;
   quiet=.35f;impacts++;faults+=fault;impactPower=closing;
   if(closing>4.f)burst(x+nx*1.2f,.5f,z+nz*1.2f,sun,std::min(24,int(closing*1.4f)));
   if(closing>7.f&&fault){
    flash=.22f;impact=.5f;driftTime=driftScore=driftGap=0;
-   if(cruise&&!car)nearMiss.crash(closing);
+   // Hitting things scores as well, but not the same wall over and over.
+   if(cruise&&!car&&std::hypot(x-bumpX,z-bumpZ)>25.f){nearMiss.bonus(NearMiss::Bump,std::min(160.f,closing*6.f));bumpX=x;bumpZ=z;}
   }
+  if(closing>2.5f){dent(nx,nz,closing,wide,mx<1e8f?mx:x,mz<1e8f?mz:z);if(closing>7.f)scatter(mx<1e8f?mx+nx:x+nx*1.6f,mz<1e8f?mz+nz:z+nz*1.6f,nx,nz,closing,coat);}
+  if(closing>3.5f){hurt((closing-3.5f)*(fault?1.5f:.7f));}
  }
  // Moves a traffic car aside. Its lane position goes along with it, so the
  // driver steers back to the lane afterwards.
@@ -1030,12 +1044,12 @@ struct Game {
  // and at walking pace the other car simply gives way.
  void collide(Entity& e){
   const float pf=std::sin(angle),pg=std::cos(angle),ef=std::sin(e.dir),eg=std::cos(e.dir);
-  float best=0,nx=0,nz=0,ea=0;
+  float best=0,nx=0,nz=0,ea=0,pa=0;
   for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
    const float a=i*1.28f,b=j*1.28f;
    const float X=e.x+ef*b-x-pf*a,Z=e.z+eg*b-z-pg*a,d=std::hypot(X,Z);
    const float deep=1.96f-d;
-   if(deep>best&&d>.01f){best=deep;nx=X/d;nz=Z/d;ea=b;}
+   if(deep>best&&d>.01f){best=deep;nx=X/d;nz=Z/d;ea=b;pa=a;}
   }
   if(best<=0)return;
   const bool fresh=e.wreck<=0;
@@ -1068,7 +1082,8 @@ struct Game {
   // Whose speed closed the gap? A hit from behind or from the side is not
   // the player's doing.
   const bool own=ahead>-.3f&&vX*nx+vZ*nz>.45f*closing;const int was=impacts;
-  knock(closing,nx,nz,own,true);
+  touchX=x+pf*pa;touchZ=z+pg*pa;knock(closing,nx,nz,own,true,.95f);
+  mark(e,e.x+ef*ea,e.z+eg*ea,-nx,-nz,closing,.95f);
   if(own&&fresh&&cruise&&impacts>was)nearMiss.smash(closing); // Once for each car.
  }
  // A car that was hit rolls out, wobbles, and then drives on.
@@ -1169,12 +1184,14 @@ struct Game {
  }
 
  void hit(float damage){
-  if(inv>0||cruise)return;
+  if(inv>0)return;
+  if(cruise){if(armed&&fragile){inv=.6f;hurt(damage*.7f);burst(x,.7f,z,rose);}return;}
   health=std::max(0.f,health-damage);inv=1.05f;flash=.37f;
   burst(x,.7f,z,rose);
  }
  void step(float dt,float steer,bool gas,bool brake,bool fire,bool benchmark=false){
   if(over||dt<=0)return;
+  if(stall>0){gas=false;steer*=.4f;}
   steer=sat(steer,-1.f,1.f);
   clock+=dt;
   if(clock>=1000.f*RoadPi)clock-=1000.f*RoadPi;
@@ -1200,6 +1217,8 @@ struct Game {
   float dx=std::sin(track),dz=std::cos(track);
   int target=-1;
   float closest=160;
+  if(armed||fragile)fight(dt);else for(auto& f:fires)f.age+=dt;
+  tumble(dt);
   if(real()){realTraffic(dt);if(cruise)nearMiss.tick(dt);return;}
   neighbours();
   for(int i=0;i<activeCount();i++){
@@ -1209,6 +1228,7 @@ struct Game {
     if(e.hp>=0)spawn(i,195.f+75.f*rng.next());
     continue;
    }
+   if(e.type==0&&e.harm>=50&&e.wreck<=dt){spawn(i,195.f+75.f*rng.next());continue;}
    if(e.type==0)traffic(i,dt,ux,uz);
    else{
    float u=std::sin(e.dir),v=std::cos(e.dir);
@@ -1245,7 +1265,7 @@ struct Game {
      continue;
     }else if(cruise&&!launchTest&&inv<=0&&speed-e.speed*std::cos(e.dir-track)>6.f){
      // Free drive has no damage. A collision costs speed, and sends the other flying.
-     nearMiss.smash(speed-e.speed*std::cos(e.dir-track));inv=1.f;flash=.3f;speed*=.55f;boosting=false;
+     const float met=speed-e.speed*std::cos(e.dir-track);nearMiss.smash(met);dent(dx,dz,met,.95f,x,z);mark(e,e.x,e.z,-dx,-dz,met,.95f);scatter(x+dx*2.2f,z+dz*2.2f,dx,dz,met,coat);hurt((met-3.5f)*1.2f);inv=1.f;flash=.3f;speed*=.55f;boosting=false;
      burst(e.x,.7f,e.z,rose);
      if(trafficLevel==3)continue;
     }else if(trafficLevel==3)continue;
@@ -1253,7 +1273,7 @@ struct Game {
     spawn(i,195.f+75.f*rng.next());
    }
   }
-  if(cruise){nearMiss.tick(dt);return;}
+  if(cruise){nearMiss.tick(dt);if(!armed)return;}
   // One visible missile at a time. The marked position is fixed at launch
   // so changing either lane or speed can avoid the impact.
   if(warning>0){
@@ -1270,12 +1290,13 @@ struct Game {
     enemyX=e.x;enemyZ=e.z;warning=.72f;pulse=2.1f;
     impactX=x+dx*speed*warning;impactZ=z+dz*speed*warning;
    }
-   if(fire&&cooldown<=0){
+   if(fire&&!cruise&&cooldown<=0){
     cooldown=.118f;laser=.078f;
     aimX=e.x;aimY=2.49f+.14f*std::sin(clock*3+target);aimZ=e.z;
     if(--e.hp<=0){kills++;burst(e.x,aimY,e.z,sun);spawn(target,200.f+63.f*rng.next());}
    }
   }
+  if(cruise)return;
   if(benchmark){
    if(health<=0||kills>=10)health=100;
    if(kills>=10)kills=0;
@@ -1400,6 +1421,8 @@ struct Game {
    box(out,(X+aimX)*.5f,(aimY+1)*.5f,(Z+aimZ)*.5f,.074f,.075f,std::hypot(L,dy),
        ice,3,std::atan2(aimX-X,aimZ-Z),std::atan2(dy,L));
   }
+  for(const auto& q:shards)if(q.life>0)box(out,q.x,q.y-(real()?alt:0.f),q.z,q.w,q.h,q.d,q.rgb,0,q.a,q.b);
+  for(const auto& r:rockets)if(r.life>0){const float a=std::atan2(r.dx,r.dz),Y=r.y-(real()?alt:0.f);box(out,r.x,Y,r.z,.20f,.20f,1.05f,0xd9dde2,4,a);box(out,r.x-r.dx*.75f,Y,r.z-r.dz*.75f,.26f,.26f,.6f,0xffb13c,3,a);}
   if(!loose)for(const auto& p:sparks)if(p.life>0&&p.y>0)
    box(out,p.x,p.y,p.z,.115f,.12f,.4f,p.tint,3,p.life*18);
  }

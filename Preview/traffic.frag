@@ -134,6 +134,7 @@ void main(){
   float a=n.z*pow(max(0.,1.-d),1.5);
   a*=.72+.28*sin(n.x*5.+pos.x*2.3)*sin(n.y*4.3+pos.z*2.1);
   vec3 c=mix(vec3(.80,.83,.87),vec3(.36,.33,.41),night)*(.80+.24*n.y);
+  if(col.g>0.)c*=.15+.95*col.g; // Burning oil, or steam from a radiator.
   frag=vec4(c*a,a);
   return;
  }

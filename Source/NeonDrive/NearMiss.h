@@ -3,14 +3,14 @@
 #include <cmath>
 
 // Close overtakes in the free drive. Every pass adds to a pending score and
-// raises the multiplier. The score is banked when no pass follows in time and
-// kept in a collision: hitting a wall costs a part of it, knocking another
-// car away adds to it. Counters let the display notice events between frames.
+// raises the multiplier. The score is banked when nothing follows in time.
+// Hitting things adds to it too: what a crash costs is speed, and the car if
+// damage is on. Counters let the display notice events between frames.
 namespace ND {
 struct NearMiss {
  static constexpr float window=5.f;
  static constexpr int top=8;
- enum Grade {None,Pass,Close,Razor,Drift,Smash,Bump};
+ enum Grade {None,Pass,Close,Razor,Drift,Smash,Bump,Boom};
  float pending=0,left=0,gain=0,settled=0;
  int chain=0,passes=0,ends=0,grade=None;
  int multiplier()const{return std::min(top,std::max(1,chain));}
@@ -37,13 +37,13 @@ struct NearMiss {
   left-=dt;
   if(left<=0)end(pending);
  }
- // Into something solid: a third is gone, half after a really hard hit, and the
- // multiplier is halved. The rest stays, and there is time to go on.
- void crash(float closing=10.f){
-  if(!chain)return;
-  const float lost=std::round(pending*(closing>16.f?.5f:.3f)/10.f)*10.f;
-  pending-=lost;chain=std::max(1,multiplier()/2);passes++;grade=Bump;gain=-lost;left=window;
+ // Points for something hit or shot. They keep the chain open and are
+ // multiplied by it, but only passes, drifts and cars make it longer.
+ void bonus(Grade g,float points){
+  if(points<5.f)return;
+  chain=std::max(1,chain);passes++;grade=g;gain=std::round(points*multiplier()/10.f)*10.f;pending+=gain;left=window;
  }
+ void boom(float points){chain++;bonus(Boom,points);}
  // Another car sent rolling: the harder, the more.
  void smash(float closing){
   if(closing<5.f)return;

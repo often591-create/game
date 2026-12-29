@@ -20,12 +20,13 @@ int main(){
  assert(n.ends==1&&n.settled==total&&n.pending==0&&n.chain==0&&n.multiplier()==1);
  for(int i=0;i<20;i++)n.pass(2.4f,30,60,false);
  assert(n.multiplier()==NearMiss::top);
- // A wall costs a third, a hard one half. The rest is still there to be banked.
- total=n.pending;n.crash(9);assert(n.ends==1&&n.grade==NearMiss::Bump&&n.gain<0&&n.pending>total*.69f&&n.pending<total*.71f&&n.multiplier()==4);
- total=n.pending;n.crash(25);assert(n.pending>total*.49f&&n.pending<total*.51f&&n.multiplier()==2);
- total=n.pending;n.smash(3);assert(n.pending==total);n.smash(20);assert(n.grade==NearMiss::Smash&&n.gain>0&&n.pending>total&&n.multiplier()==3);
- total=n.pending;for(int i=0;i<700;i++)n.tick(1/120.f);assert(n.ends==2&&n.settled==total&&n.pending==0);
- n.crash();assert(n.ends==2&&n.pending==0);
+ // Hitting and shooting things only ever adds, and never the feeble touches.
+ total=n.pending;n.bonus(NearMiss::Bump,3);assert(n.pending==total);
+ n.bonus(NearMiss::Bump,60);assert(n.grade==NearMiss::Bump&&n.gain==480&&n.pending==total+480);
+ total=n.pending;n.smash(3);assert(n.pending==total);n.smash(20);assert(n.grade==NearMiss::Smash&&n.pending>total);
+ total=n.pending;n.boom(180);assert(n.grade==NearMiss::Boom&&n.pending>total);
+ total=n.pending;for(int i=0;i<700;i++)n.tick(1/120.f);assert(n.ends==2&&n.settled==total&&n.pending==0&&n.chain==0);
+ n.bonus(NearMiss::Bump,60);assert(n.chain==1&&n.gain==60);
 
  // Lane keeping travels the power test route without leaving the road, and
  // passes traffic on the way. A full-throttle drive earns more.
