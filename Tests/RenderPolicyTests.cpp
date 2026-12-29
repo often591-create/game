@@ -1,3 +1,4 @@
+#include <algorithm>
 #include "RenderPolicy.h"
 #include "RoadSim.h"
 #include <cassert>
@@ -8,12 +9,19 @@
 #define CHECK(x) do{if(!(x)){std::printf("FAILED line %d: %s\n",__LINE__,#x);std::exit(1);}}while(0)
 int main(){
  // The measured choice: the faster way wins, a tie or no clock keeps the rays.
- for(int kind=0;kind<4;kind++){
-  ND::Choice c;int seen=0;
-  for(int i=0;i<2000;i++){const int way=c.turn(true,i%50!=7);if(!c.settled()){if(i%50!=7)seen+=way==1;if(kind<3&&c.counts())c.add(way,(way==2?kind==0?7.9f:5.f:way?kind==0?8.f:kind==1?14.f:9.9f:10.f)+(i%3)*.05f);}else CHECK(way==(kind==0));}
-  CHECK(c.settled()&&seen==ND::Choice::block*ND::Choice::rounds/ND::Choice::ways);CHECK(c.wanted()==(kind==0));
+ // It is asked again when the place changes and once in a while anyway.
+ {
+  auto drive=[](ND::Choice& c,int frames,const float* cost){int at[4]{};for(int i=0;i<frames;i++){const bool moving=i%50!=7;const int way=c.turn(true,moving);at[way]++;if(c.counts()||c.watches())c.add(way,cost[way]+(i%3)*.05f);}return std::max({at[0],at[1],at[2],at[3]})>frames*8/10?int(std::max_element(at,at+4)-at):-1;};
+  const float town[4]={20,20.5f,19.9f,19.8f},field[4]={30,17,16,15.8f},rain[4]={24,23.5f,17,14},odd[4]={-1,-1,-1,-1};
+  ND::Choice c;drive(c,600,town);CHECK(c.settled()&&c.now()==0&&!c.wanted());
+  CHECK(drive(c,500,town)==0);
+  drive(c,900,field);CHECK(c.now()==2&&c.wanted());
+  CHECK(drive(c,400,field)==2);
+  drive(c,900,town);drive(c,4700,rain);CHECK(c.now()==3);
+  ND::Choice none;drive(none,4000,odd);CHECK(none.now()==0&&!(none.cost(0)>0));
+  ND::Choice three;three.limit(3);drive(three,900,rain);CHECK(three.now()==2);
+  ND::Choice fixed;fixed.force(1);CHECK(drive(fixed,500,field)==1&&fixed.settled());
  }
- {ND::Choice c;for(int i=0;i<900;i++){const int way=c.turn(true,true);if(c.counts())c.add(way,10.f-2*way);}CHECK(c.settled()&&c.turn(true,true)==2&&c.wanted());}
  {ND::Choice c;for(int i=0;i<5000;i++)CHECK(!c.turn(false,true)&&!c.settled());}
 
  for(int density=0;density<4;density++){

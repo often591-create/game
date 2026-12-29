@@ -484,8 +484,11 @@ struct Renderer {
   VkShaderModule result;CK(vkCreateShaderModule(dev,&info,nullptr,&result));return result;
  }
  // The surfaces, sky and clouds of the real city, made on the first visit.
- struct Dress {VkPipeline pipe{},ray{},road{},solid{},control{},sky{},skyBase{},march{};} spare,pictures[2][2];
+ struct Dress {VkPipeline pipe{},ray{},road{},solid{},control{},sky{},skyBase{},march{};} spare,pictures[2][3];
  int withMap=0;bool forCity=false,dressedCity=false,cityMade=false;
+ // Two pixels side by side may share one shading result, where the chip can do
+ // that. Depth and outlines stay as fine as ever. Zero: it cannot.
+ bool pairs=false;
  // The same three, with the town's distant shadows looked up. See Choice.h.
  void pictured(int city){
   if(!sunMap.ready||!rayPipe||!roadPipe||!solidPipe||!duelClock)return;
@@ -494,6 +497,9 @@ struct Renderer {
    __android_log_print(ANDROID_LOG_WARN,"NeonDrive","Sun map pipelines unavailable: %s",e.what());
    for(auto q:{&d.ray,&d.road,&d.solid}){vkDestroyPipeline(dev,*q,nullptr);*q=VK_NULL_HANDLE;}
   }}
+  // Way 3 differs from way 2 in the walls and pavements only.
+  if(pairs&&pictures[city][1].ray)try{pictures[city][2].solid=pipeline(Pass::Solid);}catch(const std::exception&){pictures[city][2].solid=VK_NULL_HANDLE;}
+  choices[city].limit(pictures[city][2].solid?4:3);
   withMap=0;
  }
  void wearCity(bool city){
@@ -559,6 +565,9 @@ struct Renderer {
   VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};info.stageCount=depthPass?1:2;info.pStages=stages;info.pVertexInputState=&vi;info.pInputAssemblyState=&ia;
   info.pViewportState=&vp;info.pRasterizationState=&rs;info.pMultisampleState=&ms;info.pDepthStencilState=&ds;info.pColorBlendState=&bs;info.pDynamicState=&dyns;
   info.layout=post?screenLayout:layout;info.renderPass=post?present:pass;
+  VkPipelineFragmentShadingRateStateCreateInfoKHR rate{VK_STRUCTURE_TYPE_PIPELINE_FRAGMENT_SHADING_RATE_STATE_CREATE_INFO_KHR};
+  rate.fragmentSize={2,1};rate.combinerOps[0]=rate.combinerOps[1]=VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR;
+  if(pairs&&(kind==Pass::Road&&withMap>1||kind==Pass::Solid&&withMap>2))info.pNext=&rate;
   VkPipeline result;CK(vkCreateGraphicsPipelines(dev,pipelineCache,1,&info,nullptr,&result));
   vkDestroyShaderModule(dev,vs,nullptr);vkDestroyShaderModule(dev,fs,nullptr);return result;
  }
@@ -729,9 +738,9 @@ struct Renderer {
   for(family=0;family<n;family++){VkBool32 ok;CK(vkGetPhysicalDeviceSurfaceSupportKHR(gpu,family,surface,&ok));if(ok&&(queues[family].queueFlags&VK_QUEUE_GRAPHICS_BIT))break;}
   if(family==n)throw std::runtime_error("No Vulkan surface queue");
   CK(vkEnumerateDeviceExtensionProperties(gpu,nullptr,&n,nullptr));std::vector<VkExtensionProperties> list(n);CK(vkEnumerateDeviceExtensionProperties(gpu,nullptr,&n,list.data()));
-  const char* ext[]={"VK_KHR_swapchain","VK_KHR_ray_query","VK_KHR_acceleration_structure","VK_KHR_deferred_host_operations"};
+  const char* ext[]={"VK_KHR_swapchain","VK_KHR_ray_query","VK_KHR_acceleration_structure","VK_KHR_deferred_host_operations","VK_KHR_fragment_shading_rate"};
   rt=tryRT&&prop.apiVersion>=VK_API_VERSION_1_2&&app.apiVersion>=VK_API_VERSION_1_2&&(queues[family].queueFlags&VK_QUEUE_COMPUTE_BIT);
-  for(auto e:ext){bool has=false;for(auto& item:list)has|=!strcmp(e,item.extensionName);rt&=has;}
+  for(int i=0;i<4;i++){const auto e=ext[i];bool has=false;for(auto& item:list)has|=!strcmp(e,item.extensionName);rt&=has;}
   VkPhysicalDeviceRayQueryFeaturesKHR rq{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
   VkPhysicalDeviceAccelerationStructureFeaturesKHR as{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR};
   VkPhysicalDeviceBufferDeviceAddressFeatures ba{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES};
@@ -743,13 +752,21 @@ struct Renderer {
    as.accelerationStructureCaptureReplay=as.accelerationStructureHostCommands=as.accelerationStructureIndirectBuild=as.descriptorBindingAccelerationStructureUpdateAfterBind=VK_FALSE;
   }
   rays=rt?2:0;
+  VkPhysicalDeviceFragmentShadingRateFeaturesKHR fsr{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR};
+  if(rt){
+   for(auto& item:list)pairs|=!strcmp(ext[4],item.extensionName);
+   if(pairs){VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};features.pNext=&fsr;vkGetPhysicalDeviceFeatures2(gpu,&features);pairs=fsr.pipelineFragmentShadingRate;}
+   fsr.primitiveFragmentShadingRate=fsr.attachmentFragmentShadingRate=VK_FALSE;fsr.pNext=nullptr;
+   __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Paired shading %s",pairs?"available":"unavailable");
+  }
   float priority=1;VkDeviceQueueCreateInfo qi{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};qi.queueFamilyIndex=family;qi.queueCount=1;qi.pQueuePriorities=&priority;
-  VkDeviceCreateInfo di{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};di.queueCreateInfoCount=1;di.pQueueCreateInfos=&qi;di.enabledExtensionCount=rt?4:1;di.ppEnabledExtensionNames=ext;
+  VkDeviceCreateInfo di{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};di.queueCreateInfoCount=1;di.pQueueCreateInfos=&qi;di.enabledExtensionCount=rt?pairs?5:4:1;di.ppEnabledExtensionNames=ext;
   VkPhysicalDeviceFeatures drawFeatures{};
   enableDrawBatch(prop,drawFeatures,queues[family].queueFlags);
   lightStorage=(queues[family].queueFlags&VK_QUEUE_COMPUTE_BIT)&&lightFormats(gpu);
   if(lightStorage)drawFeatures.shaderStorageImageExtendedFormats=VK_TRUE;di.pEnabledFeatures=&drawFeatures;
   if(rt)di.pNext=&ba;
+  if(rt&&pairs)rq.pNext=&fsr;
   CK(vkCreateDevice(gpu,&di,nullptr,&dev));vkGetDeviceQueue(dev,family,0,&queue);
   const auto stored=PipelineStore::load(cachePath,{prop.vendorID,prop.deviceID,prop.pipelineCacheUUID});
   VkPipelineCacheCreateInfo pc{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};pc.initialDataSize=stored.size();pc.pInitialData=stored.data();
@@ -1188,7 +1205,7 @@ struct Renderer {
     if(sample[slot].effect>=0)gpuMs[9+sample[slot].effect]=timeBetween(8,9);
     // From 0.64 these fields carry the measured scene: all traced, rays only
     // near the car, and that with fewer mirror rays. See Choice.h.
-    if(const auto& c=choices[dressedCity];c.settled()){gpuMs[10]=c.cost(0);gpuMs[12]=c.cost(1);gpuMs[9]=c.cost(2);}
+    if(const auto& c=choices[dressedCity];c.settled()){gpuMs[10]=c.cost(0);gpuMs[12]=c.cost(1);gpuMs[9]=c.cost(2);gpuMs[11]=c.cost(3);gpuMs[13]=float(c.now());}
    }
   }
   // Sample GPU stages once a second. Frame intervals are still measured for
@@ -1744,14 +1761,15 @@ struct Renderer {
   auto& choice=choices[real];const auto& others=pictures[real];
   const bool able=rt&&rays&&others[0].ray&&others[1].ray&&!preview&&!touring&&!reference;
   const int looked=choice.turn(able,!paused&&!photo);
-  const bool contest=able&&choice.counts()&&!recorded[slot];
+  const bool contest=able&&(choice.counts()||choice.watches())&&!recorded[slot];
   auto duelStamp=[&](unsigned i){if(contest)vkCmdWriteTimestamp(cb,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,duelClock,slot*3+i);};
   if(contest){vkCmdResetQueryPool(cb,duelClock,slot*3,3);duelSide[slot]=int(real)*4+looked;}
   duelStamp(0);
   if(rt)refreshSunMap(constants.sunlight,constants.eye[0],real?view.lift:0.f,constants.eye[2],constants.eye[3],ox,oz,able&&choice.wanted(),dynamicStart,movingCount);
   duelStamp(1);
   const auto& other=others[looked>1];
-  const VkPipeline rayNow=looked?other.ray:rayPipe,roadNow=looked?other.road:roadPipe,solidNow=looked?other.solid:solidPipe;
+  const VkPipeline walls=looked>2&&others[2].solid?others[2].solid:other.solid;
+  const VkPipeline rayNow=looked?other.ray:rayPipe,roadNow=looked?other.road:roadPipe,solidNow=looked?walls:solidPipe;
   // Benchmark A marches every pixel; everything else reads the sky dome.
   updateClouds(constants,skyTime,!preview&&!reference);
   const VkPipeline visibleSky=reference&&skyDirect?skyDirect:skyPipe;

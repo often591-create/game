@@ -51,7 +51,21 @@ public final class DriveReports {
         app=c; ue=c.getPackageName().endsWith(".unreal");
         dir=new File(c.getNoBackupFilesDir(),"reports");
         config=new File(dir,"peer");
-        log=new DriveReportLog(new File(dir,"log.txt"),METRICS);keeping=!ue;
+        log=new DriveReportLog(new File(dir,"log.txt"),columns());keeping=!ue;
+    }
+    // Names in the log on the phone. The computer keeps the old ones: its
+    // receiver turns away a report with a field it does not know.
+    private static final String[][] RENAMED={{"probeShaftMs","way0Ms"},{"probeShadowMs","way1Ms"},{"probeCloudMs","way2Ms"},{"probeReflectionMs","way3Ms"},{"gpuGlowEndMs","way"}};
+    private static String[] columns(){
+        String[] names=METRICS.clone();
+        for(int i=0;i<names.length;i++)for(String[] r:RENAMED)if(names[i].equals(r[0]))names[i]=r[1];
+        return names;
+    }
+    private String zone="";private float zoneX,zoneZ;
+    /** Where the car is. Another district starts another line of the log. */
+    public synchronized void place(String name,boolean apart,float x,float z){
+        if(apart&&!name.equals(zone)&&stats.count>0)flush();
+        zone=name;zoneX=x;zoneZ=z;
     }
     public boolean enabled(){return peer!=null||keeping;}
     int kept(){return kept;}
@@ -98,7 +112,7 @@ public final class DriveReports {
                 case ApplicationExitInfo.REASON_SIGNALED:
                     JSONObject e=event("exit").put("at",x.getTimestamp()).put("reason",x.getReason())
                         .put("status",x.getStatus()).put("pssKB",x.getPss());
-                    keep(e,x.getDescription());if(p!=null)enqueue(e);
+                    keep(e,x.getDescription(),"",0,0);if(p!=null)enqueue(e);
                     save(watermark,new JSONObject().put("at",x.getTimestamp()));
                 }
             }
@@ -176,7 +190,7 @@ public final class DriveReports {
     }
     private void finish(){
         DriveReportStats a=stats;stats=new DriveReportStats();
-        JSONObject p=peer;
+        JSONObject p=peer;final String where=zone;final float atX=zoneX,atZ=zoneZ;
         if(a.count==0||(p==null&&!keeping)||a.ms<1000)return;
         disk.execute(()->{
             try{
@@ -191,14 +205,16 @@ public final class DriveReports {
                 for(int i=0;i<METRICS.length;i++)if(a.valid[i]>0)e.put(METRICS[i],Math.round(10000.*a.sums[i]/a.valid[i])/10000.);
                 if(!ue&&a.valid[26]>0)e.put("skyPairs",a.valid[26]);
                 if(!ue&&a.valid[28]>0)e.put("reflectionPairs",a.valid[28]);
-                keep(e,null);if(send){enqueue(e);sendPending();}
+                keep(e,null,where,atX,atZ);if(send){enqueue(e);sendPending();}
             }catch(Exception ignored){status="無法暫存報告";}
         });
     }
-    private void keep(JSONObject e,String note)throws Exception {
+    private void keep(JSONObject e,String note,String where,float atX,float atZ)throws Exception {
         if(!keeping)return;
         Map<String,Object> m=new HashMap<>();
         for(Iterator<String> i=e.keys();i.hasNext();){String k=i.next();m.put(k,e.get(k));}
+        for(String[] r:RENAMED)if(m.containsKey(r[0]))m.put(r[1],m.remove(r[0]));
+        if(!where.isEmpty()){m.put("zone",where);m.put("x",Math.round(atX));m.put("z",Math.round(atZ));}
         m.put("time",new java.text.SimpleDateFormat("MM-dd HH:mm:ss",Locale.US).format(new Date(e.getLong("at"))));
         if("exit".equals(e.getString("kind")))m.put("kind","exit reason "+e.optInt("reason")+" status "+e.optInt("status")+" MB "+e.optLong("pssKB")/1024+(note==null?"":" "+note));
         log.add(log.line(m));kept=log.count();
