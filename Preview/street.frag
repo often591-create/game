@@ -808,7 +808,7 @@ void main(){
    vec3 from=pos+N*(road?.029:paint?.041:.08);
    needSky=!bounce(from,ray,1u,.045,280.,reflected);
    // Across the river: the towers beyond the streets around the car.
-   if(needSky&&wide&&!paint&&ray.y<.75)needSky=!bounce(from,ray,2u,260.,6200.,reflected);
+   if(needSky&&wide&&!paint&&ray.y<.75&&(water||ray.y>.012))needSky=!bounce(from,ray,2u,water?260.:640.,6200.,reflected);
   }
  }
 #endif

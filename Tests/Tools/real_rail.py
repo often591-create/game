@@ -60,6 +60,15 @@ for kind,name,q in rails:
         for i in range(n):
             if np.isnan(fix[i]) and y[i]<low[i]-.3 and 2<i<n-3:need[i]=min(20,need.get(i,.2)*1.6);bad+=1
         if not bad:break
+    # A train that climbs out through the road beside it ends its trip below.
+    bad_=[]
+    for i in range(n):
+        for j in tree.query(shapely.Point(q[i]).buffer(9)):
+            a,b,w,fl=seg[j]
+            if fl&4:continue
+            if shapely.distance(L[j],shapely.Point(q[i]))<w/2+.6 and abs(y[i]-(P[a][1]+P[b][1])/2)<4.2:bad_.append(i)
+    lo=max([i+1 for i in bad_ if i<n*.2],default=0);hi=min([i for i in bad_ if i>n*.8],default=n)
+    q,y,g=q[lo:hi],y[lo:hi],g[lo:hi]
     s=np.abs(np.diff(y))/10;print(kind,name,n*10,'m','height',y.min().round(1),y.max().round(1),'over ground',np.min(y-g).round(1),'slope max',s.max().round(3),'too low',bad,'at',q[0].round(),q[-1].round())
     done.append(({'2号线':2,'3号线':3,'6号线':6,'10号线':10}.get(name,0),np.stack([q[:,0],y,q[:,1]],1)))
 with open(out,'wb') as f:

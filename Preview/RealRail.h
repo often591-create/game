@@ -44,7 +44,7 @@ template<class Painter> void railway(Painter& p,const City& c,int ix,int iz,int 
   // What is above and below this point decides how it is held up.
   float deck=1e9f;bool street=false;
   for(const auto& s:c.segs[c.bucket(a.x,a.z)]){const auto& e=c.edges[s.edge];const P3& u=c.at(e,s.k);const P3& v=c.at(e,s.k+1);const float vx=v.x-u.x,vz=v.z-u.z,q=sat(((a.x-u.x)*vx+(a.z-u.z)*vz)/std::max(1e-4f,vx*vx+vz*vz)),d=std::hypot(a.x-u.x-q*vx,a.z-u.z-q*vz)-e.width*.5f,y=u.y+q*(v.y-u.y);
-   if(d<3.f&&y>a.y+3.f)deck=std::min(deck,y);if(d<1.3f&&y<a.y-2.f&&!e.tunnel())street=true;}
+   if(d<3.f&&y>a.y+3.f)deck=std::min(deck,y);if(d<1.3f&&y<a.y-2.f&&!e.tunnel())street=true;if(d<1.6f&&std::abs(y-a.y)<2.5f)street=true;}
   if(deck<a.y+15.f){ // Steel frame under the road deck.
    if(lod>1){p.bar(a,b,3.f,-1.f,-.4f,0xa43a2c);if(k%2==0)p.bar({a.x-.3f,a.y,a.z},{a.x+.3f,a.y,a.z},2.6f,-.8f,deck-a.y-1.1f,0xa43a2c);continue;}
    for(int s:{-1,1}){const P3 o{a.x+rx*3.f*s,a.y,a.z+rz*3.f*s},o2{b.x+rx*3.f*s,b.y,b.z+rz*3.f*s};

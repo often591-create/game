@@ -108,7 +108,17 @@ struct City {
    if(s.edge==edge)continue;
    const auto& e=edges[s.edge];const auto& a=at(e,s.k);const auto& b=at(e,s.k+1);
    const float vx=b.x-a.x,vz=b.z-a.z,t=sat(((x-a.x)*vx+(z-a.z)*vz)/std::max(1e-4f,vx*vx+vz*vz));
-   if(std::abs(a.y+t*(b.y-a.y)-y)<1.5f&&std::hypot(x-a.x-t*vx,z-a.z-t*vz)<e.width*.5f+reach)return true;
+   if(std::abs(a.y+t*(b.y-a.y)-y)<2.5f&&std::hypot(x-a.x-t*vx,z-a.z-t*vz)<e.width*.5f+reach)return true;
+  }
+  return false;
+ }
+ // Whether anything from y up to y+high at this spot would stand in, or
+ // stick through, the carriageway of any road.
+ bool blocks(float x,float y,float z,float high,float reach)const{
+  for(const auto& s:segs[bucket(x,z)]){
+   const auto& e=edges[s.edge];const auto& a=at(e,s.k);const auto& b=at(e,s.k+1);
+   const float vx=b.x-a.x,vz=b.z-a.z,t=sat(((x-a.x)*vx+(z-a.z)*vz)/std::max(1e-4f,vx*vx+vz*vz)),h=a.y+t*(b.y-a.y);
+   if(h>y-2.5f&&h<y+high+.5f&&std::hypot(x-a.x-t*vx,z-a.z-t*vz)<e.width*.5f+reach)return true;
   }
   return false;
  }

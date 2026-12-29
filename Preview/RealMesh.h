@@ -294,7 +294,7 @@ inline void furnish(Painter& p,const City& c,const Seg& s,bool trees){
   for(int side:{-1,1}){
    if(light&&e.width<8.f&&side!=((n&2)?1:-1))continue;
    const float out=half+(light?e.bridge()?.62f:.5f:1.25f);const P3 q{m.x+rx*out*side,m.y+.1f,m.z+rz*out*side};
-   if(c.opens(s.edge,q.x,m.y,q.z,.35f)||houseAt(c,q.x,q.z)<(light?.5f:1.9f))continue;
+   if(c.blocks(q.x,q.y,q.z,light?9.f:7.f,light?.2f:.6f)||(light&&c.blocks(q.x-rx*2.6f*side,q.y+7.f,q.z-rz*2.6f*side,2.4f,.2f))||houseAt(c,q.x,q.z)<(light?.5f:1.9f))continue;
    if(!e.bridge()&&std::abs(c.terrain(q.x,q.z)-m.y)>1.6f&&!light)continue;
    if(light)lamp(p,q,rx,rz,float(side),e.bridge());
    else tree(p,q,5.4f,uint32_t(n*7919+side*131+s.edge*2713)*2654435761u>>8,3);
@@ -331,7 +331,7 @@ inline void road(Painter& p,const City& c,const Seg& s,int lod){
   const float w0=side*half,w1=side*(half+verge),h=lifted?KerbRise:.02f;
   // Footways end where another road comes in.
   const float px=mx+.5f*(ax+bx)*side*(half+.3f),pz=mz+.5f*(az+bz)*side*(half+.3f);
-  const bool shut=!c.opens(s.edge,px,my,pz,.05f);
+  const float ex=mx+.5f*(ax+bx)*w1,ez=mz+.5f*(az+bz)*w1;const bool shut=!c.opens(s.edge,px,my,pz,.05f)&&!c.opens(s.edge,ex,my,ez,-.15f)&&!c.opens(s.edge,L(w1,0).x,a.y,L(w1,0).z,-.3f)&&!c.opens(s.edge,R(w1,0).x,b.y,R(w1,0).z,-.3f);
   if(shut&&(lod==0||e.bridge())){
    const P3 i0=L(w0,h),i1=R(w0,h),o0=L(w1,h),o1=R(w1,h);
    for(const P3& q:side>0?std::array<P3,6>{i0,i1,o1,i0,o1,o0}:std::array<P3,6>{o0,o1,i1,o0,i1,i0})p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,0x565759,0,0,0,36});
@@ -377,8 +377,9 @@ inline void road(Painter& p,const City& c,const Seg& s,int lod){
    const bool mouth=next<0||next>=e.count?c.terrain(q.x,q.z)<q.y+9.f:c.terrain(c.at(e,next).x,c.at(e,next).z)<c.at(e,next).y+4.f;
    if(!mouth||lod)continue;
    const float top=std::max(6.6f,c.terrain(q.x,q.z)-q.y+1.f);
-   p.bar({q.x-rx*(full+3),q.y,q.z-rz*(full+3)},{q.x+rx*(full+3),q.y,q.z+rz*(full+3)},.4f,5.1f,top,0x9a9790,0,true);
-   for(int side:{-1,1})p.bar({q.x+rx*side*full,q.y,q.z+rz*side*full},{q.x+rx*side*(full+3),q.y,q.z+rz*side*(full+3)},.4f,-1.f,5.1f,0x9a9790,0,true);
+   const float wl=c.blocks(q.x-rx*(full+1.6f),q.y+5.1f,q.z-rz*(full+1.6f),top-5.1f,1.4f)?full:full+3,wr=c.blocks(q.x+rx*(full+1.6f),q.y+5.1f,q.z+rz*(full+1.6f),top-5.1f,1.4f)?full:full+3;if(c.blocks(q.x,q.y+7.5f,q.z,std::max(.5f,top-7.f),0))continue;
+   p.bar({q.x-rx*wl,q.y,q.z-rz*wl},{q.x+rx*wr,q.y,q.z+rz*wr},.4f,5.1f,top,0x9a9790,0,true);
+   for(int side:{-1,1})if(!c.blocks(q.x+rx*side*(full+3),q.y,q.z+rz*side*(full+3),4.f,.6f)&&!c.opens(s.edge,q.x+rx*side*(full+1),q.y,q.z+rz*side*(full+1),.4f))p.bar({q.x+rx*side*full,q.y,q.z+rz*side*full},{q.x+rx*side*(full+3),q.y,q.z+rz*side*(full+3)},.4f,-1.f,5.1f,0x9a9790,0,true);
    p.bar({q.x-rx*full,q.y,q.z-rz*full},{q.x+rx*full,q.y,q.z+rz*full},.46f,5.1f,5.3f,0xffb24c,3);
   }
  }
@@ -454,7 +455,7 @@ if(ref.lod==0&&r!=share.segs.end()){
   if(y<2.f||c.covered(x,z)==2)continue;
   const bool park=c.covered(x,z)==1;if(!park&&(h>>16&3)==0)continue;
   if(!park){float gx=0,gz=0;c.terrain(x,z,&gx,&gz);if(std::hypot(gx,gz)<.16f&&(h>>22&7)!=0)continue;}
-  if(roadside(c,x,z,y)<(park?3.5f:7.f)||houseAt(c,x,z)<3.6f)continue;
+  if(c.blocks(x,y,z,11.f,2.5f)||roadside(c,x,z,y)<(park?3.5f:7.f)||houseAt(c,x,z)<3.6f)continue;
   const float size=6.f+4.5f*float(h>>18&15)/15.f;
   if(!add([&](Painter& q){tree(q,{x,y,z},size,h,ref.lod?0:2);}))break;
  }
