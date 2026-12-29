@@ -356,7 +356,10 @@ inline void road(Painter& p,const City& c,const Seg& s,int lod){
    const P3 i0=L(w0,h),i1=R(w0,h),o0=L(w1,h),o1=R(w1,h);
    for(const P3& q:side>0?std::array<P3,6>{i0,i1,o1,i0,o1,o0}:std::array<P3,6>{o0,o1,i1,o0,i1,i0})p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,0x565759,0,0,0,36});
    if(lod==0&&lifted){if(side>0)p.quad(L(w0,0),R(w0,0),i1,i0,0x8c8e90);else p.quad(i0,i1,R(w0,0),L(w0,0),0x8c8e90);}
-   if(lod==0&&!e.bridge()&&!e.tunnel()){const P3 d0=L(w1,-.5f),d1=R(w1,-.5f);if(side>0)p.quad(o0,o1,d1,d0,0x77797a);else p.quad(d0,d1,o1,o0,0x77797a);}
+   if(lod==0&&!e.bridge()&&!e.tunnel()){// Where the slope falls away, or a lower street was cut into it, a
+    // retaining wall reaches down to the ground.
+    auto foot=[&](const P3& q){return -std::clamp(q.y-c.terrain(q.x,q.z)+.4f,.5f,14.f);};
+    const P3 d0=L(w1,foot(L(w1,0))),d1=R(w1,foot(R(w1,0)));if(side>0)p.quad(o0,o1,d1,d0,0x77797a);else p.quad(d0,d1,o1,o0,0x77797a);}
   }
   P3 r0,r1;
   if((e.bridge()||e.tunnel())&&c.parapet(s.edge,s.k,side,r0,r1)){

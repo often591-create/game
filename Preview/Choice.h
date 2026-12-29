@@ -8,8 +8,9 @@ namespace ND {
 // can tell. So they take turns for a few seconds, once per kind of place, in
 // short blocks that share the scene and the clock rate. Way 1 has to win
 // clearly; without a measurement it is not used. If it does not, it gets two
-// more chances later: the first place may have been an odd one. Way 2 is only measured: it
-// tells what the mirror costs, and it looks a little plainer.
+// more chances later: the first place may have been an odd one. Way 2 then has to
+// beat way 1. It leaves out mirror rays whose picture nobody could tell apart:
+// far along a dry road by day, and on the paint of distant cars.
 class Choice {
 public:
  static constexpr int ways=3,warm=240,block=24,rounds=12,skip=6,again=1800;
@@ -41,6 +42,7 @@ private:
   done=true;tries++;
   for(int i=0;i<ways;i++){auto& t=times[i];if(t.size()<size_t(block))continue;std::nth_element(t.begin(),t.begin()+t.size()/2,t.end());result[i]=t[t.size()/2];}
   best=result[0]>0&&result[1]>0&&result[1]<result[0]*.96f?1:0;
+  if(best&&result[2]>0&&result[2]<result[1]*.97f)best=2;
  }
  int at=0,best=0,tries=0,since=0;bool done=false,fixed=false;float result[ways]{-1,-1,-1};std::vector<float> times[ways];
 };

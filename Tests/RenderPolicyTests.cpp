@@ -10,9 +10,10 @@ int main(){
  // The measured choice: the faster way wins, a tie or no clock keeps the rays.
  for(int kind=0;kind<4;kind++){
   ND::Choice c;int seen=0;
-  for(int i=0;i<2000;i++){const int way=c.turn(true,i%50!=7);if(!c.settled()){if(i%50!=7)seen+=way==1;if(kind<3&&c.counts())c.add(way,(way==2?5.f:way?kind==0?8.f:kind==1?14.f:9.9f:10.f)+(i%3)*.05f);}else CHECK(way==(kind==0));}
+  for(int i=0;i<2000;i++){const int way=c.turn(true,i%50!=7);if(!c.settled()){if(i%50!=7)seen+=way==1;if(kind<3&&c.counts())c.add(way,(way==2?kind==0?7.9f:5.f:way?kind==0?8.f:kind==1?14.f:9.9f:10.f)+(i%3)*.05f);}else CHECK(way==(kind==0));}
   CHECK(c.settled()&&seen==ND::Choice::block*ND::Choice::rounds/ND::Choice::ways);CHECK(c.wanted()==(kind==0));
  }
+ {ND::Choice c;for(int i=0;i<900;i++){const int way=c.turn(true,true);if(c.counts())c.add(way,10.f-2*way);}CHECK(c.settled()&&c.turn(true,true)==2&&c.wanted());}
  {ND::Choice c;for(int i=0;i<5000;i++)CHECK(!c.turn(false,true)&&!c.settled());}
 
  for(int density=0;density<4;density++){

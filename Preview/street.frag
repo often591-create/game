@@ -859,7 +859,7 @@ void main(){
 #ifdef RAYS
  if(THRIFT){
   float still=(1.-smoothstep(.0,.02,pool))*(1.-smoothstep(.02,.30,damp))*day;
-  if(road)bend=max(bend,still*smoothstep(10.,16.,d));else if(paint)bend=max(bend,smoothstep(30.,42.,d));
+  if(road)bend=max(bend,still*smoothstep(16.,30.,d));else if(paint)bend=max(bend,smoothstep(48.,75.,d));
  }
 #endif
  vec3 reflected=vec3(0.);
