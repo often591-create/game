@@ -298,7 +298,7 @@ inline void fire(const Game& g,std::vector<V>& out,const float* eye,float lift,c
  // Scorched ground.
  for(const auto& q:g.scars)if(q.age<26.f&&std::hypot(q.x-g.x,q.z-g.z)<150.f){const float a=1.25f*sat((26.f-q.age)*.2f);
   for(int i=0;i<12;i++){const int k=(i+1)%12;const float u=i*.5235988f,w=k*.5235988f,r=q.size*(.72f+.28f*cell(i,int(q.x),3)),t=q.size*(.72f+.28f*cell(k,int(q.x),3));
-   out.push_back({q.x,q.y[12]+.045f,q.z,0,0,0,a,93});out.push_back({q.x+std::sin(u)*r,q.y[i]+.045f,q.z+std::cos(u)*r,0,1,0,a,93});out.push_back({q.x+std::sin(w)*t,q.y[k]+.045f,q.z+std::cos(w)*t,0,1,0,a,93});}}
+   out.push_back({q.x,q.y[12]+.045f,q.z,0,0,0,a,98});out.push_back({q.x+std::sin(u)*r,q.y[i]+.045f,q.z+std::cos(u)*r,0,1,0,a,98});out.push_back({q.x+std::sin(w)*t,q.y[k]+.045f,q.z+std::cos(w)*t,0,1,0,a,98});}}
  for(int turn=0;turn<int(g.fires.size());turn++){
   const auto& f=g.fires[(g.lit-1-turn+64*int(g.fires.size()))%g.fires.size()];const bool big=f.size>2.4f;
   if(f.age>(big?3.6f:2.4f))continue;const float t=f.age,y=f.y,k=f.size,life=big?3.6f:2.4f;

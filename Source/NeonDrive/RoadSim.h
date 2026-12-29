@@ -720,10 +720,12 @@ struct Game {
   const float a=std::abs(std::remainder(X,250.f)),b=std::abs(std::remainder(Z,250.f));if(a<10.05f||b<10.05f)return 0;
   const auto o=Bends::sample(X,Z,regionX,regionZ);return std::max(-.12f,Wild::ground(X+o.x,Z+o.z,regionX,regionZ,wet));
  }
+ // The river carries the car for a moment before it is fished out.
+ float afloat(float bed)const{return std::max(bed,-.38f-.38f*std::min(1.6f,sinking));}
  // Height of the ground under a point of the straightened world.
  float height(float X,float Z,bool* wet=nullptr)const{
   if(wet)*wet=false;
-  if(real())return Real::city().ground(X,Z,alt+.25f).y;
+  if(real()){const auto q=Real::city().ground(X,Z,alt+.25f);return q.wet?afloat(q.y):q.y;}
   float off,road,half;roadAt(X,Z,off,road,half,regionX,regionZ);
   if(std::abs(off)<10.05f)return 0;
   if(!Wild::country(X,Z,regionX,regionZ))return paved(X,Z,wet);

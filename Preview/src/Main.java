@@ -60,7 +60,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
  volatile int qualityIndex=1;
  // How far the scene size was lowered for this drive because frames were slow.
  // Never stored, and off for the session once the player picks a size himself.
- volatile int eased=0;volatile boolean easing=true;
+ volatile int eased=0;volatile boolean easing=true;int roomy=0,returned=0;
  int sceneSize(){return Math.min(RENDER_HEIGHTS.length-1,qualityIndex+eased);}
  static final String[] STOPS={"都會商店街","階梯樓群","紅瓦小鎮","水田穀倉","山麓果園","夕照農場"};
  static final String[] STOP_TIME={"19:30","14:00","08:00","11:00","15:30","17:33"};
@@ -301,7 +301,13 @@ public class Main extends Activity implements SurfaceHolder.Callback {
       if(paused||preview||still||measuring||powerTest.active||!easing||status[14]!=0||cap>0&&cap<60||cmd!=0){slowFrom=now;slowFrames=0;}
       else if(++slowFrames>0&&now-slowFrom>=(armed?4000000000L:7000000000L)){
        float rate=slowFrames*1e9f/(now-slowFrom);slowFrom=now;slowFrames=0;
-       if(rate<48&&sceneSize()<2||rate<40&&sceneSize()<3){eased++;hud.post(()->hud.message("幀數偏低，這次先改用"+(sceneSize()==1?" 1.5K ":sceneSize()==2?" 1080P ":" 900P ")+"算圖（設定可改回）"));}
+       // Fast again with plenty to spare: back up a step, twice at most, so that
+       // the picture does not keep changing its mind.
+       final int at=sceneSize();final float here=at==0?height:Math.min(height,RENDER_HEIGHTS[at]),above=at<2?height:Math.min(height,RENDER_HEIGHTS[at-1]);
+       final boolean level=cap==60&&rate>59.3f; // At the limit the rate itself says no more.
+       roomy=eased>0&&returned<(level?1:2)&&(level||rate*here*here/(above*above)>57)?roomy+1:0;
+       if(roomy>=(level?8:armed?6:4)){roomy=0;returned++;eased--;hud.post(()->hud.message("幀數充足，畫質調回上一級"));}
+       else if(rate<48&&sceneSize()<2||rate<40&&sceneSize()<3){eased++;hud.post(()->hud.message("幀數偏低，這次先改用"+(sceneSize()==1?" 1.5K ":sceneSize()==2?" 1080P ":" 900P ")+"算圖（設定可改回）"));}
       }
       benchLog.sample(this,status);
       if(reports.enabled()){

@@ -29,7 +29,9 @@ struct Face {float x=0,z=0,nx=0,nz=1,left=0,right=0,low=0,high=0;bool any=false;
 void breach(const Face& f,float y,float floor,float w,float h){
  if(!f.any||f.left+f.right<1.2f||f.high-floor<2.2f)return;
  // Behind the lining of a tunnel there is only rock.
- if(real()){const auto& c=Real::city();const auto g=c.ground(f.x+f.nx*1.5f,f.z+f.nz*1.5f,floor+1.f,2.f);if(g.edge>=0&&c.edges[g.edge].tunnel())return;}
+ if(real()){const auto& c=Real::city();const auto g=c.ground(f.x+f.nx*1.5f,f.z+f.nz*1.5f,floor+1.f,2.f);if(g.edge>=0&&c.edges[g.edge].tunnel())return;
+  // The landmarks have shapes of their own, which a flat hole would not fit.
+  for(const auto& q:c.buildings)if(q.style())for(int k=0;k<q.corners;k++){const auto& p=c.corners[q.corner+k];if(std::abs(p[0]-f.x)<30.f&&std::abs(p[1]-f.z)<30.f)return;}}
  w=std::min(w,(f.left+f.right)*.9f);h=std::min(h,(f.high-floor)*.86f);y=sat(y,floor+h*.46f,std::max(floor+h*.46f,f.high-h*.6f));
  const float slide=sat(0.f,w*.55f-f.left,std::max(w*.55f-f.left,f.right-w*.55f));
  Breach b;b.x=f.x+f.nz*slide;b.z=f.z-f.nx*slide;b.y=y;b.nx=f.nx;b.nz=f.nz;b.w=w;b.h=h;b.floor=floor;b.age=0;b.seed=uint32_t(rng.next()*65535)|1u;

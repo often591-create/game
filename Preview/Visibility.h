@@ -276,7 +276,10 @@ struct Visibility {
   for(auto& b:mesh.blocks){
    if(b.far>0){
     const float x=b.x+tx-v.x,z=b.z+tz-v.z,d=x*x+z*z;
-    if(d<b.near*b.near||d>=b.far*b.far){i+=b.vertices;gap=Bridge+1;out=0;continue;}
+    // A tree right at the camera, or between it and the car, would cover the
+    // car with a few huge leaves. It keeps its shadow.
+    bool inWay=false;if(d<64.f){const float X=b.x+tx-v.x,Z=b.z+tz-v.z,on=X*v.sa+Z*v.ca,aside=X*v.ca-Z*v.sa;inWay=on>-3.f&&on<6.2f&&std::abs(aside)<2.7f;}
+    if(inWay||d<b.near*b.near||d>=b.far*b.far){i+=b.vertices;gap=Bridge+1;out=0;continue;}
    }
    const Result seen=classify(v,b.bounds,tx,tz);
    if(seen==Keep){

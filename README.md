@@ -2,7 +2,15 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.57（開發中，尚未發布）
+## 原生 Vulkan 0.58（開發中，尚未發布）
+
+- 自動降低的解析度在幀數長時間充足後會調回上一級。
+- 樹擋在鏡頭與車之間時不再畫出來，影子保留；山坡上的樹補上樹幹。
+- 掉進江裡時車會浮著慢慢下沉再送回道路，鏡頭不再進到水面下。
+- 從高處落地時車身不再陷進地面。
+- 火箭焦痕有自己的外觀，不再借用胎痕的條紋；地標建築不會出現不合形狀的破洞。
+
+## 原生 Vulkan 0.57
 
 - 向 Android 登記為遊戲，支援系統的效能模式；不允許系統自行降低解析度或幀率。
 - 使用 Android 效能提示（ADPF）：每幀回報處理器與繪圖晶片的實際耗時與目標時間，由系統調整時脈。Android 12 起支援，Android 15 起分開回報繪圖晶片。

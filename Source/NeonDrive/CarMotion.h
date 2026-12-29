@@ -53,6 +53,8 @@ struct CarMotion {
    rockRate+=h*(-380.f*(rock-right)-22.f*rockRate);rock+=h*rockRate;
    nodRate+=h*(-380.f*(nod-front)-22.f*nodRate);nod+=h*nodRate;
   }
+  // Springs give a hand's breadth on landing and then the stops hold.
+  if(!g.airborne&&lift<up-.11f){lift=up-.11f;liftRate=std::max(liftRate,climb);}
   g.lift=lift;
   g.slip=0;g.look=view;g.lean=lean+rock;g.dive=dive-nod;g.wheels=b.lock;
  }

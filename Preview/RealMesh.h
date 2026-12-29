@@ -233,7 +233,7 @@ inline void lamp(Painter& p,P3 q,float rx,float rz,float side,bool bridge){
 // Normals point away from the middle of a clump, so light wraps around it.
 // The clumps come from the seed alone, so every level of detail of a tree has
 // the same outline and only the number of sprays differs.
-inline void tree(Painter& p,P3 q,float size,uint32_t seed,int detail){
+inline void tree(Painter& p,P3 q,float size,uint32_t seed,int detail,bool trunk=false){ // trunk: also without detail.
  constexpr uint32_t leaf[]={0x35582f,0x416430,0x2f4f31,0x4b6a35,0x3b5a2a};
  uint32_t r=seed*2654435761u|1u;auto rnd=[&]{r^=r<<13;r^=r>>17;r^=r<<5;return float(r>>8)/16777216.f;};for(int i=0;i<3;i++)rnd();
  const float h=size*(.85f+.3f*rnd()),spread=h*(.30f+.10f*rnd()),bare=h*.34f;const uint32_t bark=0x4d4237,tone=leaf[(seed>>7)%5];
@@ -243,7 +243,7 @@ inline void tree(Painter& p,P3 q,float size,uint32_t seed,int detail){
    p.tri(A,D,C,bark,0,cu,0,su);p.tri(A,C,B,bark,0,cv,0,sv);}
  };
  const float lean=(rnd()-.5f)*.5f,lead=(rnd()-.5f)*.5f;const P3 fork{q.x+lean,q.y+bare,q.z+lead};
- if(detail)limb({q.x,q.y-.5f,q.z},fork,.035f*h,.024f*h,detail>1?6:3);
+ if(detail||trunk)limb({q.x,q.y-.5f,q.z},fork,.035f*h,.024f*h,detail>1?6:3);
  // Big trees get more leaves, not bigger ones.
  const int clumps=detail?7:4,sprays=detail>2?std::clamp(int(26.f*h*h/30.f),26,64):detail>1?17:detail?10:5;
  const float card=(detail>2?.37f*std::sqrt(32.f/sprays):detail>1?.55f:detail?.74f:1.22f)*h/7.f;
@@ -273,9 +273,9 @@ inline void tree(Painter& p,P3 q,float size,uint32_t seed,int detail){
 // material and taken off again before upload. An empty triangle at its foot
 // comes first, so all of a tree changes over at one distance.
 struct Level {static constexpr uint32_t Near=0x100,Mid=0x200,Far=0x400,Foot=0x800,Thin=0x1000;};
-inline void levelled(Painter& p,P3 q,float size,uint32_t seed,int detail,uint32_t level){
+inline void levelled(Painter& p,P3 q,float size,uint32_t seed,int detail,uint32_t level,bool trunk=false){
  for(int i=0;i<3;i++)p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,seed,size,float(detail),1,9|level|Level::Foot});
- const size_t from=p.out.size();tree(p,q,size,seed,detail);
+ const size_t from=p.out.size();tree(p,q,size,seed,detail,trunk);
  for(size_t i=from;i<p.out.size();i++)p.out[i].kind|=level;
 }
 // Distance from a point to the edge of the nearest road on the ground there.
@@ -501,8 +501,8 @@ std::vector<Tree> trees;
  // street comes near, the light version does at any distance.
  std::stable_sort(trees.begin(),trees.end(),[](const Tree& a,const Tree& b){return a.road<b.road;});
  size_t n=0;while(n<trees.size()&&trees[n].road<Deep)n++;
- size_t cost=0;for(const auto& t:trees)cost+=t.road<Deep?600:123;while(n&&kept.size()+cost>shared){n--;cost-=477;} // A full tile gets fewer levels.
- for(size_t i=0;i<trees.size();i++){const auto& t=trees[i];if(!add([&](Painter& q){if(i<n)levelled(q,t.at,t.size,t.seed,1,Level::Mid);else if(i&1)levelled(q,t.at,t.size,t.seed,0,Level::Thin);else tree(q,t.at,t.size,t.seed,0);}))break;}
+ size_t cost=0;for(const auto& t:trees)cost+=t.road<Deep?600:141;while(n&&kept.size()+cost>shared){n--;cost-=459;} // A full tile gets fewer levels.
+ for(size_t i=0;i<trees.size();i++){const auto& t=trees[i];if(!add([&](Painter& q){if(i<n)levelled(q,t.at,t.size,t.seed,1,Level::Mid);else if(i&1)levelled(q,t.at,t.size,t.seed,0,Level::Thin,true);else tree(q,t.at,t.size,t.seed,0,true);}))break;}
  limit=room;
  for(size_t i=0;i<n;i++)if(!add([&](Painter& q){const auto& t=trees[i];levelled(q,t.at,t.size,t.seed,0,Level::Far);}))break;
  // Every tree gets a near level. Those next to the road have all their leaves,

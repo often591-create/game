@@ -177,6 +177,15 @@ void main(){
   c*=.80+.42*fine+.10*p.y;
   a*=.74;frag=vec4(c*a,a);return;
  }
+ if(mat==98u){
+  // Burnt ground: soot that thins outwards in tongues, grey ash in the middle.
+  float r=n.x+.55*(fb(pos.xz*.9)-.5)+.28*(fb(pos.xz*3.1)-.5);
+  float a=n.z*.62*(1.-smoothstep(.30,1.02,r))*(1.-smoothstep(.86,1.,n.x));
+  a*=.72+.42*fb(pos.xz*7.3);
+  vec3 c=mix(vec3(.075,.070,.066)*(1.-.8*night),vec3(.010,.009,.008),smoothstep(.02,.34,r));
+  frag=vec4(c*a,a);
+  return;
+ }
  if(mat==93u){
   // Rubber on the asphalt, thinner towards the edges of the tread.
   float a=n.z*.58*(1.-smoothstep(.55,1.,abs(n.x)));

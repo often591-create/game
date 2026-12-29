@@ -1624,7 +1624,7 @@ struct Renderer {
    }
    const float forward=orbit?std::cos(yaw):1.f;
    eyeY+=view.lift-(camera==2?0.f:.75f*realPitch*follow*forward);
-   eyeY=std::max(eyeY,c.ground(view.x-follow*sa,view.z-follow*ca,view.lift+1.f,1.8f).y+1.15f);
+   {const auto below=c.ground(view.x-follow*sa,view.z-follow*ca,view.lift+1.f,1.8f);eyeY=std::max(eyeY,(below.wet?0.f:below.y)+(below.wet?1.5f:1.15f));} // Never under water.
    shift-=.72f*realPitch*focal*forward;
   }else if(!preview)eyeY+=view.lift*(camera==2?1.f:.7f);
   float Z=view.z-oz-follow*ca,X=view.x-ox-follow*sa;
