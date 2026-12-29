@@ -7,6 +7,10 @@ layout(set=0,binding=0) uniform accelerationStructureEXT city;
 struct Vertex {vec3 p; uint color; vec3 n; uint kind;};
 layout(std430,set=0,binding=1) readonly buffer StaticWorld {Vertex verts[];};
 layout(set=0,binding=6) uniform sampler2D visibleSky;
+// The town as the sun sees it, around the car and as far as one looks.
+layout(constant_id=3) const bool SUNMAP=false;
+layout(set=0,binding=11) uniform sampler2DArrayShadow sunMaps;
+layout(set=0,binding=12,std140) uniform SunView {vec4 right[2],up[2],dir[2],centre[2];} sunView;
 #endif
 layout(push_constant) uniform View {vec4 eye; vec4 lens; vec4 action;vec4 params;vec4 base;vec4 climate;vec4 sunlight;vec4 cycle;} pc;
 layout(location=0) in vec3 pos;
@@ -486,13 +490,29 @@ bool bounce(vec3 start,vec3 dir,uint layer,float near,float far,out vec3 result)
 }
 // The sun is a disc, so an edge blurs with its distance from the ground. One
 // ray per pixel towards a point of the disc, another every frame.
-float shadow(vec3 origin,vec2 disc){
+float shadow(vec3 origin,vec2 disc,uint who,float far){
  rayQueryEXT rq;
  vec3 side=normalize(vec3(sunDir.z,0.,-sunDir.x)+vec3(1e-4,0.,0.));
  vec3 to=normalize(sunDir+side*disc.x+cross(sunDir,side)*disc.y);
- rayQueryInitializeEXT(rq,city,gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,1u,origin,.05,to,186.);
+ rayQueryInitializeEXT(rq,city,gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,who,origin,.05,to,far);
  while(rayQueryProceedEXT(rq)){}
  return rayQueryGetIntersectionTypeEXT(rq,true)==gl_RayQueryCommittedIntersectionNoneEXT?1.:0.;
+}
+// The same question answered by the pictures. Four filtered taps, a little more
+// than a texel apart, give an edge about as soft as that of the sun itself.
+// beyond: only what stands at least so many metres towards the sun counts.
+float pictured(vec3 p,vec3 out_,float beyond){
+ for(int k=0;k<2;k++){
+  if(sunView.centre[k].w<.5)continue;
+  float texel=sunView.right[k].w;vec3 q=p+out_*texel*1.6+sunDir*beyond-sunView.centre[k].xyz;
+  vec2 at=vec2(dot(q,sunView.right[k].xyz),dot(q,sunView.up[k].xyz));
+  if(max(abs(at.x),abs(at.y))>(k==0?.97:.985))continue;
+  float z=.5+dot(q,sunView.dir[k].xyz);at=at*.5+.5;float e=.62/float(textureSize(sunMaps,0).x);
+  float s=0.;
+  for(int i=0;i<4;i++){s+=textureGrad(sunMaps,vec4(at+e*vec2((i&1)==0?-1.:1.,i<2?-1.:1.),sunView.up[k].w,z),vec2(0.),vec2(0.));}
+  return s*.25;
+ }
+ return 1.;
 }
 // The sky is a function of direction alone. A ray that leaves the traced scene
 // often points at sky already integrated for this frame at native resolution.
@@ -599,7 +619,7 @@ void main(){
   if(effect==2){
    bool found=bounce(origin,dir,1u,.045,280.,hit);
    frag=vec4(found?hit:vec3(0.),1.);
-  }else frag=vec4(vec3(shadow(origin,vec2(0.))),1.);
+  }else frag=vec4(vec3(shadow(origin,vec2(0.),1u,186.)),1.);
  }
 #endif
  return;
@@ -724,7 +744,8 @@ void main(){
  // Of every four pixels two trace, on the diagonal. Where they agree the other
  // two see the same; where they do not there is an edge, and those trace too.
  // The four always belong to one triangle, so nothing leaks across an outline.
- bool shaded=edged>0.&&moonlit>.01&&pc.params.x>.5&&d<pc.params.y&&cloudSun>.003&&(road||(highlight>.0&&mat<20u&&mat!=3u));
+ bool mapped=SUNMAP&&sunView.centre[1].w>.5;
+ bool shaded=edged>0.&&moonlit>.01&&pc.params.x>.5&&(d<pc.params.y||mapped&&d<760.)&&cloudSun>.003&&(road||(highlight>.0&&mat<20u&&mat!=3u));
  {
   // Interleaved noise over the disc. Two opposite samples close by, where the
   // eye would catch the grain.
@@ -734,20 +755,26 @@ void main(){
   vec2 disc_=wide*vec2(cos(turn),sin(turn));
   // One traversal in the program: a second copy of it would take registers from
   // every pixel, and with them speed.
-  float direct=2.;bool open_=shaded&&LEAD;
+  // Traced around the car. Beyond it the town is looked up, and the only rays
+  // left are for what moves: a handful of cars, no streets.
+  float far_=mapped?smoothstep(24.,33.,d):0.;bool ask=shaded&&(far_<1.||d<100.);uint who=far_<1.?1u:4u;
+  float direct=2.;bool open_=ask&&LEAD;
   for(int stage_=0;stage_<2;stage_++){
    if(open_){
     direct=0.;int rays_=d<11.?2:1;
-    for(int k=0;k<rays_;k++)direct+=shadow(from,k==0?disc_:-disc_.yx*vec2(1.,-1.));
+    for(int k=0;k<rays_;k++)direct+=shadow(from,k==0?disc_:-disc_.yx*vec2(1.,-1.),who,mapped?62.:186.);
     direct/=float(rays_);
    }
    if(stage_==0){
     float ax=direct+ACROSS.x*dFdxFine(direct),ay=direct+ACROSS.y*dFdyFine(direct);
-    open_=shaded&&!LEAD;
+    open_=ask&&!LEAD;
     if(open_&&ax==ay&&ax>=0.&&ax<=1.){direct=ax;open_=false;}
    }
   }
   if(shaded){
+  if(!ask)direct=1.;
+  // Near by a ray looks for what is close, the picture for the towers behind it.
+  if(mapped)direct=min(direct,far_<1.?mix(pictured(pos,N,60.),pictured(pos,N,0.),far_):mix(pictured(pos,N,0.),1.,smoothstep(600.,750.,d)));
   direct=mix(1.,direct,edged*(pc.sunlight.w<0.?min(1.,moonlit*1.2):1.));
   if(road)roadVisibility*=direct;
   else{highlight*=direct;cloudSun*=direct;}

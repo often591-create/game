@@ -10,7 +10,7 @@ grep -q 'int renderHeight' "$tree/Preview/renderer.cpp" && extra="$extra -DSCALE
 g++ -std=c++17 -O2 -w $extra -I"$out/gen" -I"$here/inc" -I"$tree/Preview" -I"$tree/Source/NeonDrive" "$here/main.cpp" -o "$out/host" -lvulkan -lpthread
 cp "$tree/Preview/assets/clouds.bin" "$out/assets/"; cp "$tree"/Preview/assets/yuzhong*.bin "$out/assets/" 2>/dev/null || true
 cd "$tree/Preview"
-for f in post.vert post.frag street.vert street.frag traffic.frag city.comp light.comp skycopy.frag; do [ -f $f ] && glslc -O $f -o "$out/assets/$f.spv"; done
+for f in post.vert post.frag street.vert street.frag traffic.frag city.comp light.comp skycopy.frag sun.vert; do [ -f $f ] && glslc -O $f -o "$out/assets/$f.spv"; done
 v() { glslc -O "${@:2}" street.frag -o "$out/assets/$1.spv"; }
 r=--target-env=vulkan1.2
 v rt -DRAYS $r; v rt_road -DROAD_ONLY -DRAYS $r; v rt_solid -DSOLID_ONLY -DRAYS $r; v rt_control -DREFLECTION_CONTROL -DRAYS $r

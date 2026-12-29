@@ -30,9 +30,9 @@ try{
                !($ir -match 'NoContraction') -or ($ir -match ' Fma ')){throw "$shader visibility arithmetic"}
         }
         $traces=@($ir -match 'OpRayQueryInitializeKHR').Count
-        # Two samples of the sun's disc, one mirror ray, one for window glass,
+        # One loop over the sun's disc, one mirror ray, one for window glass,
         # and one across the river to the far side of the real city.
-        $expected=switch($shader.Name){'rt.spv'{5} 'rt_road.spv'{4} 'rt_solid.spv'{3} 'rt_control.spv'{2} 'effect_rt.spv'{2} default{0}}
+        $expected=switch($shader.Name){'rt.spv'{4} 'rt_road.spv'{3} 'rt_solid.spv'{2} 'rt_control.spv'{1} 'effect_rt.spv'{2} default{0}}
         if($traces -ne $expected){throw "$shader ray query path"}
         $volume=@($ir -match 'OpTypeImage %float 3D').Count
         if(($shader.Name -in 'rt.spv','rt_road.spv','street.frag.spv','sky.spv','effect.spv') -and !$volume){throw "$shader 3D sampler"}

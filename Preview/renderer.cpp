@@ -251,6 +251,7 @@ struct Renderer {
  SkyHistory previousSky;
  #include "DrawBatch.h"
  #include "LightCache.h"
+ #include "SunMap.h"
  #include "CloudPass.h"
  #include "GlowPass.h"
  Headlights lamps;
@@ -397,7 +398,7 @@ struct Renderer {
   if(!count||count%3||count>Stream::dynamicSlots)throw std::runtime_error("Dynamic geometry");
   // Exclude transparent light sprites, ghosts and the full-screen triangle.
   configure(vehicles,triangles(first,count),count/3,false,vehicleRefit.use(count/3,cut));
-  scene[fixedCount]=instanceFor(vehicles,first);scene[fixedCount].mask=1;
+  scene[fixedCount]=instanceFor(vehicles,first);scene[fixedCount].mask=1|4; // 4: only what moves
   auto* dest=static_cast<unsigned char*>(instances.ptr)+instanceOffset+slot*instanceStride;
   memcpy(dest,scene.data(),sizeof(scene[0])*(fixedCount+1));
   configure(tlas,topGeometry(slot),fixedCount+1,false,sceneRefit.use(fixedCount+1,cut));
@@ -513,9 +514,9 @@ struct Renderer {
   VkPipelineShaderStageCreateInfo stages[2]{};
   for(int j=0;j<2;j++){auto& s=stages[j];s.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;s.module=j?fs:vs;s.pName="main";s.stage=j?VK_SHADER_STAGE_FRAGMENT_BIT:VK_SHADER_STAGE_VERTEX_BIT;}
   const VkBool32 cached=lightCache.ready&&!direct;
-  const VkBool32 constants[3]={cached,cloudPass.ready&&!direct,forCity};
-  const VkSpecializationMapEntry entry[3]={{0,0,sizeof(VkBool32)},{1,sizeof(VkBool32),sizeof(VkBool32)},{2,2*sizeof(VkBool32),sizeof(VkBool32)}};
-  const VkSpecializationInfo special{3,entry,sizeof(constants),constants};
+  const VkBool32 constants[4]={cached,cloudPass.ready&&!direct,forCity,sunMap.ready};
+  const VkSpecializationMapEntry entry[4]={{0,0,sizeof(VkBool32)},{1,sizeof(VkBool32),sizeof(VkBool32)},{2,2*sizeof(VkBool32),sizeof(VkBool32)},{3,3*sizeof(VkBool32),sizeof(VkBool32)}};
+  const VkSpecializationInfo special{4,entry,sizeof(constants),constants};
   if(!post&&!glow&&!depthPass&&kind!=Pass::SkyCopy)stages[1].pSpecializationInfo=&special;
   VkVertexInputBindingDescription bind{0,sizeof(V),VK_VERTEX_INPUT_RATE_VERTEX};
   VkVertexInputAttributeDescription attr[]={{0,0,VK_FORMAT_R32G32B32_SFLOAT,0},{1,0,VK_FORMAT_R32_UINT,12},{2,0,VK_FORMAT_R32G32B32_SFLOAT,16},{3,0,VK_FORMAT_R32_UINT,28}};
@@ -615,7 +616,7 @@ struct Renderer {
   drop(staging);
  }
  void descriptors(){
-  VkDescriptorPoolSize poolSizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,14},{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1},{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1},{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1}};
+  VkDescriptorPoolSize poolSizes[]={{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,15},{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,2},{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1},{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1}};
   VkDescriptorPoolCreateInfo p{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};p.maxSets=3;p.poolSizeCount=rt?4:2;p.pPoolSizes=poolSizes;
   CK(vkCreateDescriptorPool(dev,&p,nullptr,&descPool));
   for(int i=0;i<2;i++){
@@ -633,8 +634,10 @@ struct Renderer {
     {10,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
     {0,VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
     {1,VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
-    {6,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr}};
-   VkDescriptorSetLayoutCreateInfo l{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};l.bindingCount=i?3:accel?11:8;
+    {6,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
+    {11,VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr},
+    {12,VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,1,VK_SHADER_STAGE_FRAGMENT_BIT,nullptr}};
+   VkDescriptorSetLayoutCreateInfo l{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};l.bindingCount=i?3:accel?13:8;
    l.pBindings=bindings;
    CK(vkCreateDescriptorSetLayout(dev,&l,nullptr,&setLayout));
    VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
@@ -664,7 +667,9 @@ struct Renderer {
    VkDescriptorImageInfo skyInfo{sampler,skyImage.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
    VkDescriptorImageInfo historyInfo{cloudSampler,cloudPass.all,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
    VkDescriptorBufferInfo viewInfo{cloudPass.view.b,0,VK_WHOLE_SIZE};
-   VkWriteDescriptorSet writes[11]{};
+   VkDescriptorImageInfo sunInfo{sunMap.sampler,sunMap.all,VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL};
+   VkDescriptorBufferInfo sunBlock{sunMap.data.b,0,sizeof(SunMap::Block)};
+   VkWriteDescriptorSet writes[13]{};
    for(unsigned j=0;j<l.bindingCount;j++){
     auto& w=writes[j];w.sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;w.dstSet=rtSet;
     w.dstBinding=bindings[j].binding;w.descriptorType=bindings[j].descriptorType;w.descriptorCount=1;
@@ -674,6 +679,7 @@ struct Renderer {
    writes[4].pImageInfo=&depthInfo;writes[5].pImageInfo=&shaftInfo;
    writes[6].pImageInfo=&historyInfo;writes[7].pBufferInfo=&viewInfo;
    writes[8].pNext=&as;writes[9].pBufferInfo=&sb;writes[10].pImageInfo=&skyInfo;
+   writes[11].pImageInfo=&sunInfo;writes[12].pBufferInfo=&sunBlock;
    vkUpdateDescriptorSets(dev,l.bindingCount,writes,0,nullptr);
    }
    VkPushConstantRange range{VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(Frame)};
@@ -788,7 +794,7 @@ struct Renderer {
   glows.reserve(32768);
   objects.reserve(128);
   if(rt)acceleration();
-  uploadClouds();initCloudImages();initGlowImage();descriptors();
+  uploadClouds();initCloudImages();initGlowImage();if(rt)initSunMap();descriptors();
   initCloudPipelines();initGlowPipelines();
   pipe=pipeline(Pass::Surface);screen=pipeline(Pass::Post);decal=pipeline(Pass::Glow);
   if(rt){
@@ -1349,7 +1355,7 @@ struct Renderer {
   }
   if(!touring&&sim.real()&&!distantReady){syncPrevious();loadSkyline();changed=true;}
   if(touring)distantReady=false;
-  if(changed)cityPlan.reset(cache.live);
+  if(changed){cityPlan.reset(cache.live);sunMap.revision++;}
   if(sim.regionX!=lastRX||sim.regionZ!=lastRZ){
    lastRX=sim.regionX;lastRZ=sim.regionZ;
    __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Region (%lld, %lld) %s at %.2f m, %.1f km/h, tiles=%zu",
@@ -1706,6 +1712,7 @@ struct Renderer {
   const bool early=rt&&rays&&!preview&&!reference;
   sample[slot].early=early;
   if(!preview&&!reference)refreshLight(constants.sunlight,constants.cycle[1]);
+  if(rt&&rays)refreshSunMap(constants.sunlight,constants.eye[0],real?view.lift:0.f,constants.eye[2],constants.eye[3],ox,oz,!preview&&!touring&&!reference);
   // Benchmark A marches every pixel; everything else reads the sky dome.
   updateClouds(constants,skyTime,!preview&&!reference);
   const VkPipeline visibleSky=reference&&skyDirect?skyDirect:skyPipe;
@@ -1994,7 +2001,7 @@ struct Renderer {
    for(auto p:{spare.pipe,spare.ray,spare.road,spare.solid,spare.control,spare.sky,spare.skyBase,spare.march})vkDestroyPipeline(dev,p,nullptr);
    for(auto p:{skyPipe,probePipe,rayProbe,baseSkyPipe})vkDestroyPipeline(dev,p,nullptr);
    for(auto p:{roadPipe,solidPipe,controlPipe,skyCopy,rayDirect,skyDirect,surfaceDirect,baseDirect})vkDestroyPipeline(dev,p,nullptr);
-   destroyLightCache();
+   destroyLightCache();if(rt)destroySunMap();
    destroyCloudPass();destroyGlowPass();
    vkDestroyFramebuffer(dev,skyFb,nullptr);
    for(auto p:{skyFirstPass,skyLastPass,shadePass,shadeStorePass})vkDestroyRenderPass(dev,p,nullptr);
