@@ -125,6 +125,13 @@ struct City {
  void index(){
   bx=int((X1()-x0)/Bucket)+1;bz=int((Z1()-z0)/Bucket)+1;
   segs.assign(size_t(bx)*bz,{});walls.assign(size_t(bx)*bz,{});
+  // The Liberation Monument stands on steps 8.6 m around its middle. The outline
+  // in the data is that of the whole place, and nothing visible is there.
+  for(const auto& b:buildings)if(b.style()==5&&b.corners>0){
+   float x=0,z=0,r=0;for(int k=0;k<b.corners;k++){x+=corners[b.corner+k][0]/b.corners;z+=corners[b.corner+k][1]/b.corners;}
+   for(int k=0;k<b.corners;k++)r=std::max(r,std::hypot(corners[b.corner+k][0]-x,corners[b.corner+k][1]-z));
+   if(r>8.6f)for(int k=0;k<b.corners;k++){auto& q=corners[b.corner+k];q[0]=x+(q[0]-x)*8.6f/r;q[1]=z+(q[1]-z)*8.6f/r;}
+  }
   for(size_t i=0;i<edges.size();i++)for(int k=0;k+1<edges[i].count;k++){
    const auto& a=at(edges[i],k);const auto& b=at(edges[i],k+1);
    spread(segs,Seg{int(i),k},a.x,a.z,b.x,b.z,edges[i].width*.5f+verge(edges[i])+1.f);

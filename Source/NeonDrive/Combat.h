@@ -16,7 +16,7 @@ struct Shard {float x=0,y=0,z=0,vx=0,vy=0,vz=0,a=0,b=0,va=0,vb=0,w=0,h=0,d=0,lif
 std::array<Shard,40> shards{};uint32_t broken=0;
 // Lamps and trees by the streets of the real city, listed by the renderer.
 // The game breaks them, the picture lets them fall.
-struct Stand {float x=0,y=0,z=0,r=.1f,size=1;bool tree=false,gone=false;float wear=0,dx=0,dz=1,push=0;};
+struct Stand {float x=0,y=0,z=0,r=.1f,size=1;bool tree=false,gone=false;float wear=0,dx=0,dz=1,push=0,lean=0;};
 std::vector<Stand>* stands=nullptr;
 static constexpr float Tough=10.f; // Rounds a car takes.
 // Walls that gave way. In the coordinates of the picture, on the face of the
@@ -229,6 +229,8 @@ void standing(){
   }else{
    const float back=end?L-std::abs(f):W-std::abs(r);sx-=nx*back;sz-=nz*back;x=float(sx);z=float(sz);
    if(into>1.5f)knock(into,nx,nz,true,false,what);touchX=touchZ=1e9f;
+   // Leaning on it with the engine brings it down after half a second.
+   if(end&&pressing&&(t.lean+=1.f/60)>.5f){snap(t,nx,nz,4.f,20.f);continue;}
    if(into>0){const float ax=vX-nx*into*1.08f,az=vZ-nz*into*1.08f;body.u=ax*s+az*c;body.w=(ax*c-az*s)*.6f;speed=body.u;if(!end)scraping=body.pace()>4.f;}
   }
  }

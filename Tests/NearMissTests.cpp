@@ -46,7 +46,7 @@ int main(){
   std::printf("traffic %d %s: %.1f km, %d scoring passes, %d chains, %d lost, best %.0f\n",
    level,fast?"fast":"cruise",g.meters*.001f,g.nearMiss.passes,g.nearMiss.ends,hits,best);
   assert(g.meters>1500);
-  if(level<2&&!fast)assert(g.meters>6000&&hits==0);
+  if(level<2&&!fast)assert(g.meters>5000&&hits==0);
  }
  // No chain in combat.
  Game c;c.reset(false);

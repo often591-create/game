@@ -1209,23 +1209,6 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    circle(c,x+13,26,3,tint);
    type(c,clockValue,x+47,30,15,white,strong,Paint.Align.CENTER);
    text(c,period+(s[35]>0?"  ·  自動":"  ·  固定"),x+45.5f,44,10,tint,false,true);
-   if(waiting&&!showStats){
-    key(c,"城鄉選景",x,56,88,37,0xff543829,gold);key(c,armed?"戰鬥 開":"戰鬥 關",x+94,56,86,37,armed?0xff5a1f1f:slate,armed?0xffff8a7a:white);
-    key(c,pads.moved()?"按鍵 自訂":"按鍵配置",x,96,88,25,slate,cyan);key(c,CARS[ghost],x+94,96,86,25,ghost>0?0xff164a4d:slate,ghost>0?cyan:white);
-    key(c,touring()?"更換路線":"線上路線  ↗",x,124,88,37,0xee104955,cyan);
-    key(c,"區間計時",x+93,124,87,37,0xff49352b,gold);
-    key(c,"車庫",x,167,54,37,0xff56edd0,dark);key(c,"改裝",x+58,167,54,37,0xff4a3a1c,gold);
-    key(c,soundOn?"聲浪 開":"聲浪 關",x+117,167,63,37,slate,soundOn?white:gray);
-    rect(c,x,208,95,25,glass,6);
-    type(c,Garage.NAME[drivingCar],x+47.5f,224,10,white,strong,Paint.Align.CENTER);
-    key(c,fragile?"車損 開":"車損 關",x+101,208,79,25,fragile?0xff5a3a1c:slate,fragile?gold:white);
-    key(c,"400 m 衝刺",x,237,95,37,0xff30374a,gold);
-    key(c,"拍照",x+101,237,79,37,slate,white);
-    key(c,"風景 "+album.count()+"/32",x,280,86,37,0xed16494d,cyan);
-    key(c,"行車日記",x+92,280,88,37,0xed16494d,gold);
-    key(c,freeDrive?"轉向 自由":"轉向 自動",x,323,95,33,slate,freeDrive?cyan:white);
-    key(c,coDriver?"副駕 開":"副駕 關",x+101,323,79,33,slate,coDriver?gold:white);
-   }
   }
   void openClock(){
    fromDrive=!paused&&s[8]==0;hold();clockOpen=true;consumed=true;
@@ -1304,117 +1287,131 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     return;
    }
   }
+  // The start and pause screen: one large button, four pages of at most eight
+  // tiles. Every tile names one thing and, on the right, how it stands.
+  static final String[] TAB={"玩法","車輛","設定","紀錄"};
+  static final int T_EVENTS=0,T_WAR=1,T_PLACES=2,T_ROUTE=3,T_TIMED=4,T_SPRINT=5,T_ATLAS=6,T_PHOTO=7,T_GARAGE=8,T_TUNE=9,T_HARM=10,T_STEER=11,T_FLOW=12,T_GHOST=13,T_VOICE=14,T_ENGINE=15,
+   T_SKY=16,T_HOUR=17,T_RATE=18,T_SHARP=19,T_RAYS=20,T_KEYS=21,T_DIARY=22,T_VIEWS=23,T_LOG=24,T_POWER=25,T_TEST_A=26,T_TEST_B=27;
+  static final int[][] PAGE={{T_EVENTS,T_WAR,T_PLACES,T_ROUTE,T_TIMED,T_SPRINT,T_ATLAS,T_PHOTO},{T_GARAGE,T_TUNE,T_HARM,T_STEER,T_FLOW,T_GHOST,T_ENGINE,T_VOICE},{T_SKY,T_HOUR,T_RATE,T_SHARP,T_RAYS,T_KEYS},{T_DIARY,T_VIEWS,T_LOG,T_POWER,T_TEST_A,T_TEST_B}};
+  int tab=0;
+  int openDailies(){int left=0;for(int i=0;i<3;i++)if(events.daily(i))left++;return left;}
+  void tile(Canvas c,int id,float x,float y){
+   String name="",now=null;int tint=cyan;
+   switch(id){
+    case T_EVENTS:name="賽事";if(openDailies()>0)now="今日 "+openDailies();tint=gold;break;
+    case T_WAR:name="戰鬥模式";now=armed?"開":"關";tint=armed?0xffff8a7a:gray;break;
+    case T_PLACES:name="去哪裡";break;
+    case T_ROUTE:name=touring()?"更換路線":"線上路線";break;
+    case T_TIMED:name="區間計時";break;
+    case T_SPRINT:name="400 m 衝刺";break;
+    case T_ATLAS:name=touring()?"從頭出發":"地圖";break;
+    case T_PHOTO:name="拍照";break;
+    case T_GARAGE:name="車庫";break;
+    case T_TUNE:name="改裝";break;
+    case T_HARM:name="車輛損傷";now=fragile?"開":"關";tint=fragile?cyan:gray;break;
+    case T_STEER:name="轉向";now=freeDrive?"自由":"自動";break;
+    case T_FLOW:{int m=trafficMode();name="車流";now=TRAFFIC[m]+" "+maxCars();tint=m==3?gold:cyan;break;}
+    case T_GHOST:name="其他車";now=ghost==0?"撞得到":ghost==1?"可穿過":"不出現";tint=ghost>0?gold:cyan;break;
+    case T_ENGINE:name="引擎聲";now=soundOn?"開":"關";tint=soundOn?cyan:gray;break;
+    case T_VOICE:name="副駕說話";now=coDriver?"開":"關";tint=coDriver?cyan:gray;break;
+    case T_SKY:name="天氣";now=WEATHER[(int)clamp(s[25],0,3)];break;
+    case T_HOUR:name="時間";now=clockValue;tint=s[35]>0?cyan:gold;break;
+    case T_RATE:name="幀率上限";now=capIndex==0?"不限":Integer.toString(CAPS[capIndex]);break;
+    case T_SHARP:{name="畫質";String q=quality();now=q.substring(q.indexOf('·')+1).trim();break;}
+    case T_RAYS:name="光追";now=s[10]>0?s[9]>1?"全開":s[9]>0?"反射":"關":"不支援";tint=s[10]>0&&s[9]>0?cyan:gray;break;
+    case T_KEYS:name="按鍵配置";now=pads.moved()?"自訂":null;break;
+    case T_DIARY:name="行車日記";break;
+    case T_VIEWS:name="風景";now=album.count()+"/32";break;
+    case T_LOG:name="效能紀錄";now=reports.kept()+" 筆";break;
+    case T_POWER:name="測功耗";now="5 分鐘";tint=gray;break;
+    case T_TEST_A:name="效能基準";break;
+    case T_TEST_B:name="實景測試";break;
+   }
+   rect(c,x,y,128,36,slate,8);
+   type(c,name,x+11,y+22.5f,13,white,strong,Paint.Align.LEFT);
+   type(c,now==null?"›":now,x+118,y+22.5f,now==null?15:11.5f,now==null?gray:tint,now==null?face:strong,Paint.Align.RIGHT);
+  }
   void menu(Canvas c){
-   boolean free=s[7]>0,end=s[8]!=0;
+   boolean end=s[8]!=0,two=touring()||inEvent()||s[7]<=0;
    c.save();c.translate(26,H/2-169);
    rect(c,0,0,298,338,0xe0091423,17);
-   rect(c,18,18,23,3,cyan,1.5f);
-   type(c,"NEON  /  DRIVE",48,24,13,cyan,bold,Paint.Align.LEFT);
-   type(c,touring()?"道路巡遊":free?"自由駕駛":"城市戰鬥",280,24,12,white,face,Paint.Align.RIGHT);
-   String title=touring()?(s[41]>0?"已抵達終點":"道路巡遊"):end?(s[8]>0?"空域已肅清":"車輛受損"):intro?"夜弦飛馳  ·  無界":"已暫停";
-   type(c,title,16,64,intro?29:32,white,strong,Paint.Align.LEFT);
-   String sub=touring()?activeLabel+"   ·   "+distance(s[40]):end?"擊落 "+(int)s[6]+" / 10     里程 "+distance(s[5]):
-     intro?bestChain>0?"最高連擊  "+score(bestChain)+" 分   ·   全天候動態車流":"每區 10,000 km²   ·   全天候動態車流":
-     district+"    ·    "+(s[30]>0?"環線巡航":zone())+"    ·    "+distance(s[5]);
-   text(c,sub,18,91,12,gray,false,false);
-   key(c,touring()&&s[41]>0?"再跑一次":end?"再次挑戰":intro?"自由駕駛":"繼續",17,114,128,44,cyan,dark);
-   boolean busy=inEvent();
-   key(c,touring()?"返回無界":busy?"放棄賽事":free?"賽事":"自由兜風",153,114,128,44,!touring()&&free&&!busy?0xff4a3a1c:slate,!touring()&&free&&!busy?gold:white);
-   if(free&&!busy&&!touring()){int left=0;for(int i=0;i<3;i++)if(events.daily(i))left++;if(left>0)circle(c,272,122,4,red);}
-   key(c,touring()?"從頭出發":end?"擊落 10 架無人機":"無界圖冊",17,167,128,38,slate,end?gray:gold);
-   int mode=trafficMode();
-   type(c,Board.cash(wallet.money),280,64,14,gold,strong,Paint.Align.RIGHT);
-   key(c,"車流  "+TRAFFIC[mode]+"  ≤ "+maxCars(),153,167,128,38,slate,mode==3?gold:white);
-   key(c,"天氣  ·  "+WEATHER[(int)clamp(s[25],0,3)],17,212,128,36,slate,white);
-   key(c,capIndex==0?"幀率  ·  浮動":"上限  "+CAPS[capIndex]+" FPS",153,212,128,36,slate,white);
-   key(c,s[10]>0?(s[9]>1?"光追 · 反射陰影":s[9]>0?"光追 · 反射":"光追 · 關"):"光追不可用",17,254,128,36,slate,s[10]>0?white:gray);
-   key(c,"基準 A",153,254,50,36,slate,white);key(c,"實測 B",207,254,74,36,slate,white);
-   key(c,quality(),17,296,128,32,slate,cyan);
-   key(c,"測功耗  ·  5 分鐘",153,296,128,32,slate,white);c.restore();
+   String title=touring()?(s[41]>0?"已抵達終點":"道路巡遊"):end?(s[8]>0?"空域已肅清":"車輛受損"):intro?"夜弦飛馳":"已暫停";
+   type(c,title,17,40,27,white,strong,Paint.Align.LEFT);
+   type(c,Board.cash(wallet.money),281,38,15,gold,strong,Paint.Align.RIGHT);
+   String sub=touring()?activeLabel+"   ·   "+distance(s[40]):end?"擊落 "+(int)s[6]+" / 10   ·   "+distance(s[5]):
+     Garage.NAME[drivingCar]+(intro?bestChain>0?"   ·   最高連擊 "+score(bestChain):"":"   ·   "+(s[30]>0?"環線巡航":zone())+"   ·   "+distance(s[5]));
+   text(c,sub,18,63,11.5f,gray,false,false);
+   key(c,touring()&&s[41]>0?"再跑一次":end?"再次挑戰":intro?"出發":"繼續",17,76,two?128:264,42,cyan,dark);
+   if(two)key(c,touring()?"返回無界":inEvent()?"放棄賽事":"自由兜風",153,76,128,42,slate,white);
+   for(int i=0;i<4;i++){
+    type(c,TAB[i],17+33+66*i,147,13.5f,i==tab?white:gray,i==tab?strong:face,Paint.Align.CENTER);
+    if(i==tab)rect(c,17+18+66*i,155,30,2.5f,cyan,1.2f);
+    if(i==0&&s[7]>0&&!inEvent()&&!touring()&&openDailies()>0)circle(c,17+52,136,3,red);
+   }
+   rect(c,17,157.5f,264,1,0x334f6a86,0);
+   for(int i=0;i<PAGE[tab].length;i++)tile(c,PAGE[tab][i],17+136*(i&1),170+40*(i>>1));
+   c.restore();
   }
   long today(){return java.time.LocalDate.now().toEpochDay();}
-  void menuInput(float x,float y){
-   if(!showStats&&x>=W-251&&x<=W-71&&y>=323&&y<=357){
-    if(x>=W-153){
-     coDriver=!coDriver;getSharedPreferences("drive",0).edit().putBoolean("coDriver",coDriver).apply();
-     remarkEnd=0;message(coDriver?"副駕上車了，偶爾說一句":"副駕先不說話");
-     return;
-    }
-    freeDrive=!freeDrive;getSharedPreferences("drive",0).edit().putBoolean("steerFree",freeDrive).apply();
-    message(freeDrive?"完全自己打方向，路口不會自動轉":"自動沿著路開  ·  路口前鬆開加速、按住方向半秒才會轉彎");
-    return;
-   }
-   if(!showStats&&x>=W-251&&x<=W-71&&y>=95&&y<=122){
-    if(x<W-160){arranging=consumed=true;return;}
-    ghost=(ghost+1)%3;getSharedPreferences("drive",0).edit().putInt("ghost",ghost).apply();
-    message(ghost==0?"路上的車撞得到":ghost==1?"直接從車子中間穿過去，不會撞、不減速":"整條路都是你的");return;
-   }
-   if(!showStats&&x>=W-152&&x<=W-71&&y>204&&y<237){
-    fragile=!fragile;getSharedPreferences("drive",0).edit().putBoolean("fragile",fragile).apply();
-    message(fragile?"會撞壞  ·  凹陷、冒煙、沒力，進車庫就修好":"怎麼撞都不會壞");return;
-   }
-   if(!showStats&&x>=W-251&&x<=W-71&&y>=56&&y<=93){
-    if(x>=W-160){
+  void keep(String name,boolean on){getSharedPreferences("drive",0).edit().putBoolean(name,on).apply();}
+  void press(int id){
+   switch(id){
+    case T_EVENTS:
+     if(touring())message("先返回無界");else if(inEvent())message("先結束這場賽事");
+     else{if(s[7]<=0)command.set(2);hold();events.show(today());consumed=true;}return;
+    case T_WAR:
      if(inEvent())message("先結束這場賽事");
-     else{armed=!armed;if(s[7]<=0)command.set(2);message(armed?"武器上膛  ·  機槍連射，火箭會炸飛一片":"武器收起來了");}
-     return;
-    }
-    hold();pickingStop=true;return;
+     else{armed=!armed;if(s[7]<=0)command.set(2);message(armed?"武器上膛  ·  機槍連射，火箭會炸飛一片":"武器收起來了");}return;
+    case T_PLACES:hold();pickingStop=true;return;
+    case T_ROUTE:RouteDialog.show(Main.this,Main.this::startTrip);return;
+    case T_TIMED:hold();pickingStage=true;return;
+    case T_SPRINT:startSprint(0);return;
+    case T_ATLAS:if(touring()){command.set(35);paused=false;}else if(s[8]==0)openMap();return;
+    case T_PHOTO:openPhoto();return;
+    case T_GARAGE:openGarage();return;
+    case T_TUNE:openGarage();tuning.open=true;return;
+    case T_HARM:fragile=!fragile;keep("fragile",fragile);message(fragile?"會撞壞  ·  凹陷、冒煙、沒力，進車庫就修好":"怎麼撞都不會壞");return;
+    case T_STEER:freeDrive=!freeDrive;keep("steerFree",freeDrive);
+     message(freeDrive?"完全自己打方向，路口不會自動轉":"自動沿著路開  ·  路口前鬆開加速、按住方向半秒才會轉彎");return;
+    case T_FLOW:command.set(8);message("點按切換  ·  稀疏 / 一般 / 密集 / 塞車");return;
+    case T_GHOST:ghost=(ghost+1)%3;getSharedPreferences("drive",0).edit().putInt("ghost",ghost).apply();
+     message(ghost==0?"路上的車撞得到":ghost==1?"直接從車子中間穿過去，不會撞、不減速":"整條路都是你的");return;
+    case T_ENGINE:soundOn=!soundOn;keep("sound",soundOn);return;
+    case T_VOICE:coDriver=!coDriver;keep("coDriver",coDriver);remarkEnd=0;message(coDriver?"副駕上車了，偶爾說一句":"副駕先不說話");return;
+    case T_SKY:command.set(7);return;
+    case T_HOUR:openClock();return;
+    case T_RATE:capIndex=(capIndex+1)%CAPS.length;getSharedPreferences("drive",0).edit().putInt("fpsCap",capIndex).apply();
+     message(capIndex==0?"不限幀率，最耗電、最容易發熱":capIndex==1?"60 FPS，建議設定":"僅調整幀率上限，畫質與光追維持原設定");return;
+    case T_SHARP:qualityIndex=(sceneSize()+1)%RENDER_HEIGHTS.length;eased=0;easing=false;
+     getSharedPreferences("drive",0).edit().putInt("quality",qualityIndex).apply();
+     message(qualityIndex==0?"原生解析度，最清晰、最吃效能":qualityIndex==3?"最順、最省電，遠處會比較糊":"場景以較低解析度算圖再放大，介面維持原生");return;
+    case T_RAYS:if(s[10]>0)command.set(4);else message("裝置或驅動程式未提供所需的 Vulkan 光追擴充功能");return;
+    case T_KEYS:arranging=consumed=true;return;
+    case T_DIARY:hold();remember();diary.show();consumed=true;return;
+    case T_VIEWS:hold();album.open((int)s[SHOT_PERIOD]);albumOpen=consumed=true;return;
+    case T_LOG:hold();reports.menu(Main.this);return;
+    case T_POWER:startPowerTest();return;
+    case T_TEST_A:case T_TEST_B:
+     referenceTest=id==T_TEST_A;camera=0;buttons=0;steering=0;command.set(5);navigating=false;intro=false;paused=false;noticeEnd=0;
    }
-   if(!showStats&&x>=W-251&&x<=W-71&&y>=280&&y<=317){
-    hold();
-    if(x>=W-162){remember();diary.show();consumed=true;}
-    else{album.open((int)s[SHOT_PERIOD]);albumOpen=consumed=true;}
-    return;
-   }
-   if(!showStats&&x>=W-251&&x<=W-71&&y>=237&&y<=274){
-    if(x<W-153)startSprint(0);else openPhoto();
-    return;
-   }
-   if(!showStats&&x>=W-251&&x<=W-71&&y>=167&&y<=204){
-    if(x<W-136){openGarage();if(x>=W-195)tuning.open=true;}
-    else{soundOn=!soundOn;getSharedPreferences("drive",0).edit().putBoolean("sound",soundOn).apply();}
-    return;
-   }
-   if(!showStats&&x>=W-251&&x<=W-71&&y>=124&&y<=161){
-    if(x<W-160)RouteDialog.show(Main.this,Main.this::startTrip);
-    else{hold();pickingStage=true;}
-    return;
-   }
+  }
+  void menuInput(float x,float y){
    x-=26;y-=H/2-169;
-   if(x<17||x>281)return;
-   boolean left=x<149;
-   if(y>=114&&y<=158){
-    if(touring()&&!left){hold();command.set(34);return;}
+   if(x<13||x>285||y<0||y>338)return;
+   if(y>=74&&y<=120){
+    if((touring()||inEvent()||s[7]<=0)&&x>=149){
+     if(touring()){hold();command.set(34);return;}
+     if(inEvent()){leaveEvent();message("已放棄賽事");}
+     else{command.set(2);navigating=false;}
+    }
     else if(touring()&&s[41]>0)command.set(35);
-    else if(!left&&inEvent()){leaveEvent();message("已放棄賽事");}
-    else if(!left&&s[7]>0){hold();events.show(today());consumed=true;return;}
-    else if(!left){command.set(2);navigating=false;}
     else if(s[8]!=0)command.set(1);
     intro=false;paused=false;buttons=0;steering=0;noticeEnd=0;
     hintEnd=SystemClock.elapsedRealtime()+4700;
-   }else if(y>=167&&y<=205){
-    if(!left){command.set(8);message("點按切換  ·  稀疏 / 一般 / 密集 / 塞車");}
-    else if(touring()){command.set(35);paused=false;}
-    else if(s[8]==0)openMap();
-   }
-   else if(y>=212&&y<=248){
-    if(left)command.set(7);
-    else{
-     capIndex=(capIndex+1)%CAPS.length;
-     getSharedPreferences("drive",0).edit().putInt("fpsCap",capIndex).apply();
-     message(capIndex==0?"不限幀率，最耗電、最容易發熱":capIndex==1?"60 FPS，建議設定":"僅調整幀率上限，畫質與光追維持原設定");
-    }
-   }
-   else if(y>=254&&y<=290){
-    if(left){if(s[10]>0)command.set(4);else message("裝置或驅動程式未提供所需的 Vulkan 光追擴充功能");}
-    else{referenceTest=x<205;camera=0;buttons=0;steering=0;command.set(5);navigating=false;intro=false;paused=false;noticeEnd=0;}
-   }
-   else if(y>=296&&y<=328&&!left)startPowerTest();
-   else if(y>=296&&y<=328){
-    qualityIndex=(sceneSize()+1)%RENDER_HEIGHTS.length;eased=0;easing=false;
-    getSharedPreferences("drive",0).edit().putInt("quality",qualityIndex).apply();
-    message(qualityIndex==0?"原生解析度，最清晰、最吃效能":qualityIndex==3?"最順、最省電，遠處會比較糊":"場景以較低解析度算圖再放大，介面維持原生");
+   }else if(y>=126&&y<=162){tab=(int)clamp((x-17)/66,0,3);invalidate();}
+   else if(y>=168){
+    int row=(int)((y-168)/40),i=row*2+(x<149?0:1);
+    if(row<4&&i<PAGE[tab].length)press(PAGE[tab][i]);
    }
   }
   void startPowerTest(){

@@ -1560,7 +1560,7 @@ struct Renderer {
    if(vertices.size()+f.mesh.size()+60000<size_t(Stream::dynamicSlots))
     Felled::draw(f,post,ox+cache.live.dx(cell),oz+cache.live.dz(cell),vertices);
   }
-  if(real)toppled.draw(extras,24000);
+  if(real)toppled.draw(extras,24000,view.x-9.8f*sa,view.z-9.8f*ca,sa,ca);
   // People fill whatever the cars leave free in this frame's buffer.
   if(!preview&&!touring&&sim.cruise&&!measured){
    size_t bent=0;for(int k=0;k<shown;k++)bent+=view.cars[visible[k].id].marked&&visible[k].range2<8100.f;
@@ -1740,7 +1740,7 @@ struct Renderer {
   if(!preview&&!reference)refreshLight(constants.sunlight,constants.cycle[1]);
   auto& choice=choices[real];const auto& others=pictures[real];
   const bool able=rt&&rays&&others[0].ray&&others[1].ray&&!preview&&!touring&&!reference;
-  const int looked=choice.turn(able,!paused&&!photo&&sim.speed>3.f);
+  const int looked=choice.turn(able,!paused&&!photo);
   const bool contest=able&&choice.counts()&&!recorded[slot];
   auto duelStamp=[&](unsigned i){if(contest)vkCmdWriteTimestamp(cb,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,duelClock,slot*3+i);};
   if(contest){vkCmdResetQueryPool(cb,duelClock,slot*3,3);duelSide[slot]=int(real)*4+looked;}

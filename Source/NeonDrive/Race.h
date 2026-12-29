@@ -15,7 +15,7 @@ struct Race {
  struct Gate {float x,z,dir,at;int turn;};           // turn: the next one ahead
  struct Pose {float x,z,dir,bend;};
  struct Rival {
-  float at=0,speed=0,side=2,aim=2,wide=0,done=0,skill=1,dirty=0,yaw=0;int model=1;bool braking=false;
+  float at=0,speed=0,side=Game::Inner,aim=Game::Inner,wide=0,done=0,skill=1,dirty=0,yaw=0;int model=1;bool braking=false;
  };
  int kind=None,state=Idle,legs=0,gates=0,next=0,laps=1,rivals=0,medal=0,place=0,tier=0;
  uint32_t seed=0;
@@ -126,19 +126,19 @@ struct Race {
    // Go round slower cars, or wait behind them.
    const Pose p=pose(r.at,r.side);const float u=std::sin(p.dir),v=std::cos(p.dir);
    bool busy[2]={false,false};float gap[2]={1e6f,1e6f},pace[2]={0,0};
-   static constexpr float lanes[2]={2.f,6.f};
+   static constexpr float lanes[2]={Game::Inner,Game::Outer};
    for(int i=0;i<g->slots;i++){
     const auto& e=g->cars[i];if(e.type)continue;
     const float X=e.x-p.x,Z=e.z-p.z,along=X*u+Z*v,side=X*v-Z*u+r.side;
     if(along<-7||along>14.f+r.speed*1.5f)continue;
     for(int k=0;k<2;k++)if(std::abs(side-lanes[k])<2.4f&&along<gap[k]){busy[k]=true;gap[k]=along;pace[k]=e.speed*std::cos(e.dir-p.dir);}
    }
-   const int now=r.aim>4.f?1:0;
+   const int now=r.aim>4.6f?1:0;
    if(corner>30.f&&busy[now]&&gap[1-now]>gap[now]+12.f)r.aim=lanes[1-now];
    const int in=r.side>4.f?1:0;
    if(busy[in]&&gap[in]>0)top=std::min(top,std::max(0.f,pace[in])+std::max(0.f,gap[in]-7.f)*.9f);
   }
-  if(turn&&corner<90.f&&corner>5.f)r.aim=turn>0?2.f:6.f;  // Out wide before a corner.
+  if(turn&&corner<90.f&&corner>5.f)r.aim=turn>0?Game::Inner:Game::Outer;  // Out wide before a corner.
   r.braking=r.speed>top+.6f;
   const float was=r.speed;
   r.speed=r.braking?std::max(top,r.speed-stop*dt):std::min(top,r.speed+(pull(car,r.speed,dt)-r.speed)*(.90f+.10f*r.skill));
@@ -162,13 +162,13 @@ struct Race {
   const int blocks=k==Versus?9+2*tier:k==Delivery?8+tier:7+tier;
   if(!lay(city,routed()?std::min(blocks,18):3)){kind=None;return false;}
   g.cruise=true;g.setTraffic(k==Passing?2:k==Versus?0:1);
-  const Pose p=pose(58.f,k==Versus?6.f:2.f);
+  const Pose p=pose(58.f,k==Versus?Game::Outer:Game::Inner);
   g.teleport(p.x,p.z,p.dir,0,0);g.model=model;g.speed=0;g.parked=true;
   clearGrid(g);
   if(routed()){par=ideal(model);}
   if(k==Versus){
    rivals=3;Rng r{number*77u+5u};
-   static constexpr float at[]={58.f,68.f,68.f},side[]={2.f,6.f,2.f};
+   static constexpr float at[]={58.f,68.f,68.f},side[]={Game::Inner,Game::Outer,Game::Inner};
    for(int i=0;i<3;i++){
     auto& c=rival[i];c.at=at[i];c.side=c.aim=side[i];
     c.skill=.80f+.045f*tier+.045f*i;
@@ -254,7 +254,7 @@ private:
  static void apart(Rival& r,Rival& o,float dt){
   const float along=o.at-r.at,side=o.side-r.side;
   if(std::abs(along)>6.5f||std::abs(side)>2.2f)return;
-  if(along>0){r.speed=std::max(0.f,r.speed-18.f*dt);if(std::abs(side)<.5f)r.aim=r.side>4?2.f:6.f;}
+  if(along>0){r.speed=std::max(0.f,r.speed-18.f*dt);if(std::abs(side)<.5f)r.aim=r.side>4.6f?Game::Inner:Game::Outer;}
   else o.speed=std::max(0.f,o.speed-18.f*dt);
  }
  void touch(Game& g,Rival& r){

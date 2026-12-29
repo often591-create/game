@@ -17,7 +17,10 @@ struct Chassis {
  float u=0,w=0,r=0;
  float input=0,lock=0;
  // For the sound, smoke and display: how far each axle is past its grip.
- bool sliding=false;float calm=0,push=0;
+ bool sliding=false;float calm=0;
+ // The slide: to which side, how deep the player has asked for it, how fast
+ // the angle is changing, and how long it has lasted.
+ float side=0,depth=0,swing=0,held=0;
  float slipFront=0,slipRear=0,ax=0,ay=0,spinning=0;
 
  float pace()const{return std::hypot(u,w);}
@@ -34,6 +37,38 @@ struct Chassis {
  // the slip at which the front tyres peak. More would only scrub.
  float travel()const{return std::min(.56f,.115f+base*1.1f*rubber*grip()/std::max(1.f,u*u));}
 
+ // Largest angle of a slide, and the angle up to which it is steady.
+ static constexpr float Deep=.76f,Steady=.56f;
+ // A tap on the handbrake with the wheel turned starts a slide. From then on
+ // the wheel sets its depth: held into the bend the tail comes out further,
+ // let go the car straightens within a second or two, turned against it at once,
+ // and with another tap it swings over to the other side. Nose and path are
+ // guided separately, so an angle can be kept for as long as one likes.
+ void drift(float h,float steer,float thrust,float brake,bool hand){
+  const float into=input*side,v=pace(),A=grip()*1.1f*rubber;held+=h;
+  const bool gas=thrust>.5f,against=into<-.18f;
+  // What the player asks for. It builds up and fades in human time.
+  const float ask=against?0.f:into>.12f?.36f+.34f*std::min(1.f,into)*std::min(1.f,held*1.1f)+(hand?.10f:0.f):0.f;
+  depth+=limit(ask-depth,-(against?1.9f:.62f)*h,(held<.45f?2.1f:.75f)*h);
+  const float want=-side*std::min(Deep,depth),beta=v>1.f?std::atan2(w,std::max(.1f,u)):0.f;
+  // A soft spring from the present angle to the wanted one: no snap, no wobble.
+  swing+=h*((want-beta)*34.f-swing*10.6f);swing=limit(swing,-2.6f,2.6f);
+  // The path bends towards the inside, more the further the wheel is turned.
+  // It straightens together with the car once the wheel is let go.
+  const float hold=(.44f+.40f*limit(into,-.6f,1.f)+.22f*std::min(1.f,std::abs(beta)/.5f))*std::min(1.f,std::max(0.f,into)+std::abs(beta)/.45f);
+  const float bendRate=side*limit(A*hold/std::max(v,9.f),0.f,1.15f);
+  // Sliding costs speed, the engine gives most of it back.
+  const float scrub=1.6f+7.5f*std::abs(beta)*std::abs(beta)+(hand?2.2f:0.f)+(gas?0.f:2.6f)+brake*.8f;
+  const float next=std::max(0.f,v+h*(std::min(thrust,9.f)*(1.05f-.75f*std::abs(beta))-scrub));
+  const float angle_=beta+h*swing;
+  ax=(next-v)/h;ay=bendRate*v;u=next*std::cos(angle_);w=next*std::sin(angle_);
+  r=limit(bendRate-swing,-3.2f,3.2f);
+  // The front wheels point where the car is going, as an opposite lock.
+  lock=limit(beta*.92f+input*.10f,-.62f,.62f);
+  slipFront=.55f+.5f*std::abs(beta);slipRear=1.05f+2.3f*std::abs(beta)+(hand?.5f:0.f);spinning=gas||hand?1.f:.4f;
+  const bool straight=std::abs(beta)<.085f&&depth<.16f;calm=straight||next<5.f?calm+h:0.f;
+  if((calm>.10f&&held>.35f)||next<4.f){sliding=false;side=depth=swing=calm=0;}
+ }
  // thrust: engine acceleration at the wheels. brake: demanded deceleration.
  void tick(float dt,float steer,float thrust,float brake,bool hand){
   const int steps=std::clamp(int(std::ceil(dt/.0022f)),1,24);
@@ -53,13 +88,12 @@ private:
   const float slide=sliding?limit((std::abs(beta)-.05f)/.12f,0.f,1.f):0.f;
   lock=limit(input*travel()*(1.f-.25f*slide)+beta*.86f*slide,-.62f,.62f);
   // Only the handbrake starts a slide. Without it the rear tyres hold.
-  // A short pull is enough: the first third of a second carries the tail out
-  // even when the lever is let go again.
-  if(hand&&u>6.f&&std::abs(input)>.12f){if(!sliding)push=.34f;sliding=true;calm=0;}
-  else if(sliding){
-   calm=std::abs(beta)<.07f||u<4.f?calm+h:0.f;
-   if(calm>.2f&&push<=0)sliding=false;
+  if(hand&&u>7.f&&std::abs(input)>.12f){
+   const float way=input<0?-1.f:1.f;
+   if(!sliding){sliding=true;side=way;depth=std::abs(beta);swing=-r*.35f;held=calm=0;}
+   else if(way!=side&&steer*side<0){side=way;held=0;depth=.12f;} // Over to the other side.
   }
+  if(sliding){drift(h,steer,thrust,brake,hand);return;}
   const float share=drive[std::clamp(car,0,15)];
   const float moving=limit(u*5.f,-1.f,1.f);
   float along=thrust-moving*(brake+(hand?5.5f:0.f));
@@ -75,7 +109,7 @@ private:
   // open, so a drift is held with the pedal and ended by lifting off.
   const float held=!sliding?1.32f:1.f-hold*std::max(.42f,share)*slide*(engine>.5f?std::abs(input):0.f);
   const float gripF=A*loadF*left(engine*(1.f-share)+brake*.60f,loadF);
-  const float gripR=A*loadR*(hand||push>0?.32f:1.f)*left(engine*share*(1.f-.65f*slide*(1.f-std::abs(input)))+brake*.36f,loadR)*1.045f*held;
+  const float gripR=A*loadR*(hand?.32f:1.f)*left(engine*share*(1.f-.65f*slide*(1.f-std::abs(input)))+brake*.36f,loadR)*1.045f*held;
   const float forward=std::max(v,3.f);
   const float alphaF=std::atan2(w+front*r,forward)-(u<0?-lock:lock);
   const float alphaR=std::atan2(w-rear*r,forward);
@@ -87,7 +121,6 @@ private:
   // Damping. It grows with the slide, and a wall of it stops a full spin.
   turn-=r*(sliding?.9f+1.5f*slide:1.8f);
   if(std::abs(beta)>.68f)turn+=(std::abs(beta)-.68f)*std::copysign(32.f,beta);
-  if(push>0){push-=h;if(std::abs(beta)<.52f)turn+=std::copysign(8.5f*std::min(1.f,v/15.f),input);}
   if(!sliding&&std::abs(beta)>.11f&&v>8.f)turn+=(std::abs(beta)-.11f)*std::copysign(60.f,beta);
   const float before=u;
   u+=h*(ax+w*r);w+=h*(ay-before*r);r+=h*turn;

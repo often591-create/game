@@ -2,7 +2,16 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.63（開發中，尚未發布）
+## 原生 Vulkan 0.64（開發中，尚未發布）
+
+- 手煞車甩尾重做：輕點起漂，按住方向維持約四十度，放開自行回正，反打立即收尾，再點手煞車可換邊。
+- 車流行駛在車道正中（中心線起 2.3 與 6.95 公尺）。
+- 雨滴落在積水上改為向外擴散的波紋，只有迎光面發亮；人行道同樣適用，夜間只計算看得清楚的距離。
+- 影子：手機實測全光追 27.6 毫秒、遠影查圖 16.8 毫秒。查圖版現在約二十公尺外完全不追蹤光線，車與人另有每幀更新的小圖。另加測減少反射光線的第三種畫法，僅供量測；`probeShaftMs`、`probeShadowMs`、`probeCloudMs` 依序為三者耗時。首次未採用查圖時，之後最多再量兩次。
+- 開始與暫停畫面改為單一面板：繼續，以及玩法、車輛、設定、紀錄四個分頁。
+- 修正解放碑周圍看不見的牆、頂住樹幹五秒不動、樹遮住鏡頭與車之間。
+
+## 原生 Vulkan 0.63
 
 - 效能紀錄自動存在手機：每約十秒一行，最多兩小時，連同異常結束原因。點右上角 FPS →「效能紀錄 · 分享」可把檔案傳給任何 app 或複製文字，不需要電腦、帳號或連線。遊戲本身不會主動上傳；可暫停記錄或清除。原本的電腦自動回傳移到同一選單。
 

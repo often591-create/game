@@ -54,9 +54,12 @@ struct Toppled {
   }
   while(!falling.empty()&&falling.front().age>14.f)falling.erase(falling.begin());
  }
- void draw(std::vector<V>& out,size_t room)const{
+ // eyeX, eyeZ, s, c: the camera and where it looks. What fell between it and
+ // the car is left out, like standing trees in Visibility.h.
+ void draw(std::vector<V>& out,size_t room,float eyeX,float eyeZ,float sa,float ca)const{
   for(size_t k=falling.size();k-->0;){
-   const auto& f=falling[k];if(out.size()+f.mesh.size()>room)break;
+   const auto& f=falling[k];{const float X=f.x-eyeX,Z=f.z-eyeZ,on=X*sa+Z*ca;if(on>-8.f&&on<9.4f&&std::abs(X*ca-Z*sa)<4.2f)continue;}
+   if(out.size()+f.mesh.size()>room)break;
    const float s=std::sin(f.angle),c=std::cos(f.angle),sink=std::max(0.f,f.age-11.f)*.5f;
    for(V v:f.mesh){
     // Turned about its foot, in the plane it falls in.

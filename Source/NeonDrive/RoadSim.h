@@ -368,7 +368,9 @@ struct Game {
  // tarmac. Tiny corrections between simulation ticks do not accumulate.
  // Corners follow a racing line: line up on the outside, pass the kerb, run
  // out wide. The wide arc is what lets a car keep its cruising speed.
- float turnLane()const{return onRing?3.f:turn>0?2.f:6.f;}
+ // Middle of the two lanes between the painted lines at 0.15, 4.5 and 9.45 m.
+ static constexpr float Inner=2.3f,Outer=6.95f;
+ float turnLane()const{return onRing?3.f:turn>0?Inner:Outer;}
  float arcStart()const{
   float off,a,half,wide;
   roadAt(x,z,off,a,half,regionX,regionZ);
@@ -558,7 +560,7 @@ struct Game {
  bool seedRush(int i,float dx,float dz){
   if(junction<39||junction>120||WorldDetail::district(x,z,regionX,regionZ)<0)return false;
   Entity car;car.type=0;car.dir=track;
-  float lane=(i&1)?6.f:2.f;
+  float lane=(i&1)?Outer:Inner;
   // Vary the number waiting at the stop line as well as distant slots.
   int load=targetCars(), rows=std::max(1,(load+12)/24);
   int waiting=4*rows, moving=4*std::max(1,(load+16)/32);
@@ -606,10 +608,10 @@ struct Game {
    // turns right on a six-metre radius and the far one crosses straight.
    float sign=(i/5)%2?-1.f:1.f;
    float dist=17+((i/5)%6)*11.f;
-   float X=exitX-sign*(dz*dist+dx*2),Z=exitZ+sign*(dx*dist-dz*2);
+   float X=exitX-sign*(dz*dist+dx*Inner),Z=exitZ+sign*(dx*dist-dz*Inner);
    if(clearSpot(i,X,Z)){
     e.x=X;e.z=Z;e.type=0;e.crossing=true;e.dir=rad(track+sign*Quarter);
-    e.lane=e.target=2;e.speed=e.desired=e.pace=10.f+float(i%7);
+    e.lane=e.target=Inner;e.speed=e.desired=e.pace=10.f+float(i%7);
     if((i/5)%2==0){e.untilTurn=dist-8;e.turnLeft=Quarter;}
     return;
    }
@@ -618,9 +620,10 @@ struct Game {
   if(!type&&i%10==2&&speed<42)d=loose?-72.f-(i%15):-16.f-(i%25);
   if(!type&&!initial&&d>0)d=246.f+54.f*rng.next();
   for(int tries=0;tries<12;tries++){
-   float lane=std::floor(rng.next()*4)*4.f-6;
-   if(i==0&&clock==0)lane=-6;
-   if(d<0)lane=i==2?6.f:2.f;
+   static constexpr float lanes[4]={-Outer,-Inner,Inner,Outer};
+   float lane=lanes[std::min(3,int(rng.next()*4))];
+   if(i==0&&clock==0)lane=-Outer;
+   if(d<0)lane=i==2?Outer:Inner;
    float sign=lane<0&&!type?-1.f:1.f;
    float X=x+dx*d+dz*(lane-offset),Z=z+dz*d-dx*(lane-offset);
    if(type?drivable(X,Z,regionX,regionZ):clearSpot(i,X,Z)){
@@ -1185,7 +1188,7 @@ struct Game {
   if(((frame+i)&7u)==0){
    float stop=stopLine(e.x,e.z,u*sign,v*sign);
    float pace=std::min(e.desired,std::sqrt(9.f*stop));
-   float next=sign*(std::abs(e.target)>4?2.f:6.f);
+   float next=sign*(std::abs(e.target)>4?Inner:Outer);
    bool blocked=false,room=true;
    e.urgent=0;
    for(int j=0;j<activeCount();j++){
@@ -1247,7 +1250,7 @@ struct Game {
    e.untilTurn-=len;e.turnLeft-=delta;e.dir=rad(e.dir+delta);
    if(e.turnLeft<=0){
     e.crossing=false;
-    if(u*dx+v*dz<0){e.dir=rad(e.dir+RoadPi);e.speed=-e.speed;e.lane=-2;e.target=-2;}
+    if(u*dx+v*dz<0){e.dir=rad(e.dir+RoadPi);e.speed=-e.speed;e.lane=e.target=-Inner;}
    }
   }
  }
@@ -1384,7 +1387,7 @@ struct Game {
  float laneKeeping()const{
   const float dx=std::sin(track),dz=std::cos(track);
   float room[2]={400.f,400.f};bool blocked[2]={false,false};
-  static constexpr float lanes[2]={2.f,6.f};
+  static constexpr float lanes[2]={Inner,Outer};
   for(int i=0;i<slots;i++){
    const auto& e=cars[i];if(e.type)continue;
    const float X=e.x-x,Z=e.z-z,ahead=X*dx+Z*dz,lane=X*dz-Z*dx+offset;
@@ -1393,7 +1396,7 @@ struct Game {
     if(ahead>-9.f&&ahead<9.f)blocked[k]=true;
    }
   }
-  const int now=offset>4.f?1:0,other=1-now;
+  const int now=offset>4.6f?1:0,other=1-now;
   const int want=room[now]<70.f&&room[other]>room[now]+15.f&&!blocked[other]?other:now;
   return sat((lanes[want]-offset)*.5f,-.39f,.39f);
  }
