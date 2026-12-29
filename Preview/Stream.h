@@ -10,7 +10,7 @@
 #include <stdexcept>
 namespace Stream {
 constexpr int base[]={0,18,50,162};
-constexpr int boxes[]={2300,480,260};
+constexpr int boxes[]={2800,480,260};
 constexpr int tileVerts(int lod){return boxes[lod]*36;}
 constexpr int first(int lod){return lod?first(lod-1)+(base[lod]-base[lod-1])*tileVerts(lod-1):0;}
 constexpr int mobileStart=first(3);
@@ -60,6 +60,13 @@ inline int grid(float p){return int(std::floor(p/width));}
 inline int nextGrid(float p,int old){
  return (p>=old*width-9.f&&p<(old+1)*width+9.f)?old:grid(p);
 }
+// How much of a mesh is traced and drawn from anywhere. Levels of detail that
+// are only drawn at their own distance come after it, marked above the kind.
+template<typename Mesh> auto shared(const Mesh& v,int)->decltype(v[0].kind>>8,uint32_t()){
+ for(size_t i=0;i<v.size();i+=3)if(v[i].kind&0x500u)return uint32_t(i);
+ return uint32_t(v.size());
+}
+template<typename Mesh> uint32_t shared(const Mesh& v,long){return uint32_t(v.size());}
 template<typename Vertex> struct Cache {
  using Mesh=std::vector<Vertex>;
  using Builder=void (*)(const TileRef&,Mesh&);
@@ -81,7 +88,7 @@ template<typename Vertex> struct Cache {
    if(ref.count)continue;
    Mesh v;fill(ref,v);
    if(v.size()>size_t(tileVerts(ref.lod))||v.empty()||v.size()%3!=0)throw std::runtime_error("Invalid tile geometry");
-   ref.count=uint32_t(v.size());
+   ref.count=shared(v,0);
    job.writes.emplace_back(i,std::move(v));
   }
   return job;
@@ -110,7 +117,7 @@ template<typename Vertex> struct Cache {
   while(job.cursor<job.writes.size()){
    auto& entry=job.writes[job.cursor];auto& ref=job.view.chunks[entry.first];
    if(!cold&&((ref.lod==0&&close)||sent>=14500))return false;
-   copy(ref,entry.second);sent+=ref.count;close+=ref.lod==0;job.cursor++;
+   copy(ref,entry.second);sent+=entry.second.size();close+=ref.lod==0;job.cursor++;
   }
   live=std::move(job.view);pending.reset();return true;
  }

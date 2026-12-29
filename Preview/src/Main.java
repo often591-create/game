@@ -49,6 +49,10 @@ public class Main extends Activity implements SurfaceHolder.Callback {
  static final int[] RENDER_HEIGHTS={0,1260,1080};
  static final String[] QUALITY={"畫質  ·  原生","畫質  ·  1.5K 超分","畫質  ·  1080P 超分"};
  volatile int qualityIndex=1;
+ // How far the scene size was lowered for this drive because frames were slow.
+ // Never stored, and off for the session once the player picks a size himself.
+ volatile int eased=0;volatile boolean easing=true;
+ int sceneSize(){return Math.min(RENDER_HEIGHTS.length-1,qualityIndex+eased);}
  static final String[] STOPS={"都會商店街","階梯樓群","紅瓦小鎮","水田穀倉","山麓果園","夕照農場"};
  static final String[] STOP_TIME={"19:30","14:00","08:00","11:00","15:30","17:33"};
  static final int RUN_SOLO=36,RUN_BACK=RUN_SOLO+5,RUN_ARM=RUN_BACK+1,POWER_RUN=53,POWER_END=54;
@@ -215,7 +219,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    int failures=0;
    while(running&&target.isValid()){
     // Benchmark A is the native control whatever the setting is.
-    final int built=referenceTest&&(status[14]>0||command.get()==5)?0:RENDER_HEIGHTS[qualityIndex];
+    final int built=referenceTest&&(status[14]>0||command.get()==5)?0:RENDER_HEIGHTS[sceneSize()];
     long p=create(target,getAssets(),pipelineStore,built);
     if(p==0){error="無法啟動 Vulkan，請確認裝置支持 Vulkan 1.1";hud.postInvalidate();break;}
     gpu=model(p);
@@ -224,11 +228,12 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     long lastChange=0;
     int good=0;
     boolean resize=false;
+    long slowFrom=0;int slowFrames=0;
     try{
      while(running&&target.isValid()){
       if(!visible){SystemClock.sleep(30);continue;}
       // A new scene size rebuilds the renderer; the drive resumes from the session.
-      if(built!=(referenceTest&&(status[14]>0||command.get()==5)?0:RENDER_HEIGHTS[qualityIndex])){resize=true;break;}
+      if(built!=(referenceTest&&(status[14]>0||command.get()==5)?0:RENDER_HEIGHTS[sceneSize()])){resize=true;break;}
       long now=System.nanoTime();
       int cap=CAPS[capIndex];
       if(cap!=requested){
@@ -278,6 +283,12 @@ public class Main extends Activity implements SurfaceHolder.Callback {
       // Only consecutive failures mean the device cannot continue.
       if(++good==300)failures=0;
       measuring=status[14]==1;
+      // Ten seconds of plain driving below 48 frames: a smaller scene first.
+      if(paused||preview||still||measuring||powerTest.active||!easing||status[14]!=0||cap>0&&cap<60||cmd!=0){slowFrom=now;slowFrames=0;}
+      else if(++slowFrames>0&&now-slowFrom>=10000000000L){
+       float rate=slowFrames*1e9f/(now-slowFrom);slowFrom=now;slowFrames=0;
+       if(rate<48&&sceneSize()<RENDER_HEIGHTS.length-1){eased++;hud.post(()->hud.message("幀數偏低，這次先改用"+(sceneSize()==1?" 1.5K ":" 1080P ")+"算圖（設定可改回）"));}
+      }
       benchLog.sample(this,status);
       if(reports.enabled()){
        boolean active=visible&&!paused&&!still&&!preview&&status[8]==0&&status[FINISH]<=0&&status[ST_RESULT]<=0&&status[14]!=2;
@@ -1259,7 +1270,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    key(c,capIndex==0?"幀率  ·  浮動":"上限  "+CAPS[capIndex]+" FPS",153,212,128,36,slate,white);
    key(c,s[10]>0?(s[9]>1?"光追 · 反射陰影":s[9]>0?"光追 · 反射":"光追 · 關"):"光追不可用",17,254,128,36,slate,s[10]>0?white:gray);
    key(c,"基準 A",153,254,50,36,slate,white);key(c,"實測 B",207,254,74,36,slate,white);
-   key(c,QUALITY[qualityIndex],17,296,128,32,slate,cyan);
+   key(c,QUALITY[sceneSize()],17,296,128,32,slate,cyan);
    key(c,"測功耗  ·  5 分鐘",153,296,128,32,slate,white);c.restore();
   }
   long today(){return java.time.LocalDate.now().toEpochDay();}
@@ -1333,7 +1344,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    }
    else if(y>=296&&y<=328&&!left)startPowerTest();
    else if(y>=296&&y<=328){
-    qualityIndex=(qualityIndex+1)%RENDER_HEIGHTS.length;
+    qualityIndex=(sceneSize()+1)%RENDER_HEIGHTS.length;eased=0;easing=false;
     getSharedPreferences("drive",0).edit().putInt("quality",qualityIndex).apply();
     message(qualityIndex==0?"原生解析度，最清晰、最吃效能":"場景以較低解析度算圖再放大，介面維持原生");
    }

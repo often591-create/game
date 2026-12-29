@@ -2,11 +2,14 @@
 #include "DriveVertex.h"
 #include "DrawPlan.h"
 #include <algorithm>
+#include <cstdlib>
 
 namespace ND {
 // Only the raster draw list changes. Keep the vertex stream and all offsets
 // intact for BLAS construction, reflection hit lookups and shadows.
 struct Visibility {
+ // See levelled() in RealMesh.h.
+ struct Level {static constexpr uint32_t Near=0x100,Mid=0x200,Far=0x400,Foot=0x800;};
  struct Bounds {
   float x0,y0,z0,x1,y1,z1;
   static Bounds of(const V* p,unsigned n){
@@ -31,25 +34,62 @@ struct Visibility {
  }
  struct Mesh {
   static constexpr unsigned step=72;
-  struct Block { Bounds bounds; unsigned vertices; Material family; };
+  // near and far: the distance range, from the foot at x and z, at which a
+  // level of detail is drawn. Everything else is drawn at any distance.
+  struct Block { Bounds bounds; unsigned vertices; Material family; float x=0,z=0,near=0,far=0; };
+  // An upright wall of a building in the real city, at any angle, and whether
+  // it goes on from the wall before it.
+  struct Panel { float x0,z0,x1,z1,low,high; bool joined; };
+  static constexpr float Fine=46.f,Coarse=125.f;
   std::vector<Block> blocks;
   std::vector<Bounds> walls;
+  std::vector<Panel> panels;
   unsigned size=0;
+  // Which levels each tree got before its tile was full.
+  std::vector<std::array<float,3>> held;
+  bool has(float x,float z,uint32_t level)const{
+   const std::array<float,3> key{x,z,float(level)};return std::binary_search(held.begin(),held.end(),key);
+  }
+  void levels(const std::vector<V>& v,unsigned all){
+   held.clear();for(unsigned i=size;i<all;i+=3)if(v[i].kind&Level::Foot)held.push_back({v[i].x,v[i].z,float(v[i].kind&(Level::Near|Level::Far))});
+   std::sort(held.begin(),held.end());
+  }
   void build(const std::vector<V>& v){
-   blocks.clear();walls.clear();
-   size=unsigned(v.size());
+   blocks.clear();walls.clear();panels.clear();
+   size=unsigned(v.size());const unsigned all=size;
+   for(unsigned i=0;i<all;i+=3)if(v[i].kind&(Level::Near|Level::Far)){size=i;break;}
+   levels(v,all);
    // Flat material is taken from the provoking vertex. Never split a triangle.
-   for(unsigned i=0;i<size;){
-    Material family=material(v[i].kind);
+   const V* foot=nullptr;
+   for(unsigned i=0;i<all;){
+    const uint32_t level=v[i].kind&(Level::Near|Level::Mid|Level::Far);
+    if(v[i].kind&Level::Foot)foot=&v[i];
+    Material family=material(v[i].kind&0xff);
     unsigned end=i+3;
-    while(end<size&&end<i+step&&material(v[end].kind)==family)end+=3;
-    end=std::min(end,size);
-    blocks.push_back({Bounds::of(v.data()+i,end-i),end-i,family});
+    while(end<all&&end!=size&&end<i+step&&material(v[end].kind&0xff)==family&&(v[end].kind&0xf00)==level)end+=3;
+    end=std::min(end,all);
+    const bool empty=(v[i].kind&Level::Foot)&&end>i+3;
+    Block b{Bounds::of(v.data()+i+(empty?3:0),end-i-(empty?3:0)),end-i,family};
+    if(level&&foot){
+     b.x=foot->x;b.z=foot->z;const bool fine=has(b.x,b.z,Level::Near),coarse=has(b.x,b.z,Level::Far);
+     b.near=level==Level::Mid?fine?Fine:0.f:level==Level::Far?Coarse:0.f;
+     b.far=level==Level::Mid?coarse?Coarse:1e9f:level==Level::Near?Fine:1e9f;
+    }
+    blocks.push_back(b);
     i=end;
+   }
+   // The walls of houses: two triangles between two upright edges.
+   for(unsigned i=0;i+5<size;i+=3){
+    const V* p=v.data()+i;if(p->kind!=35||p[3].kind!=35)continue;
+    if(p[0].x!=p[1].x||p[0].z!=p[1].z||p[2].x!=p[5].x||p[2].z!=p[5].z||p[0].x!=p[3].x||p[0].y!=p[3].y||p[0].z!=p[3].z||
+       p[2].x!=p[4].x||p[2].y!=p[4].y||p[2].z!=p[4].z||p[1].y!=p[2].y||p[0].y!=p[5].y)continue;
+    Panel q{p[0].x,p[0].z,p[2].x,p[2].z,p[0].y,p[1].y,false};
+    if(!panels.empty()){const auto& o=panels.back();q.joined=o.x1==q.x0&&o.z1==q.z0&&o.low==q.low&&o.high==q.high;}
+    panels.push_back(q);i+=3;
    }
    // Only accept exact opaque rectangles with the two triangles emitted
    // by Mesh.h. Never infer coverage from a building's bounding box.
-   for(size_t i=0;i+5<v.size();i+=3){
+   for(size_t i=0;i+5<size;i+=3){
     const V* p=v.data()+i;
     if(p->kind>1||p[0].x!=p[3].x||p[0].y!=p[3].y||p[0].z!=p[3].z||
        p[2].x!=p[4].x||p[2].y!=p[4].y||p[2].z!=p[4].z)continue;
@@ -79,7 +119,86 @@ struct Visibility {
  unsigned wallCount=0,count=0,outside=0,hidden=0;
  std::array<DrawPlan::Command,limit> commands{};
  std::array<Material,limit> families{};
- void begin(){wallCount=count=outside=hidden=0;}
+ void begin(){wallCount=count=outside=hidden=0;screened=false;}
+ // A coarse picture of the nearest house walls. A cell only counts when one
+ // front covers all of it, and holds the furthest point of that front, so what
+ // is found behind it cannot be seen. Neighbouring walls of a house are drawn
+ // as one, or every corner would leave a slit.
+ static constexpr int Columns=256,Rows=96;
+ std::array<float,Columns*Rows> front{};bool screened=false;
+ std::vector<Mesh::Panel> strip;
+ void screens(const View& v,const Mesh& mesh,float tx,float tz){
+  if(mesh.panels.empty())return;
+#ifdef HOST_VIEW
+  if(std::getenv("OPEN"))return;
+#endif
+  if(!screened){screened=true;front.fill(0);}
+  size_t i=0;const size_t n=mesh.panels.size();
+  while(i<n){
+   // One house: a closed ring of joined walls. Then its runs that face us.
+   size_t end=i+1;while(end<n&&mesh.panels[end].joined)end++;
+   strip.clear();
+   for(size_t k=i;k<end;k++){
+    auto q=mesh.panels[k];q.x0+=tx-v.x;q.x1+=tx-v.x;q.z0+=tz-v.z;q.z1+=tz-v.z;
+    // Corners run clockwise from above: outside is to the left of the wall.
+    const bool faces=(q.z1-q.z0)*q.x0-(q.x1-q.x0)*q.z0>0;
+    if(!faces){run(v);continue;}
+    strip.push_back(q);
+   }
+   run(v);i=end;
+  }
+ }
+ void run(const View& v){
+  if(strip.empty())return;
+  const float low=strip[0].low-v.y,high=strip[0].high-v.y;const size_t n=strip.size();
+  // Along the run: the ratio across the screen and one over the depth.
+  struct P {float u,w;};static thread_local std::vector<P> line;line.clear();
+  auto flush=[&]{
+   if(line.size()>1){
+    if(line.front().u>line.back().u)std::reverse(line.begin(),line.end());
+    const float scale=Columns/(2*v.horizontal);
+    const float a=(line.front().u+v.horizontal)*scale,b=(line.back().u+v.horizontal)*scale;
+    const int c0=std::max(0,int(std::ceil(a+.02f))),c1=std::min(Columns,int(std::floor(b-.02f)));size_t k=0;
+    auto at=[&](float u,size_t& s){while(s+2<line.size()&&line[s+1].u<u)s++;const auto& p=line[s];const auto& q=line[s+1];return p.w+(q.w-p.w)*sat((u-p.u)/std::max(1e-6f,q.u-p.u),0.f,1.f);};
+    for(int c=c0;c<c1;c++){
+     const float u0=c/scale-v.horizontal,u1=(c+1)/scale-v.horizontal;
+     float w0=at(u0,k),w1=w0;size_t m=k;const float e=at(u1,m);w0=std::min(w0,e);w1=std::max(w1,e);
+     for(size_t s=k+1;s<=m;s++){w0=std::min(w0,line[s].w);w1=std::max(w1,line[s].w);}
+     const float top=high*(high>0?w0:w1),bottom=low*(low>0?w1:w0);
+     const float step=(v.up+v.down)/Rows;
+     const int r0=std::max(0,int(std::ceil((bottom+v.down)/step+.02f))),r1=std::min(Rows,int(std::floor((top+v.down)/step-.02f)));
+     for(int r=r0;r<r1;r++){float& f=front[size_t(c)*Rows+r];f=std::max(f,w0);}
+    }
+   }
+   line.clear();
+  };
+  constexpr float Clip=1.f;
+  for(size_t i=0;i<n;i++){
+   const auto& q=strip[i];
+   float d0=q.x0*v.sa+q.z0*v.ca,s0=q.x0*v.ca-q.z0*v.sa,d1=q.x1*v.sa+q.z1*v.ca,s1=q.x1*v.ca-q.z1*v.sa;
+   if(d0<Clip&&d1<Clip){flush();continue;}
+   const bool in=d0>=Clip,out=d1>=Clip;
+   if(!in){flush();const float t=(Clip-d0)/(d1-d0);s0+=t*(s1-s0);d0=Clip;}
+   if(!out){const float t=(Clip-d1)/(d0-d1);s1+=t*(s0-s1);d1=Clip;}
+   if(line.empty())line.push_back({s0/d0,1/d0});
+   line.push_back({s1/d1,1/d1});
+   if(!out)flush();
+  }
+  flush();strip.clear();
+ }
+ // Whether a box in camera space lies behind the walls everywhere it shows.
+ bool behind(const View& v,float near,float far,float left,float right,float low,float high)const{
+  if(!screened||near<4.f)return false;
+  const float scale=Columns/(2*v.horizontal),step=(v.up+v.down)/Rows,w=1.f/(near-.35f);
+  const float u0=std::min(left/near,left/far),u1=std::max(right/near,right/far),h0=std::min(low/near,low/far),h1=std::max(high/near,high/far);
+  const int c0=std::max(0,int(std::floor((u0+v.horizontal)*scale-.02f))),c1=std::min(Columns-1,int(std::floor((u1+v.horizontal)*scale+.02f)));
+  const int r0=std::max(0,int(std::floor((h0+v.down)/step-.02f))),r1=std::min(Rows-1,int(std::floor((h1+v.down)/step+.02f)));
+  if(c0>c1||r0>r1)return false;
+  // The top is where most things stick out, so look there first.
+  for(int c=c0;c<=c1;c++)if(front[size_t(c)*Rows+r1]<=w)return false;
+  for(int c=c0;c<=c1;c++)for(int r=r0;r<r1;r++)if(front[size_t(c)*Rows+r]<=w)return false;
+  return true;
+ }
  // The projection of a vertical rectangle is a trapezoid. Intersect
  // both upright edges' Y intervals to get a strictly interior rectangle.
  void cover(const View& v,const Bounds& b,float tx,float tz){
@@ -128,7 +247,7 @@ struct Visibility {
    if(near>r.back+4.f&&left>std::max(r.left*near,r.left*far)&&right<std::min(r.right*near,r.right*far)&&
       low>std::max(r.bottom*near,r.bottom*far)&&high<std::min(r.top*near,r.top*far))return Hidden;
   }
-  return Keep;
+  return behind(v,near,far,left,right,low,high)?Hidden:Keep;
  }
  bool append(Result result,unsigned first,unsigned vertices,unsigned instance=0,Material family=Mixed){
   if(result==Outside){outside+=vertices;return true;}
@@ -147,6 +266,10 @@ struct Visibility {
   if(mesh.size!=d.vertexCount)return false;
   unsigned i=0;
   for(auto& b:mesh.blocks){
+   if(b.far>0){
+    const float x=b.x+tx-v.x,z=b.z+tz-v.z,d=x*x+z*z;
+    if(d<b.near*b.near||d>=b.far*b.far){i+=b.vertices;continue;}
+   }
    if(!append(classify(v,b.bounds,tx,tz),d.firstVertex+i,b.vertices,d.firstInstance,b.family))return false;
    i+=b.vertices;
   }

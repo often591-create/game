@@ -1,12 +1,15 @@
 // The real Chongqing: data, levels, budgets of the drawn tiles, and driving.
 #include "../Preview/Mesh.h"
 #include "../Preview/Skyline.h"
+#include "../Preview/Visibility.h"
 #include "../Source/NeonDrive/CarMotion.h"
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <map>
+#include <array>
 using namespace ND;
 #define CHECK(x) do{if(!(x)){std::printf("FAILED line %d: %s\n",__LINE__,#x);std::exit(1);}}while(0)
 static constexpr float H=1/60.f;
@@ -62,22 +65,56 @@ int main(){
  auto& far=Real::skyline();far.build(c,130000);CHECK(far.verts.size()<331200&&far.water>100000&&far.water<far.verts.size());
  uint32_t next=0;for(const auto& q:far.cells){CHECK(q.first==next);next+=q.count;}CHECK(next==far.water);
  std::printf("largest tiles %zu %zu %zu, skyline %zu\n",most[0],most[1],most[2],far.verts.size());
+ // What is left out behind walls really is behind a wall: follow the line of
+ // sight to every corner of it. Trees show exactly one level at any distance.
+ {
+  size_t hidden=0,shown=0,lines=0,trees=0;auto fine=std::make_unique<Visibility>();
+  for(int n=0;n<26;n++){
+   const auto& q=Real::Places[n%13];const float x=q[0]+(n>12?37.f:0.f),z=q[1]-(n>12?21.f:0.f),y=c.ground(x,z,q[3]+40.f).y+3.2f,yaw=q[2]+(n>12?1.9f:0.f);
+   const int cx=Stream::grid(x),cz=Stream::grid(z);const Visibility::View view{x-cx*250.f,y,z-cz*250.f,yaw,1.69f,2.22f,0};fine->begin();
+   std::vector<Visibility::Mesh> all;std::vector<std::vector<V>> raw;std::vector<std::array<float,2>> at;
+   for(int j=-3;j<=3;j++)for(int i=-3;i<=3;i++){const int r=std::max(std::abs(i),std::abs(j));std::vector<V> v;Real::mesh({cx+i,cz+j,r<2?0:r<3?1:2},v);all.emplace_back();all.back().build(v);CHECK(all.back().size==Stream::shared(v,0));raw.push_back(std::move(v));at.push_back({i*250.f,j*250.f});}
+   for(size_t t=0;t<all.size();t++)fine->screens(view,all[t],at[t][0],at[t][1]);
+   for(size_t t=0;t<all.size();t++){
+    unsigned first=0;std::map<std::array<float,2>,std::array<int,3>> seen;
+    for(const auto& b:all[t].blocks){
+     const unsigned from=first;first+=b.vertices;
+     if(b.far>0){auto& k=seen[{b.x,b.z}];const float probe[3]={20.f,90.f,300.f};for(int w=0;w<3;w++)if(probe[w]>=b.near&&probe[w]<b.far&&!w==!(b.near==0&&b.far<100))k[w]=1;else if(probe[w]>=b.near&&probe[w]<b.far)k[w]=1;}
+     const auto seenAs=fine->classify(view,b.bounds,at[t][0],at[t][1]);if(seenAs!=Visibility::Hidden){shown+=b.vertices;continue;}
+     hidden+=b.vertices;
+     for(unsigned k=from;k<first;k+=17){
+      const V& v=raw[t][k];const float ax=view.x,az=view.z,bx=v.x+at[t][0],bz=v.z+at[t][1],dx=bx-ax,dz=bz-az;
+      const float depth=dx*view.sa+dz*view.ca,side=dx*view.ca-dz*view.sa;if(depth<=0||std::abs(side)>depth*view.horizontal||v.y-y>depth*view.up||v.y-y<-depth*view.down)continue;
+      bool wall=false;for(size_t u=0;u<all.size()&&!wall;u++)for(const auto& w:all[u].panels){
+       const float px=w.x0+at[u][0]-ax,pz=w.z0+at[u][1]-az,ex=w.x1-w.x0,ez=w.z1-w.z0,den=dx*ez-dz*ex;if(std::abs(den)<1e-6f)continue;
+       const float s_=(px*ez-pz*ex)/den,o=(px*dz-pz*dx)/den;if(s_<=0||s_>1.001f||o<-.002f||o>1.002f)continue;
+       const float h=y+(v.y-y)*s_;if(h>=w.low-.05f&&h<=w.high+.05f){wall=true;break;}}
+      lines++;CHECK(wall);
+     }
+    }
+    for(const auto& k:seen){trees++;CHECK(k.second[0]&&k.second[1]&&k.second[2]);}
+   }
+  }
+  std::printf("behind walls: %zu vertices left out, %zu kept, %zu lines of sight, %zu trees\n",hidden,shown,lines,trees);CHECK(hidden>300000&&lines>10000&&trees>2000);
+ }
  // Two minutes each with drivers who keep to the road and some who do not.
- double metres=0;int help=0,careful=0;
+ double metres=0;int help=0,careful=0,jolts=0;
  for(int seed=0;seed<12;seed++){
   auto g=std::make_unique<Game>();g->reset();g->cruise=true;g->loose=true;g->trafficLevel=1+seed%3;g->model=seed%16;Rng r{uint32_t(seed*771+5)};g->teleport(-5200+r.next()*9200,-2800+r.next()*6000,r.next()*6.28f,Real::Region,0);
-  CarMotion m;float s=0;const bool road=seed%3!=0;
+  CarMotion m;float s=0,rise=0;const bool road=seed%3!=0;
   for(int i=0;i<60*90;i++){
    bool gas=true,br=false;
    if(road){int e,k;float t;if(c.nearest(g->x+std::sin(g->heading)*(6+g->speed*.5f),g->alt,g->z+std::cos(g->heading)*(6+g->speed*.5f),e,k,t)){const auto p=c.along(e,k,t);const float w=rad(std::atan2(p.x-g->x,p.z-g->z)-g->heading),lim=std::abs(w)>.25f?7.f:std::abs(w)>.1f?13.f:20.f;s=sat(w*2.2f,-1.f,1.f);gas=g->speed<lim;br=g->speed>lim+3;}}
    else if(i%26==0)s=(r.next()*2-1)*(r.next()<.6f?.2f:1);
-   const float x=g->x,z=g->z,y=g->alt;const int was=g->rescued;g->step(H,s,gas,br,false);m.tick(*g,H,s);
+   const float x=g->x,z=g->z,y=g->alt;const int was=g->rescued;const float body=g->lift;g->step(H,s,gas,br,false);m.tick(*g,H,s);
+   {const float v=(g->lift-body)/H;if(road&&i>30&&g->rescued==was)jolts+=std::abs(v-rise)>.9f;rise=v;}
    CHECK(std::isfinite(g->x+g->z+g->alt+g->body.u+g->lift+g->lean+g->dive));CHECK(g->real());
    if(g->rescued==was){const float q=std::hypot(g->x-x,g->z-z);metres+=q;CHECK(q<4&&std::abs(g->alt-y)<4);}
   }
   (road?careful:help)+=g->rescued;
  }
  std::printf("%.1f km driven, helped %d times on the road, %d times elsewhere\n",metres/1000,careful,help);
+ std::printf("%.2f jolts of the body per km\n",jolts/(metres/1000));CHECK(jolts<metres/1000*6);
  CHECK(metres>9000&&careful<=8);
  std::puts("real city ok");
 }

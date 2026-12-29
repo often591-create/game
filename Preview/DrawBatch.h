@@ -145,7 +145,7 @@ bool prepareFine(unsigned slot,const Visibility::View& view,DrawPlan::Camera cam
     mesh=&tileBounds[t.slot];d=cityPlan.data()[i];
    }
    if(collect){
-    for(auto& w:mesh->walls)fine.cover(view,w,x,z);
+    for(auto& w:mesh->walls)fine.cover(view,w,x,z);fine.screens(view,*mesh,x,z);
    }else if(!fine.add(view,*mesh,x,z,d))return false;
   }
   return true;
@@ -178,7 +178,7 @@ void prepareHorizon(bool real,const Visibility::View& view){
  for(const auto& c:far.cells){
   if(!c.count||(std::abs(c.x-lx)<=4&&std::abs(c.z-lz)<=4))continue;
   const float x=(c.x-lx)*Stream::width,z=(c.z-lz)*Stream::width;
-  if(fine.classify(view,{x-355,-30,z-355,x+605,c.top,z+605})==Visibility::Outside)continue;
+  if(fine.classify(view,{x+c.x0,c.y0,z+c.z0,x+c.x1,c.y1,z+c.z1})!=Visibility::Keep)continue;
   const uint32_t first=Stream::maxVertices+c.first;
   if(!horizon.empty()&&horizon.back().firstVertex+horizon.back().vertexCount==first)horizon.back().vertexCount+=c.count;
   else horizon.push_back({c.count,1,first,shift});

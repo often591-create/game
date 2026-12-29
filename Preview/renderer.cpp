@@ -174,7 +174,7 @@ struct Renderer {
  std::array<VkAccelerationStructureInstanceKHR,rtCapacity> scene{};
  uint32_t fixedCount=0;
  static constexpr uint32_t maxRoad=331200;
- Acc blas[Stream::base[1]],vehicles,tlas,distant[maxRoad/Stream::tileVerts(0)];int distantCount=0;bool distantReady=false;
+ Acc blas[Stream::base[1]],vehicles,tlas,distant[(maxRoad+Stream::tileVerts(0)-1)/Stream::tileVerts(0)];int distantCount=0;bool distantReady=false;
  bool rt=false;std::string model;
  PFN_vkGetBufferDeviceAddress addressOf{};
  PFN_vkCreateAccelerationStructureKHR makeAS{};
@@ -1254,7 +1254,7 @@ struct Renderer {
    }
    if(!altered.empty())from=altered.data();
    tileBounds[t.slot].build(altered.empty()?data:altered);
-   memcpy((V*)town.ptr+t.offset(),from,data.size()*sizeof(V));
+   {V* to=(V*)town.ptr+t.offset();for(size_t i=0;i<data.size();i++){V v=from[i];v.kind&=0xffu;to[i]=v;}}
    if(rt&&!t.lod){
     if(rays)configure(blas[t.slot],triangles(t.offset(),t.count),t.count/3,false);
     dirty[t.slot]=!rays;
@@ -1580,6 +1580,10 @@ struct Renderer {
   if(refined&&recorded[slot])__android_log_print(ANDROID_LOG_INFO,"NeonDrive",
     "Visibility draws=%u outside=%u hidden=%u vertices/pass",fine.count,fine.outside,fine.hidden);
   prepareHorizon(real,{X,eyeY,Z,constants.eye[3],focal,aspect,shift});
+#ifdef HOST_VIEW
+  if(getenv("STATS")){size_t near_=0,far_=0;for(unsigned i=movingDraws;i<fine.count;i++)near_+=fine.commands[i].vertexCount;for(auto& d:horizon)far_+=d.vertexCount;
+   printf("drawn: fine %d, town %zu in %u, moving %u, far %zu in %zu; outside %u hidden %u\n",int(refined),near_,fine.count,opaqueCount,far_,horizon.size(),fine.outside,fine.hidden);}
+#endif
   const bool splitReflection=split&&sceneTimer.reflectionTurn()&&controlPipe&&rt&&rays&&!reference;
   const bool splitSky=split&&!splitReflection;
   sample[slot].reflection=splitReflection;

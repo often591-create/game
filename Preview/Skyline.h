@@ -8,7 +8,9 @@ namespace ND { namespace Real {
 struct Skyline {
  static constexpr int CX=-4,CZ=1; // The cell all vertices are relative to.
  static constexpr int X0=-34,X1=26,Z0=-22,Z1=24;
- struct Cell {int x,z;uint32_t first,count;float top;};
+ // One piece of a cell: its ground, or the towers of a quarter of it, with the
+ // box around it in metres from the corner of the cell.
+ struct Cell {int x,z;uint32_t first,count;float x0,y0,z0,x1,y1,z1;};
  std::vector<V> verts;std::vector<Cell> cells;uint32_t water=0;
  static float rough(int i,int j){uint32_t h=uint32_t(i*73856093)^uint32_t(j*19349663);h*=2654435761u;h^=h>>15;return float(h>>8&0xffff)/65535.f;}
  // Beyond the edge of the map its last metres go on, then turn into hills.
@@ -32,7 +34,7 @@ struct Skyline {
  }
  static uint32_t crown(uint32_t seed,float tall){
   constexpr uint32_t glow[]={0xffc36b,0xffe2b0,0xfff0d8,0xffb35a,0x6f9bff,0xff5a4a,0xc9f0ff};
-  return tall>42.f&&(seed>>5&3)!=0?glow[(seed>>15)%7]:0;
+  return tall>56.f&&(seed>>5&3)!=0?glow[(seed>>15)%7]:0;
  }
  void build(const City& c,size_t room){
   if(!verts.empty())return;
@@ -56,7 +58,7 @@ struct Skyline {
   // The city does not end where our map does.
   for(int j=Z0;j<=Z1;j++)for(int i=X0;i<=X1;i++){
    const float mx=i*250.f+125,mz=j*250.f+125,ax=std::clamp(mx,c.x0,c.X1()),az=std::clamp(mz,c.z0,c.Z1()),out=std::hypot(mx-ax,mz-az);if(out<1.f||out>2000.f||rough(i*3,j*5)<.35f)continue;
-   for(int n=0;n<4;n++){
+   for(int n=0;n<3;n++){
     const float r=rough(i*7+n,j*13+n*3),q=rough(i*11+n*5,j*3+n),x=mx-90+180*r,z=mz-90+180*q,y=ground(c,x,z);if(y<9.f)continue;
     const uint32_t seed=uint32_t(r*65535)*2654435761u;const float tall=24.f+95.f*q*rough(n+i,j*5),w=9.f+9.f*rough(i+n*17,j);
     spent+=54;town[(j+64)*256+i+64].push_back({x,z,w,w*(.6f+r),3.f*q,y-6.f,y,y+tall,0,facades[(seed>>9)%10],seed});
@@ -75,7 +77,13 @@ struct Skyline {
   }
   std::vector<V> river;
   for(int j=Z0;j<=Z1;j++)for(int i=X0;i<=X1;i++){
-   Cell cell{i,j,uint32_t(verts.size()),0,0};Painter p{verts,CX*Stream::width,CZ*Stream::width};
+uint32_t begun=uint32_t(verts.size());
+   auto close=[&]{
+    if(verts.size()==begun)return;Cell q{i,j,begun,uint32_t(verts.size())-begun,1e9f,1e9f,1e9f,-1e9f,-1e9f,-1e9f};const float sx=(CX-i)*Stream::width,sz=(CZ-j)*Stream::width;
+    for(size_t k=begun;k<verts.size();k++){const V& v=verts[k];q.x0=std::min(q.x0,v.x+sx);q.x1=std::max(q.x1,v.x+sx);q.y0=std::min(q.y0,v.y);q.y1=std::max(q.y1,v.y);q.z0=std::min(q.z0,v.z+sz);q.z1=std::max(q.z1,v.z+sz);}
+    cells.push_back(q);begun=uint32_t(verts.size());
+   };
+   Painter p{verts,CX*Stream::width,CZ*Stream::width};
    const float ox=i*250.f,oz=j*250.f;const bool inside=ox>=c.x0-1&&oz>=c.z0-1&&ox+251>c.x0&&ox+249<=c.X1()+1&&oz+249<=c.Z1()+1;
    const int n=inside?2:1;const float w=250.f/n;float low=1e9f,high=-1e9f;
    auto h=[&](int a,int b){const float x=ox+a*w,z=oz+b*w;if(!inside)return ground(c,x,z);float y=1e9f;for(int u=-1;u<=1;u++)for(int v=-1;v<=1;v++)y=std::min(y,ground(c,x+u*45.f,z+v*45.f));return y;};
@@ -89,9 +97,13 @@ struct Skyline {
    }
    if(low<3.f){Painter r{river,p.ox,p.oz};const float y=-.03f;const P3 a{ox,y,oz},b{ox,y,oz+250},d{ox+250,y,oz+250},e{ox+250,y,oz};r.quad(a,b,d,e,0x3f6b62,12);}
    const auto t=town.find((j+64)*256+i+64);
-   if(t!=town.end())for(const auto& b:t->second){tower(p,b.x,b.z,b.w,b.l,b.turn,b.base,b.front,b.top,b.rgb,crown(b.seed,b.top-b.front));high=std::max(high,b.top);}
-   const auto over=decks.find((j+64)*256+i+64);if(over!=decks.end()){verts.insert(verts.end(),over->second.begin(),over->second.end());high=std::max(high,130.f);}
-   cell.count=uint32_t(verts.size())-cell.first;cell.top=high;cells.push_back(cell);
+   close();
+   if(t!=town.end())for(int part=0;part<4;part++){
+    for(const auto& b:t->second)if((b.x>ox+125)+2*(b.z>oz+125)==part)tower(p,b.x,b.z,b.w,b.l,b.turn,b.base,b.front,b.top,b.rgb,crown(b.seed,b.top-b.front));
+    close();
+   }
+   const auto over=decks.find((j+64)*256+i+64);if(over!=decks.end())verts.insert(verts.end(),over->second.begin(),over->second.end());
+   close();
   }
   water=uint32_t(verts.size());verts.insert(verts.end(),river.begin(),river.end());
  }

@@ -10,7 +10,7 @@
 // from the clock and a number for each stretch of pavement, so the same
 // people are met again on the way back, and an empty street costs nothing.
 struct Walkers {
- static constexpr int most=64;
+ static constexpr int most=40;
  static constexpr float Block=250.f,From=19.f,Reach=212.f,Far=92.f;
  struct Person {float x,z,dir,range,step;uint32_t key;bool walking,phone,umbrella;float y=0;};
  // How busy the pavements are at this hour, 0 to 1.
@@ -105,7 +105,7 @@ struct Walkers {
   }
   return n;
  }
- static constexpr size_t cost(float range){return range<20.f?3400:range<48.f?1600:200;}
+ static constexpr size_t cost(float range){return range<14.f?3400:range<38.f?1600:200;}
  static void draw(const Person& p,std::vector<ND::V>& out){
   static constexpr uint32_t coat[]={0x2b3a52,0x7a2e35,0x3f5b46,0xc9b38c,0x1f2328,0xb8562f,0x5a4a78,0xd8d5cc,0x31697a,0xc98f2b};
   static constexpr uint32_t legs[]={0x232a38,0x3b4a63,0x2a2522,0x54534f,0x1b1d22};
@@ -114,7 +114,7 @@ struct Walkers {
   static constexpr uint32_t dome[]={0xd7373f,0x2f6fd0,0xf2c230,0x20252e,0x3aa77a,0xe67fae,0xe8ecef,0x7a4fc4};
   const uint32_t k=p.key;const float tall=.93f+.15f*float(k>>7&15)/15.f;
   const float s=std::sin(p.dir),c=std::cos(p.dir),ground=p.y+.125f;
-  const int lod=p.range<20.f?0:p.range<48.f?1:2;
+  const int lod=p.range<14.f?0:p.range<38.f?1:2;
   // One box in the walker's own frame, tilted around the side axis.
   auto part=[&](float x,float y,float z,float w,float h,float d,uint32_t col,uint32_t mat=0,float tilt=0){
    const float ct=std::cos(tilt),st=std::sin(tilt);

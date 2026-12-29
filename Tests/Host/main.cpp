@@ -101,7 +101,7 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
  if(getenv("RES")){Renderer::Session k;auto run=[&](int n,int cmd,int keys){for(int i=0;i<n;i++){R->render(0,keys,i?0:cmd,st,0,0,0,2.2f,1);FakeClock::t+=16666667;}};
   auto again=[&]{R->keep(k);bool v=k.valid;double x=R->sim.x,z=R->sim.z,m=R->sim.meters,h=R->sim.hour;int w=R->weather;delete R;lastPush.n=0;R=new Renderer;R->cachePath="/tmp/pipes.bin";auto t0=std::chrono::steady_clock::now();R->init(&win,&am,rt);double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count();R->resume(k);run(5,0,8);
    printf("kept=%d (%.1f %.1f %.1fm h%.2f w%d) -> (%.1f %.1f %.1fm h%.2f w%d) init %.0f ms\n",v,x,z,m,h,w,R->sim.x,R->sim.z,R->sim.meters,R->sim.hour,R->weather,ms);};
-  run(60,tw_neondrive_Main_DESTINATION+3,1);R->weather=2;again();again();
+  run(60,getenv("CQ")?tw_neondrive_Main_CHONGQING+atoi(getenv("CQ")):tw_neondrive_Main_DESTINATION+3,1);R->weather=2;again();again();if(getenv("CQ")){delete R;return 0;}
   run(40,0,1);run(40,tw_neondrive_Main_STAGE_START,1);again();
   run(40,0,1);std::vector<float> xy;for(int i=0;i<40;i++){xy.push_back(i*60);xy.push_back(20*sinf(i*.3f));}printf("route %d\n",R->loadRoute(xy,0));run(60,0,1);again();printf("touring %d at %.1f\n",R->touring,R->tour.at);
   }
