@@ -135,7 +135,7 @@ static void playerMesh(const Game& g,std::vector<V>& out,CarCache& cache){
  else garageCar(g,g.model,out);
 }
 struct Buf{VkBuffer b{};VkDeviceMemory mem{};void* ptr{};};
-struct Acc{VkAccelerationStructureKHR h{};Buf storage;};
+struct Acc{uint32_t room=0;VkAccelerationStructureKHR h{};Buf storage;};
 struct Img{VkImage im{};VkDeviceMemory mem{};VkImageView view{};};
 struct Frame{float eye[4],lens[4],action[4],params[4],base[4],climate[4],sunlight[4],cycle[4];};
 static_assert(sizeof(Frame)==128);
@@ -166,7 +166,7 @@ struct Renderer {
  Img beam{},erosion{},lightField{},testColor{},testDepth{};
  VkFramebuffer testFb{};
  VkPipeline skyPipe{},probePipe{},rayProbe{},baseSkyPipe{},roadPipe{},solidPipe{},controlPipe{};
- Img target[2],depth,clouds;VkSampler sampler{},cloudSampler{};VkFramebuffer fb[2]{};Buf town,instances,scratch;VkDeviceAddress scratchAddress{};
+ Img target[2],depth,clouds;VkSampler sampler{},cloudSampler{};VkFramebuffer fb[2]{};Buf town,instances,scratch;VkDeviceSize scratchBytes=0;VkDeviceAddress scratchAddress{};
  // Each frame has its own host-visible instance region and vertex range.
  // GPU scratch and acceleration structures are ordered by begin() and configure().
  static constexpr uint32_t rtCapacity=20;
@@ -176,7 +176,7 @@ struct Renderer {
  std::array<VkAccelerationStructureInstanceKHR,rtCapacity> scene{};
  uint32_t fixedCount=0;
  static constexpr uint32_t maxRoad=Stream::maxRoad;static_assert(sizeof(V)==32);
- Acc blas[Stream::base[1]],vehicles,tlas,distant[(maxRoad+Stream::tileVerts(0)-1)/Stream::tileVerts(0)];int distantCount=0;bool distantReady=false;
+ Acc blas[Stream::base[1]],vehicles,tlas,distant[(maxRoad+Stream::tracedVerts-1)/Stream::tracedVerts];int distantCount=0;bool distantReady=false;
  bool rt=false;std::string model;
  PFN_vkGetBufferDeviceAddress addressOf{};
  PFN_vkCreateAccelerationStructureKHR makeAS{};
@@ -225,7 +225,7 @@ struct Renderer {
   return inst;
  }
  void commitRoute(){
-  constexpr uint32_t block=Stream::tileVerts(0);
+  constexpr uint32_t block=Stream::tracedVerts;
   fixedCount=0;
   for(uint32_t first=0;first<roadVertices;first+=block){
    const uint32_t base=Stream::maxVertices+first;
@@ -320,8 +320,13 @@ struct Renderer {
    a.storage=buffer(need.accelerationStructureSize,VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR|VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,false);
    VkAccelerationStructureCreateInfoKHR ci{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR};
    ci.type=bi.type;ci.buffer=a.storage.b;ci.size=need.accelerationStructureSize;CK(makeAS(dev,&ci,nullptr,&a.h));
-   return dynamic?std::max(need.buildScratchSize,need.updateScratchSize):need.buildScratchSize;
+   const VkDeviceSize work=dynamic?std::max(need.buildScratchSize,need.updateScratchSize):need.buildScratchSize;
+   // A structure made later has to fit the scratch memory there is. Beyond it
+   // the GPU would write over whatever comes next.
+   if(scratchBytes&&work>scratchBytes)throw std::runtime_error("Scratch capacity");
+   a.room=count;return work;
   }
+  count=std::min(count,a.room);
   if(update&&dynamic){
    bi.mode=VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR;
    bi.srcAccelerationStructure=a.h;
@@ -351,6 +356,7 @@ struct Renderer {
   VkPhysicalDeviceAccelerationStructurePropertiesKHR asp{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR};
   VkPhysicalDeviceProperties2 props{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2};props.pNext=&asp;vkGetPhysicalDeviceProperties2(gpu,&props);
   uint64_t align=asp.minAccelerationStructureScratchOffsetAlignment;
+  scratchBytes=bytes;
   scratch=buffer(bytes+align,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,false);
   scratchAddress=(addr(scratch)+align-1)&~(align-1);
  }
@@ -362,7 +368,7 @@ struct Renderer {
   roadVertices=0;roadPart=-1;distantReady=true;distantCount=0;
  }
  void commitSkyline(){
-  constexpr uint32_t block=Stream::tileVerts(0);
+  constexpr uint32_t block=Stream::tracedVerts;
   const uint32_t n=uint32_t(Real::skyline().water);distantCount=0;
   for(uint32_t first=0;first<n;first+=block){
    auto& part=distant[distantCount++];const uint32_t count=std::min(block,n-first);
@@ -381,7 +387,7 @@ struct Renderer {
   if(sim.real()&&distantReady){
    if(!distantCount)commitSkyline();
    for(int i=0;i<distantCount;i++){
-    scene[fixedCount]=instanceFor(distant[i],Stream::maxVertices+i*Stream::tileVerts(0),(Real::Skyline::CX-cache.live.x)*Stream::width,(Real::Skyline::CZ-cache.live.z)*Stream::width);
+    scene[fixedCount]=instanceFor(distant[i],Stream::maxVertices+i*Stream::tracedVerts,(Real::Skyline::CX-cache.live.x)*Stream::width,(Real::Skyline::CZ-cache.live.z)*Stream::width);
     scene[fixedCount++].mask=2;
    }
   }
