@@ -174,22 +174,35 @@ struct City {
   Ground g;float gx,gz;const float earth=terrain(x,z,&gx,&gz);
   g.y=earth;g.wet=covered(x,z)==2&&earth<-1.f;
   float inside=1e9f;bool road=false,under=false;
-  // The round ends of the pieces only fill the outside of bends: on a steep
-  // ramp the end of the next piece would otherwise lift the wheel early.
-  for(int caps=0;caps<2;caps++)for(const auto& s:segs[bucket(x,z)]){
+  // Along a road, height runs between the same slanted cross lines that the
+  // drawn surface has. Pieces that meet or lie side by side on one level are
+  // then blended by how deep inside each the point is, so a wheel never finds
+  // a step where one takes over from the other.
+  struct Piece {float h,w,out,gx,gz,t,lateral;int edge,k;} found[24];int n_=0;float top=-1e9f;
+  for(const auto& s:segs[bucket(x,z)]){
    const auto& e=edges[s.edge];const auto& a=at(e,s.k);const auto& b=at(e,s.k+1);
-   const float vx=b.x-a.x,vz=b.z-a.z,l2=std::max(1e-4f,vx*vx+vz*vz),raw=((x-a.x)*vx+(z-a.z)*vz)/l2,t=sat(raw);
-   const float d=std::hypot(x-a.x-t*vx,z-a.z-t*vz),half=e.width*.5f,out=d-half;
-   if(out>verge(e)||(raw<0||raw>1)!=(caps==1))continue;
-   const float h=a.y+t*(b.y-a.y);
-   if(h>y+climb||(caps&&road&&h<g.y+2.5f))continue;
+   const float vx=b.x-a.x,vz=b.z-a.z,l2=std::max(1e-4f,vx*vx+vz*vz),raw=((x-a.x)*vx+(z-a.z)*vz)/l2,near_=sat(raw);
+   const float d=std::hypot(x-a.x-near_*vx,z-a.z-near_*vz),out=d-e.width*.5f,room=verge(e)-out;
+   if(room<=0)continue;
+   float rx,rz;across(e,s.k,rx,rz);const float da=(x-a.x)*-rz+(z-a.z)*rx;across(e,s.k+1,rx,rz);const float db=(b.x-x)*-rz+(b.z-z)*rx;
+   // Beyond a cross line a piece fades out within a few metres.
+   const float over=std::max(0.f,std::max(-da,-db)),fade=1.f-over/3.5f;const bool last=(da<0&&s.k==0)||(db<0&&s.k+2==e.count);
+   if(fade<=0&&!last)continue;
+   const float t=da<0?0.f:db<0?1.f:da/std::max(1e-4f,da+db),h=a.y+t*(b.y-a.y);
+   if(h>y+climb)continue;
    if(e.tunnel()&&h>y-3.f)under=true;
    if(e.tunnel()&&earth>h&&earth<=y+climb&&!(earth<h+5.f&&y<h+2.f))continue;
-   // The highest wins; of roads that share a surface, the one we are on most.
-   if(road&&h<g.y-.6f)continue;
-   if(road&&h<g.y+.6f&&out>=inside)continue;
-   road=true;inside=out;g.y=h;g.edge=s.edge;g.k=s.k;g.t=t;
-   const float l=std::sqrt(l2);g.lateral=((x-a.x)*vz-(z-a.z)*vx)/l;gx=vx/l*(b.y-a.y)/l;gz=vz/l*(b.y-a.y)/l;
+   if(n_==24)break;
+   const float l=std::sqrt(l2),soft=std::max(fade,last?.02f:0.f);
+   found[n_++]={h,room*room*soft*soft,out,vx/l*(b.y-a.y)/l,vz/l*(b.y-a.y)/l,t,((x-a.x)*vz-(z-a.z)*vx)/l,s.edge,s.k};
+   // The level is that of the highest piece one is properly on.
+   if(soft>.3f||last)top=std::max(top,h-std::max(0.f,1.2f-room)*1.5f);
+  }
+  if(n_&&top>-1e8f){
+   float sum=0,h=0,sx=0,sz=0,best=-1;
+   for(int i=0;i<n_;i++){auto& q=found[i];const float w=q.w*sat((2.6f-std::abs(q.h-top))/1.f);if(w<=0)continue;
+    sum+=w;h+=w*q.h;sx+=w*q.gx;sz+=w*q.gz;inside=std::min(inside,q.out);if(w>best){best=w;g.edge=q.edge;g.k=q.k;g.t=q.t;g.lateral=q.lateral;}}
+   if(sum>0){road=true;g.y=h/sum;gx=sx/sum;gz=sz/sum;}
   }
   if(road){
    g.wet=false;
