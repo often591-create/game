@@ -1170,7 +1170,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     key(c,soundOn?"聲浪 開":"聲浪 關",x+117,167,63,37,slate,soundOn?white:gray);
     rect(c,x,208,95,25,glass,6);
     type(c,Garage.NAME[drivingCar],x+47.5f,224,10,white,strong,Paint.Align.CENTER);
-    key(c,fragile?"車損 開":"車損 關",x+101,207,79,27,fragile?0xff5a3a1c:slate,fragile?gold:white);
+    key(c,fragile?"車損 開":"車損 關",x+101,208,79,25,fragile?0xff5a3a1c:slate,fragile?gold:white);
     key(c,"400 m 衝刺",x,237,95,37,0xff30374a,gold);
     key(c,"拍照",x+101,237,79,37,slate,white);
     key(c,"風景 "+album.count()+"/32",x,280,86,37,0xed16494d,cyan);
@@ -1595,7 +1595,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     circle(c,198,144,3.6f,green?cyan:red);
     text(c,green?"綠燈":"紅燈",207,148,10,white,false,false);
    }
-   boolean fight=war(),hurt=fragile&&free;rect(c,141,14,103,!free||fight?96:hurt?79:71,glass,11);
+   boolean fight=war(),hurt=fragile&&free;rect(c,141,14,103,!free?96:hurt?95:fight?84:71,glass,11);
    text(c,Integer.toString(Math.round(Math.abs(s[2]))),150,44,27,white,true,false);
    boolean stopped=Math.abs(s[2])<.36f;
    gearReadout(c,stopped);
@@ -1606,8 +1606,13 @@ public class Main extends Activity implements SurfaceHolder.Callback {
    float revs=clamp((motor.rpm-850f)/(Motor.redline(drivingCar)-850f),0,1);
    rect(c,151,76,83,3,slate,1.5f);rect(c,226,76,8,3,0x99ff5a5f,1.5f);
    rect(c,151,76,83*revs,3,revs>.93f?red:gold,1.5f);
-   if(!free||hurt){rect(c,151,81,83,4,slate,2);rect(c,151,81,83*clamp(s[3]/100,0,1),4,s[3]<35?red:s[3]<65?gold:cyan,2);}
-   if(fight)text(c,"擊毀  "+(int)s[6],151,100,11,white,false,false);
+   if(fight)text(c,"擊毀 "+(int)s[6],151,94,11,white,false,false);
+   if(hurt){
+    int tone=s[3]<35?red:s[3]<65?gold:cyan;
+    if(!fight)text(c,"車況",151,94,11,gray,false,false);
+    type(c,s[WAR+3]>0?"報廢":Math.round(s[3])+"%",235,94,11,tone,strong,Paint.Align.RIGHT);
+    rect(c,151,100,83,4,slate,2);rect(c,151,100,83*clamp(s[3]/100,0,1),4,tone,2);
+   }
    if(!free){
     rect(c,151,81,83,4,slate,2);rect(c,151,81,83*clamp(s[3]/100,0,1),4,red,2);
     text(c,"擊落  "+(int)s[6]+" / 10",151,100,11,white,false,false);
@@ -1909,6 +1914,9 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     else if(px>=W-262+(free?74:0))keys|=2;
    }
    }while(wheel.end());
+    // One thumb drives and shoots: sliding from the throttle to a weapon keeps
+    // the throttle down until the thumb is lifted or finds the brake.
+    if((keys&(GUN|ROCKET))!=0&&(keys&2)==0&&(buttons&1)!=0)keys|=1;
    steering=wheel.turn();buttons=keys;return true;
   }
  }

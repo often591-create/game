@@ -188,7 +188,7 @@ struct Renderer {
  int weather=0;
  Tour tour;
  bool touring=false,restoreCity=false,lastPreview=false;
- int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;float realPitch=0,zoomSpeed=0,surge=0,rush=0,punch=0,punchRate=0;int zoomShifts=-1,zoomUps=0;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
+ int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;WarPaint::Mount mount;WarPaint::Pressed ownPress;std::array<WarPaint::Pressed,Game::Count> pressed;float barrels=0,barrelRate=0;float realPitch=0,zoomSpeed=0,surge=0,rush=0,punch=0,punchRate=0;int zoomShifts=-1,zoomUps=0;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
  // The look of the player's car: parts, paint and the lights below it.
  uint32_t paint=0,underglow=0;uint32_t stockPaint[16]{};
  float sinceSaved=0;bool wasMeasured=false;
@@ -1344,8 +1344,21 @@ struct Renderer {
   repaint(vertices,bodyAt,std::clamp(view.model,0,15));
   if(!preview){
    for(size_t i=bodyAt;i<vertices.size();i+=3)if(vertices[i].kind==7||vertices[i].kind==4){sim.coat=vertices[i].rgb;break;}
-   WarPaint::crush(vertices,bodyAt,view.x,view.lift,view.z,view.angle+view.slip,view.dents.data(),view.dented,.24f);
+   WarPaint::measure(mount,view,vertices,bodyAt,view.lift);sim.muzzle=mount.hood+.11f;
+#ifdef HOST_VIEW
+   const auto crushFrom=std::chrono::steady_clock::now();const size_t crushWas=vertices.size();
+#endif
+   WarPaint::crush(vertices,bodyAt,view.x,view.lift,view.z,view.angle+view.slip,view.dents.data(),view.dented,.24f,12000,ownPress);
+#ifdef HOST_VIEW
+   if(getenv("STATS")&&view.dented)printf("crush %.2f ms, %zu to %zu\n",std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-crushFrom).count(),crushWas-bodyAt,vertices.size()-bodyAt);
+#endif
   }
+  if(!preview&&sim.armed&&camera!=2){
+   // The barrels spin up under the trigger and run down after it.
+   barrelRate+=((sim.trigger?34.f:0.f)-barrelRate)*std::min(1.f,elapsed*(sim.trigger?9.f:1.6f));barrels=std::fmod(barrels+barrelRate*std::min(elapsed,.05f),6.2831853f);
+   WarPaint::arms(view,mount,vertices,view.lift,barrels);
+  }
+  if(!preview)for(const auto& r:view.rockets)if(r.life>0)WarPaint::missile(r,vertices,view.clock);
   std::vector<V> jets;
   if(view.boosting&&!preview){
    const float at=view.angle+(orbit?yaw:view.look);
@@ -1435,6 +1448,7 @@ struct Renderer {
    other.braking=duel.rival.finish>0;
    trafficGlow(other,1.f,glows);
   }
+  static constexpr size_t dentRoom=3600;
   // Reserve high-detail geometry for the closest visible vehicles. Even
   // when a queue fills all 96 slots this fits the fixed mobile buffer.
   struct Visible {float depth,range2;int id;};
@@ -1458,7 +1472,8 @@ struct Renderer {
   }
   // People fill whatever the cars leave free in this frame's buffer.
   if(!preview&&!touring&&sim.cruise&&!measured){
-   const size_t cars=std::min(shown,12)*2610u+std::min(std::max(shown-12,0),26)*560u+std::max(shown-38,0)*192u;
+   size_t bent=0;for(int k=0;k<shown;k++)bent+=view.cars[visible[k].id].marked&&visible[k].range2<8100.f;
+   const size_t cars=std::min(shown,12)*2610u+std::min(std::max(shown-12,0),26)*560u+std::max(shown-38,0)*192u+bent*dentRoom;
    if(sim.real())Real::Trains::draw(Real::city(),peopleClock,TrafficClock::daylight(sim.hour)<.45f,view.x,view.z,sa,ca,vertices,Stream::dynamicSlots/6);
    const size_t taken=vertices.size()+glows.size()+cars+shown*6u+12000u;
    Walkers::Person people[Walkers::most];
@@ -1467,6 +1482,7 @@ struct Renderer {
    size_t left=taken<size_t(Stream::dynamicSlots)?size_t(Stream::dynamicSlots)-taken:0;
    for(int i=0;i<n&&left>=Walkers::cost(people[i].range);i++){const size_t was=vertices.size();Walkers::draw(people[i],vertices);left-=std::min(left,vertices.size()-was);}
   }
+  // A pile of wrecks shares what is left.
   std::array<uint32_t,Game::Count+1> carStarts;
   carStarts[0]=uint32_t(vertices.size());
   for(int k=0;k<shown;k++){
@@ -1475,7 +1491,8 @@ struct Renderer {
    int lod=k<12?0:k<38?1:2;
    const size_t body=vertices.size(),glow=glows.size();
    trafficCar(e,item.id,vertices,view.clock,lod);
-   if(e.marked&&item.range2<8100.f)WarPaint::crush(vertices,body,e.x,0,e.z,e.dir+(e.speed<0?RoadPi:0.f),e.marks.data(),e.marked,item.range2<1200.f?.26f:.5f);
+   if(e.marked&&item.range2<8100.f&&vertices.size()+glows.size()+dentRoom+size_t(shown-k)*600+9000<size_t(Stream::dynamicSlots))WarPaint::crush(vertices,body,e.x,0,e.z,e.dir+(e.speed<0?RoadPi:0.f),e.marks.data(),e.marked,item.range2<1200.f?.26f:.5f,dentRoom,pressed[item.id]);
+   if(e.pierced&&item.range2<2500.f&&vertices.size()+glows.size()+2500+size_t(shown-k)*600+9000<size_t(Stream::dynamicSlots))WarPaint::holes(vertices,body,e.x,0,e.z,e.dir+(e.speed<0?RoadPi:0.f),e,pressed[item.id]);
    if(e.harm>=50)WarPaint::burnt(vertices,body);
    carStarts[k+1]=uint32_t(vertices.size());
    if(item.depth<63.f&&e.harm<50)trafficGlow(e,sat((63.f-item.depth)/21.f),glows);
@@ -1486,7 +1503,8 @@ struct Renderer {
     for(size_t i=glow;i<glows.size();i++)lift(glows[i]);
    }
   }
-  if(!preview&&!touring&&(sim.armed||sim.fragile)){const float eye[3]={view.x-8.f*sa,(real?view.lift:0.f)+3.2f,view.z-8.f*ca};WarPaint::fire(view,glows,eye,view.lift);}
+  if(!preview&&!touring&&(sim.armed||sim.fragile)){const float eye[3]={view.x-8.f*sa,(real?view.lift:0.f)+3.2f,view.z-8.f*ca};const size_t before=glows.size();WarPaint::fire(view,glows,eye,view.lift,mount);
+   const size_t room=size_t(Stream::dynamicSlots)-std::min<size_t>(Stream::dynamicSlots,vertices.size()+before+600);if(glows.size()-before>room)glows.resize(before+room/6*6);}
   const size_t loose=glows.size();
   if(!preview&&!touring&&!measured&&!real)rubber.draw(glows,sim.regionX,sim.regionZ,view.x,view.z);
   if(!preview&&!touring){

@@ -17,7 +17,22 @@ inline float advance(float a,float b,float d){return a+sat(b-a,-d,d);}
 inline bool inWorld(float X,float Z){return X>=-50000.f&&X<50000.f&&Z>=-50000.f&&Z<50000.f;}
 // A dent, in the frame of the car: where the outline was touched, the way it
 // was pushed in, how deep, and how broad the thing was that hit it.
-struct Dent {float x=0,z=0,nx=0,nz=0,deep=0,wide=1;};
+struct Dent {float x=0,z=0,nx=0,nz=0,deep=0,wide=1,y=.6f,tall=1.5f;};
+// What was hit: how heavy, how broad to either side, and where up the car it
+// reaches. Kilograms and metres. Whatever is built on ground does not move.
+struct Thing {float mass=1e9f,wide=1.25f,y=.6f,tall=1.5f;};
+static constexpr float CarMass=1400.f;
+static constexpr Thing Bumper{CarMass,.92f,.56f,.62f},LampPost{190.f,.13f,.60f,2.f},Corner{1e9f,.55f,.6f,1.6f};
+// The work that is left to the bodywork when it meets something at a speed.
+// Two that can move share it; a light thing is only pushed out of the way.
+inline float crushWork(float closing,const Thing& t){
+ const float m=t.mass>1e6f?CarMass:CarMass*t.mass/(CarMass+t.mass);return .5f*m*closing*closing*(t.mass>1e6f?1.f:t.mass>500.f?.5f:.85f);
+}
+// How far sheet metal gives for it. The same work on a narrow strip goes deeper.
+// 780 kN per metre of depth and width is what barrier tests of cars come to.
+inline float crushDepth(float work,float wide,bool side){return std::sqrt(work/((side?430e3f:780e3f)*std::max(.05f,wide)));}
+// A round through the skin: where it came from, in the frame of the car.
+struct Hole {float x=0,y=0,z=0,dx=0,dy=0,dz=0;};
 struct Entity {
  float x=0,z=0,dir=0,speed=0,hp=0;
  int type=3;
@@ -34,6 +49,7 @@ struct Entity {
  // Rounds taken. From 50 on it is a burning wreck.
  float harm=0;
  std::array<Dent,3> marks{};int marked=0;
+ std::array<Hole,14> holes{};int pierced=0;
 };
 struct Spark { float x,y,z,vx,vy,vz,life;uint32_t tint; };
 // Arcade handling settings. Speed in m/s, acceleration and braking in m/s².
@@ -750,7 +766,7 @@ struct Game {
      const float side=nx*c-nz*s;
      body.r=body.r*.5f+sat(side*arm*into*.10f,-1.1f,1.1f);
      escape=side<0?-1.f:side>0?1.f:escape;
-     if(into>1.8f)knock(into,-nx,-nz);else if(body.pace()>4.f)scraping=true;
+     if(into>1.8f){const float size=sat(std::max(t.hw,t.hd),.12f,1.3f);touchX=float(X);touchZ=float(Z);knock(into,-nx,-nz,true,false,Thing{1e9f,size,.6f,1.6f});}else if(body.pace()>4.f)scraping=true;
     }
     // Rolling against something thin: slip past it to the freer side.
     if(gas&&body.pace()<4.f&&t.hw+t.hd<3.f){
@@ -797,7 +813,7 @@ struct Game {
    }
    X-=f*sa*ends;Z-=g*sa*ends;
    const float into=body.u*sa;
-   if(into>1.5f)knock(into,f*sa,g*sa);
+   if(into>1.5f)knock(into,f*sa,g*sa,true,false,Thing{1e9f,std::max(.14f,post.radius),.6f,2.f});
    if(into>0)body.u=into>4.f?-.12f*body.u:0.f;
    // Turn the nose past the post, back towards the road.
    float off,road,half;roadAt(float(X),float(Z),off,road,half,regionX,regionZ);
@@ -837,7 +853,7 @@ struct Game {
   fallen[felled++%Posts]=n;
   body.u-=std::copysign(std::min(std::abs(body.u)*.45f,1.4f+.07f*pace),body.u);
   body.r*=.5f;
-  touchX=x+g*b*.8f;touchZ=z-f*b*.8f;knock(std::min(6.5f,2.f+pace*.16f),f,g,true,false,.34f);
+  touchX=x+g*b*.8f;touchZ=z-f*b*.8f;knock(std::min(6.5f,2.f+pace*.16f),f,g,true,false,Thing{0.f});if(pace>3.f){dent(f,g,pace,LampPost,x+g*b*.8f,z-f*b*.8f);hurt(crushWork(pace,LampPost)/5200.f);}
  }
  float kerbTime=0,kerbSide=0,quiet=0,pushing=0,pinned=0;
 #include "Combat.h"
@@ -1013,7 +1029,7 @@ struct Game {
  }
  // Something was hit at this closing speed, in the given direction.
  // Only a crash the player drove into costs points. Being hit does not.
- void knock(float closing,float nx,float nz,bool fault=true,bool car=false,float wide=1.2f){
+ void knock(float closing,float nx,float nz,bool fault=true,bool car=false,const Thing& what=Thing{}){
   const float mx=touchX,mz=touchZ;touchX=touchZ=1e9f;
   // One crash is one knock, not a rattle.
   if(quiet>0&&closing<impactPower*1.25f)return;
@@ -1024,8 +1040,8 @@ struct Game {
    // Hitting things scores as well, but not the same wall over and over.
    if(cruise&&!car&&std::hypot(x-bumpX,z-bumpZ)>25.f){nearMiss.bonus(NearMiss::Bump,std::min(160.f,closing*6.f));bumpX=x;bumpZ=z;}
   }
-  if(closing>2.5f){dent(nx,nz,closing,wide,mx<1e8f?mx:x,mz<1e8f?mz:z);if(closing>7.f)scatter(mx<1e8f?mx+nx:x+nx*1.6f,mz<1e8f?mz+nz:z+nz*1.6f,nx,nz,closing,coat);}
-  if(closing>3.5f){hurt((closing-3.5f)*(fault?1.5f:.7f));}
+  if(closing>2.f){dent(nx,nz,closing,what,mx<1e8f?mx:x,mz<1e8f?mz:z);if(closing>7.f)scatter(mx<1e8f?mx+nx:x+nx*1.6f,mz<1e8f?mz+nz:z+nz*1.6f,nx,nz,closing,coat);}
+  if(closing>2.5f)hurt(crushWork(closing,what)/5200.f);
  }
  // Moves a traffic car aside. Its lane position goes along with it, so the
  // driver steers back to the lane afterwards.
@@ -1082,8 +1098,8 @@ struct Game {
   // Whose speed closed the gap? A hit from behind or from the side is not
   // the player's doing.
   const bool own=ahead>-.3f&&vX*nx+vZ*nz>.45f*closing;const int was=impacts;
-  touchX=x+pf*pa;touchZ=z+pg*pa;knock(closing,nx,nz,own,true,.95f);
-  mark(e,e.x+ef*ea,e.z+eg*ea,-nx,-nz,closing,.95f);
+  touchX=x+pf*pa;touchZ=z+pg*pa;knock(closing,nx,nz,own,true,Bumper);
+  mark(e,e.x+ef*ea,e.z+eg*ea,-nx,-nz,closing,Bumper);
   if(own&&fresh&&cruise&&impacts>was)nearMiss.smash(closing); // Once for each car.
  }
  // A car that was hit rolls out, wobbles, and then drives on.
@@ -1265,7 +1281,7 @@ struct Game {
      continue;
     }else if(cruise&&!launchTest&&inv<=0&&speed-e.speed*std::cos(e.dir-track)>6.f){
      // Free drive has no damage. A collision costs speed, and sends the other flying.
-     const float met=speed-e.speed*std::cos(e.dir-track);nearMiss.smash(met);dent(dx,dz,met,.95f,x,z);mark(e,e.x,e.z,-dx,-dz,met,.95f);scatter(x+dx*2.2f,z+dz*2.2f,dx,dz,met,coat);hurt((met-3.5f)*1.2f);inv=1.f;flash=.3f;speed*=.55f;boosting=false;
+     const float met=speed-e.speed*std::cos(e.dir-track);nearMiss.smash(met);dent(dx,dz,met,Bumper,x,z);mark(e,e.x,e.z,-dx,-dz,met,Bumper);scatter(x+dx*2.2f,z+dz*2.2f,dx,dz,met,coat);hurt(crushWork(met,Bumper)/5200.f);inv=1.f;flash=.3f;speed*=.55f;boosting=false;
      burst(e.x,.7f,e.z,rose);
      if(trafficLevel==3)continue;
     }else if(trafficLevel==3)continue;
@@ -1416,13 +1432,20 @@ struct Game {
    for(int s:{-1,1})box(out,impactX,.136f,impactZ,.15f,.04f,3.3f,rose,3,angle+s*.7854f);
   }
   if(laser>0)for(int s:{-1,1}){
-   float X=x+dx*1.7f+s*dz*.85f,Z=z+dz*1.7f-s*dx*.85f;
-   float L=std::hypot(aimX-X,aimZ-Z),dy=aimY-1;
-   box(out,(X+aimX)*.5f,(aimY+1)*.5f,(Z+aimZ)*.5f,.074f,.075f,std::hypot(L,dy),
+   // Tracers from the guns on the bonnet, or the beam of the old mission.
+   const float wide=armed?.50f:.85f,ahead=armed?2.12f:1.7f,low=armed?muzzle:1.f;
+   const float X=x+dx*ahead+s*dz*wide,Z=z+dz*ahead-s*dx*wide;
+   if(armed){
+    // A round is only seen as a streak somewhere on its way.
+    const float t=.12f+.60f*std::fmod(shots*.37f+(s>0?.5f:0.f),1.f),u=std::min(1.f,t+.26f),px=X+(aimX-X)*t,py=low+(aimY-low)*t,pz=Z+(aimZ-Z)*t;
+    const float ex=X+(aimX-X)*u,ey=low+(aimY-low)*u,ez=Z+(aimZ-Z)*u,L=std::hypot(ex-px,ez-pz);
+    box(out,(px+ex)*.5f,(py+ey)*.5f,(pz+ez)*.5f,.035f,.035f,std::hypot(L,ey-py),0xffd890,3,std::atan2(ex-px,ez-pz),std::atan2(ey-py,L));continue;
+   }
+   const float L=std::hypot(aimX-X,aimZ-Z),dy=aimY-low;
+   box(out,(X+aimX)*.5f,(aimY+low)*.5f,(Z+aimZ)*.5f,.074f,.075f,std::hypot(L,dy),
        ice,3,std::atan2(aimX-X,aimZ-Z),std::atan2(dy,L));
   }
   for(const auto& q:shards)if(q.life>0)box(out,q.x,q.y-(real()?alt:0.f),q.z,q.w,q.h,q.d,q.rgb,0,q.a,q.b);
-  for(const auto& r:rockets)if(r.life>0){const float a=std::atan2(r.dx,r.dz),Y=r.y-(real()?alt:0.f);box(out,r.x,Y,r.z,.20f,.20f,1.05f,0xd9dde2,4,a);box(out,r.x-r.dx*.75f,Y,r.z-r.dz*.75f,.26f,.26f,.6f,0xffb13c,3,a);}
   if(!loose)for(const auto& p:sparks)if(p.life>0&&p.y>0)
    box(out,p.x,p.y,p.z,.115f,.12f,.4f,p.tint,3,p.life*18);
  }

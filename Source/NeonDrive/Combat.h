@@ -1,7 +1,7 @@
 // Included inside Game. Weapons for the free drive, on every map, and damage
 // to the player's own car. Both are switches; with both off nothing changes.
 bool armed=false,fragile=false,trigger=false,launch=false;
-float gun=0,tube=0,stall=0,smoulder=0;
+float muzzle=1.f,gun=0,tube=0,stall=0,smoulder=0;
 int shots=0,blasts=0,stalls=0;
 float bumpX=1e9f,bumpZ=1e9f;
 struct Rocket {float x=0,y=0,z=0,dx=0,dz=1,pace=0,life=0;int aim=-1;};
@@ -17,21 +17,29 @@ static constexpr float Tough=5.f; // Rounds a car takes.
 float floorAt(float X,float Z,float near)const{return real()?Real::city().ground(X,Z,near+1.f,2.f).y:0.f;}
 void repair(){health=100;stall=0;dented=0;touchX=touchZ=1e9f;for(auto& d:dents)d=Dent{};}
 // Adds a dent to a list. px, pz: a point inside the car it was hit from.
-template<size_t N> static void press(std::array<Dent,N>& list,int& n,float X,float Z,float a,float px,float pz,float nx,float nz,float closing,float wide){
+template<size_t N> static void press(std::array<Dent,N>& list,int& n,float X,float Z,float a,float px,float pz,float nx,float nz,float closing,const Thing& what){
+ if(what.mass<=0)return;
  const float s=std::sin(a),c=std::cos(a),f=nx*s+nz*c,r=nx*c-nz*s;
  const float r0=sat((px-X)*c-(pz-Z)*s,-.7f,.7f),f0=sat((px-X)*s+(pz-Z)*c,-1.7f,1.7f);
  const float k=std::min((2.16f-f0*(f<0?-1.f:1.f))/std::max(.05f,std::abs(f)),(1.f-r0*(r<0?-1.f:1.f))/std::max(.05f,std::abs(r)));
- // The nose and the tail are made to fold. The doors have little to give.
- const float most=.26f+.36f*f*f;
- Dent d{r0+r*k,f0+f*k,-r,-f,std::min(most,.004f*closing+.0016f*closing*closing),wide};
- for(int i=0;i<std::min<int>(n,N);i++){auto& o=list[i];if(std::hypot(o.x-d.x,o.z-d.z)<.55f&&o.nx*d.nx+o.nz*d.nz>.8f){
-  o.deep=std::min(most+.08f,std::sqrt(o.deep*o.deep+d.deep*d.deep));o.wide=std::max(o.wide,d.wide);return;}}
+ // The nose and the tail are long and made to fold. A door is soft, but behind
+ // it is the cell that must not give.
+ const float most=.30f+.40f*f*f,deep=crushDepth(crushWork(closing,what),what.wide,std::abs(f)<.6f);if(deep<.004f)return;
+ Dent d{r0+r*k,f0+f*k,-r,-f,std::min(most,deep),what.wide,what.y,what.tall};
+ for(int i=0;i<std::min<int>(n,N);i++){auto& o=list[i];if(std::hypot(o.x-d.x,o.z-d.z)<.3f+.3f*std::min(o.wide,d.wide)&&o.nx*d.nx+o.nz*d.nz>.8f&&std::abs(o.wide-d.wide)<.5f){
+  o.deep=std::min(most+.08f,std::sqrt(o.deep*o.deep+d.deep*d.deep));o.wide=std::max(o.wide,d.wide);o.tall=std::max(o.tall,d.tall);return;}}
  if(n<int(N)){list[n++]=d;return;}
  // Full: the shallowest one gives way.
  auto low=std::min_element(list.begin(),list.end(),[](const Dent& a,const Dent& b){return a.deep<b.deep;});if(low->deep<d.deep)*low=d;
 }
-void dent(float nx,float nz,float closing,float wide,float px,float pz){if(fragile)press(dents,dented,x,z,angle,px,pz,nx,nz,closing,wide);}
-void mark(Entity& e,float px,float pz,float nx,float nz,float closing,float wide){press(e.marks,e.marked,e.x,e.z,e.dir+(e.speed<0?RoadPi:0.f),px,pz,nx,nz,closing,wide);}
+void dent(float nx,float nz,float closing,const Thing& what,float px,float pz){if(fragile)press(dents,dented,x,z,angle,px,pz,nx,nz,closing,what);}
+void mark(Entity& e,float px,float pz,float nx,float nz,float closing,const Thing& what){press(e.marks,e.marked,e.x,e.z,e.dir+(e.speed<0?RoadPi:0.f),px,pz,nx,nz,closing,what);}
+// A round from X, Y, Z goes in where it meets the skin; the picture finds out where.
+void pierce(Entity& e,float X,float Y,float Z){
+ const float a=e.dir+(e.speed<0?RoadPi:0.f),s=std::sin(a),c=std::cos(a),base=real()?e.y:0.f,tx=(rng.next()-.5f)*1.25f,ty=.42f+.62f*rng.next();
+ float dx=e.x-X,dy=base+ty-Y,dz=e.z-Z;const float n=1.f/std::max(.1f,std::sqrt(dx*dx+dy*dy+dz*dz));dx*=n;dy*=n;dz*=n;
+ const float r=dx*c-dz*s,f=dx*s+dz*c;e.holes[e.pierced++%e.holes.size()]={tx*f-r*4.f,ty-dy*4.f,-tx*r-f*4.f,r,dy,f};
+}
 void scatter(float X,float Z,float nx,float nz,float closing,uint32_t paint){
  if(!armed&&!fragile&&closing<9.f)return;
  const float base=real()?alt:0.f,go=body.pace()*.45f,s=std::sin(heading),c=std::cos(heading);
@@ -65,7 +73,7 @@ void ruin(Entity& e,float dx,float dz,float push){
  if(e.harm>=50)return;
  if(e.wreck<=0){e.home=e.dir;e.kx=std::sin(e.dir)*e.speed;e.kz=std::cos(e.dir)*e.speed;e.spin=0;}
  e.harm=99;e.wreck=7.f;e.kx+=dx*push;e.kz+=dz*push;e.spin=sat(e.spin+(rng.next()-.5f)*3.4f,-1.9f,1.9f);
- mark(e,e.x,e.z,-dx,-dz,17.f,1.3f);mark(e,e.x,e.z,std::sin(e.dir),std::cos(e.dir),15.f,1.1f);scatter(e.x,e.z,-dx,-dz,16.f,0x26282b);
+ mark(e,e.x,e.z,-dx,-dz,16.f,{900.f,.9f,.7f,1.1f});mark(e,e.x,e.z,std::sin(e.dir),std::cos(e.dir),13.f,{900.f,1.f,.8f,.8f});scatter(e.x,e.z,-dx,-dz,16.f,0x26282b);
  kills++;if(cruise)nearMiss.boom(180.f);
  blast(e.x,(real()?e.y:0.f)+.9f,e.z,1.f);
 }
@@ -117,7 +125,7 @@ void explode(float X,float Y,float Z){
  if(d<8.f&&std::abs((real()?alt:0.f)-Y)<5.f){
   const float n=1.f/std::max(.3f,d),s=std::sin(angle),c=std::cos(angle),k=(8.f-d)*.8f;
   body.u+=(px*n*s+pz*n*c)*k;body.w+=(px*n*c-pz*n*s)*k*.5f;impact=.35f;flash=.25f;
-  dent(-px*n,-pz*n,15.f-d,1.1f,x,z);hurt(30.f*(1.f-d/8.f));
+  dent(-px*n,-pz*n,14.f-d,{700.f,.8f,.65f,.9f},x,z);hurt(30.f*(1.f-d/8.f));
  }
 }
 void fight(float dt){
@@ -137,7 +145,7 @@ void fight(float dt){
     auto& e=cars[t];const float up=e.type==1?2.49f:.85f+(real()?e.y-alt:0.f);aimX=e.x;aimY=up;aimZ=e.z;
     burst(e.x-s*1.6f,up,e.z-c*1.6f,sun,3);
     if(e.type==1){if(--e.hp<=0){kills++;if(cruise)nearMiss.boom(250.f);blast(e.x,up,e.z,1.f);e.type=3;e.hp=-4;}}
-    else if((e.harm+=1.f)>=Tough)ruin(e,s,c,5.f);
+    else{pierce(e,x+s*2.1f,base+muzzle,z+c*2.1f);if((e.harm+=1.f)>=Tough)ruin(e,s,c,5.f);}
    }else{
     const float d=std::min(90.f,reachTo(x,base+1.1f,z,s,c,90.f));aimX=x+s*d;aimZ=z+c*d;aimY=1.1f;
     if(d<89.f)burst(aimX-s*.3f,1.1f,aimZ-c*.3f,sun,3);

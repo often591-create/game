@@ -79,7 +79,11 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
     auto&g=R->sim;auto&q=R->race;auto a=q.pose(std::min(q.length,q.progress+8+g.speed*.45f),3.f);const float e2=ND::rad(std::atan2(a.x-g.x,a.z-g.z)-g.angle);steerNow=ND::sat(e2*2.4f,-1.f,1.f);
     float lim=1e9f;for(float d2=0;d2<120;d2+=6){auto b=q.pose(q.progress+d2,3.f);if(b.bend){lim=std::sqrt(225+22*std::max(0.f,d2-8));break;}}
     keysNow=extra|(g.speed>lim+1?2:g.speed>lim?0:1);}grab=k>=0&&k%every==0;FakeClock::t+=tick;
-   if(getenv("HURT")&&i==5){auto&g=R->sim;g.fragile=true;const float hits[][2]={{.5f,14},{-.35f,20},{3.3f,16},{1.6f,12}};for(auto&h:hits){const float t=g.angle+h[0];g.dent(std::sin(t),std::cos(t),h[1],1.25f,g.x,g.z);}g.health=atof(getenv("HURT"));}
+   if(getenv("PILE")){auto&g=R->sim;for(auto&e:g.cars)if(e.type==0&&std::hypot(e.x-g.x,e.z-g.z)<80&&e.marked<3){for(int q=0;q<3;q++)g.mark(e,e.x,e.z,std::sin(q*2.1f),std::cos(q*2.1f),15,ND::Thing{});if(i%3==0)g.ruin(e,0,0,1);}if(i%9==0)for(int q=0;q<6;q++)g.blast(g.x+q*3-9,g.alt+1,g.z+15,1.5f);}
+   if(getenv("HOLES")&&i==5){auto&g=R->sim;auto&e=g.cars[0];g.armed=false;for(auto&q:g.cars)if(&q!=&e&&q.type==0&&std::hypot(q.x-g.x,q.z-g.z)<40)q.type=3;e=ND::Entity{};e.type=0;e.edge=0;e.dir=g.angle;const float s=std::sin(g.angle),c=std::cos(g.angle);e.x=g.x+s*7+c*2;e.z=g.z+c*7-s*2;e.y=g.alt;e.wreck=9;e.home=e.dir;for(int q=0;q<11;q++)g.pierce(e,g.x,g.alt+1,g.z);}
+   if(getenv("HITS")&&i==5){auto&g=R->sim;g.fragile=true;int k=0;float a,v,m,w,y,t;const char*p=getenv("HITS");while(sscanf(p,"%f,%f,%f,%f,%f,%f",&a,&v,&m,&w,&y,&t)==6){g.dent(std::sin(g.angle+a),std::cos(g.angle+a),v,ND::Thing{m,w,y,t},g.x,g.z);for(int q=0;q<std::min(g.dented,10);q++)printf("dent %d deep %.2f wide %.2f\n",q,g.dents[q].deep,g.dents[q].wide);p=strchr(p,' ');if(!p)break;p++;}(void)k;}
+   if(getenv("ARMS")){R->sim.armed=true;R->sim.trigger=true;R->sim.laser=.05f;}
+   if(getenv("HURT")&&i==5){auto&g=R->sim;g.fragile=true;const float hits[][2]={{.5f,14},{-.35f,20},{3.3f,16},{1.6f,12}};for(auto&h:hits){const float t=g.angle+h[0];g.dent(std::sin(t),std::cos(t),h[1],ND::Thing{},g.x,g.z);}g.health=atof(getenv("HURT"));}
    R->render(steerNow,keysNow,0,st,0,0,yaw,pitch,zoom);
    if(grab){char b[32];snprintf(b,32,"_%03d.final",k/every);save(std::string(v[2])+b,shot,0,0);}}
   if(getenv("KEEP")){R->rubber.dirty=true;R->rubber.save(getenv("KEEP"));}
