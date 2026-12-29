@@ -11,7 +11,7 @@ try{
     python -I Tests/verify.py
     if($LASTEXITCODE){throw 'APK contents mismatch'}
     $info=& "$bin/aapt2.exe" dump badging $apk
-    if($LASTEXITCODE -or !($info -match "name='tw.neondrive' versionCode='58' versionName='0.58'")){throw 'Version mismatch'}
+    if($LASTEXITCODE -or !($info -match "name='tw.neondrive' versionCode='59' versionName='0.59'")){throw 'Version mismatch'}
     $info | Select-String '^(package|sdkVersion|targetSdkVersion|native-code|uses-permission):' | ForEach-Object Line
     & "$bin/zipalign.exe" -c -P 16 4 $apk
     if($LASTEXITCODE){throw 'APK alignment'}

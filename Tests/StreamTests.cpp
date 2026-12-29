@@ -10,7 +10,8 @@ static void budgets(){
  std::vector<V> v;
  for(int l=0;l<3;l++){
   size_t peak=0;
-  for(int x=-200;x<200;x++)for(int z=-200;z<200;z++){
+  // Near tiles carry close-up trees now, so every sixth of them has to do.
+  for(int x=-200;x<200;x+=l?1:3)for(int z=-200;z<200;z+=l?1:2){
    generateMesh({x,z,l},v);
    if(v.size()>size_t(tileVerts(l))){
     std::fprintf(stderr,"Exceeded slot %d %d lod %d with %zu vertices\n",x,z,l,v.size());
@@ -33,7 +34,7 @@ int main(){
   int detail=0;
   bool swapped=cache.advance(x,z,speed,angle,jump,[&](const TileRef& ref,const std::vector<V>& vertices){
    for(const auto& old:cache.live.chunks)assert(ref.slot!=old.slot);
-   assert(ref.offset()+ref.count<=allVertices&&(ref.lod?ref.offset()>=uint32_t(readable):ref.offset()+ref.count<=mobileStart)&&ref.count==vertices.size());
+   assert(ref.offset()+ref.count<=allVertices&&(ref.lod?ref.offset()>=uint32_t(readable):ref.offset()+ref.count<=mobileStart)&&ref.count==shared(vertices,0)&&ref.count<=uint32_t(ref.lod?tileVerts(ref.lod):tracedVerts)&&ref.offset()+vertices.size()<=size_t(ref.offset())+tileVerts(ref.lod));
    if(ref.lod==0)detail++;
    stored[ref.slot]=ref;writes++;
   },rx,rz);

@@ -10,6 +10,7 @@ namespace ND {
 // conifer; both are drawn with material 9. A dark lobed core stops the eye and
 // loose leaf clusters break up the outline. Normals follow the crown, not the
 // single leaf, so light rolls over the tree as over one soft volume.
+// Level 4 is for the trees one drives past: many small leaves over a dark heart.
 static void foliage(const Box& b,std::vector<V>& out,int detail){
  uint32_t seed=uint32_t(int(b.x*37.f))*0x9e3779b1u^uint32_t(int(b.z*37.f))*0x85ebca6bu^b.rgb;
  auto next=[&]{seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;return float(seed>>8)/16777216.f;};
@@ -43,6 +44,22 @@ static void foliage(const Box& b,std::vector<V>& out,int detail){
   nx*=l;ny*=l;nz*=l;
   out.push_back({b.x+x*c+z*s,b.y+p[1]*H,b.z+z*c-x*s,rgb,nx*c+nz*s,ny,nz*c-nx*s,9});
  };
+ if(b.kind==19&&detail==4){
+  // Tier over tier of single boughs: each a drooping blade with a raised rib.
+  const float mean=std::cbrt(W*H*D);const int tiers=std::clamp(int(7.f+1.6f*mean),9,16);
+  for(int t=0;t<tiers;t++){
+   const float f=float(t)/tiers,low=-1.f+1.86f*f,reach=(1.f-.93f*f)*(.90f+.10f*next()),twist=next()*6.283f;const int sides=std::max(5,int(15.f*(1.f-.62f*f)));
+   for(int i=0;i<sides;i++){
+    const float a=twist+(i+.35f*(next()-.5f))*6.2831853f/sides,r=reach*(.80f+.20f*next()),wide=(.20f+.10f*next())*reach+.03f,droop=.10f+.09f*next();
+    const float ca=cosf(a),sa=sinf(a);const uint32_t shade=tone(.62f+.34f*f+.30f*next());
+    P root{0,low+.20f,0},tip{ca*r,low-droop+.10f,sa*r},left{ca*r*.55f-sa*wide,low+.02f,sa*r*.55f+ca*wide},right{ca*r*.55f+sa*wide,low+.02f,sa*r*.55f-ca*wide},rib{ca*r*.60f,low+.12f,sa*r*.60f};
+    const P n{ca,.75f,sa},m{ca-sa*.6f,.7f,sa+ca*.6f},k{ca+sa*.6f,.7f,sa-ca*.6f};
+    vertex(root,n,shade);vertex(left,m,shade);vertex(rib,n,shade);vertex(rib,n,shade);vertex(left,m,shade);vertex(tip,m,shade);
+    vertex(root,n,shade);vertex(rib,n,shade);vertex(right,k,shade);vertex(rib,n,shade);vertex(tip,k,shade);vertex(right,k,shade);
+   }
+  }
+  return;
+ }
  if(b.kind==19){
   // Whorls of drooping branches, widest at the bottom.
   const int tiers=detail>1?5:2,sides=detail>1?9:6;
@@ -62,9 +79,9 @@ static void foliage(const Box& b,std::vector<V>& out,int detail){
   return;
  }
  // Lobed core: a latitude ring mesh pushed in and out.
- const bool full=detail==2;
+ const bool full=detail==2||detail==4,fine=detail==4;
  const int rings=full?4:2,sides=full?8:6;
- const float phase=next()*6.283f,size=full?.80f:detail>1?.84f:.96f;
+ const float phase=next()*6.283f,size=fine?.52f:full?.80f:detail>1?.84f:.96f;
  auto core=[&](int i,int j){
   if(j<=0)return P{0,-size,0};
   if(j>=rings+1)return P{0,size,0};
@@ -73,7 +90,7 @@ static void foliage(const Box& b,std::vector<V>& out,int detail){
   const float r=size*(1.f+.16f*sinf(a*3.f+j*2.1f+phase)+.09f*cosf(a*5.f-j*1.3f));
   return P{cosf(lat)*cosf(a)*r,sinf(lat)*r,cosf(lat)*sinf(a)*r};
  };
- const uint32_t inner=detail>1?tone(full?.62f:.70f):b.rgb;
+ const uint32_t inner=detail>1?tone(fine?.40f:full?.62f:.70f):b.rgb;
  for(int j=0;j<=rings;j++)for(int i=0;i<sides;i++){
   P q[4]={core(i,j),core(i+1,j),core(i+1,j+1),core(i,j+1)};
   if(j)for(int k:{0,2,1})vertex(q[k],q[k],inner);
@@ -82,32 +99,46 @@ static void foliage(const Box& b,std::vector<V>& out,int detail){
  if(detail<2)return;
  // Leaf clusters. Larger crowns get more of them, not bigger leaves.
  const float mean=std::cbrt(W*H*D);
- const int count=full?std::clamp(int(30.f+26.f*mean),44,150):48;
- const float leaf=full?std::clamp(.62f/mean,.13f,.44f):.27f;
+ const int count=fine?std::clamp(int(130.f+96.f*mean),240,440):full?std::clamp(int(30.f+26.f*mean),44,150):48;
+ const float leaf=fine?std::clamp(.41f/mean,.080f,.235f):full?std::clamp(.62f/mean,.13f,.44f):.27f;
+ // Up close a crown is several clumps of its own size, not one ball.
+ constexpr int Clumps=8;std::array<float,4> clump[Clumps]{};
+ if(fine)for(int k=0;k<Clumps;k++){
+  const float a=phase+k*2.39996f,o=k?.36f+.20f*next():0.f,R=k?.40f+.16f*next():.56f;
+  clump[k]={cosf(a)*o,k?-.38f+.86f*float(k)/Clumps+.12f*next():.40f,sinf(a)*o,R};
+ }
  for(int i=0;i<count;i++){
   // Golden-angle spiral, so the cover is even without a rejection test.
-  const float y=1.f-2.f*(i+.5f)/count,a=i*2.39996f+phase,r=sqrtf(std::max(0.f,1.f-y*y));
+  const auto& own=clump[fine?i%Clumps:0];const int row=fine?i/Clumps:i,rows=fine?(count+Clumps-1)/Clumps:count;
+  const float y=1.f-2.f*(row+.5f)/rows,a=(fine?row+own[3]*9.f:i)*2.39996f+phase,r=sqrtf(std::max(0.f,1.f-y*y));
   P dir{cosf(a)*r,y,sinf(a)*r};
-  const float out1=.74f+.22f*next();
+  const float out1=fine?.70f+.30f*sqrtf(next()):.74f+.22f*next();
   // Two tangents, tilted so clusters overlap like shingles.
   P u{-dir[2],0,dir[0]};
   float l=sqrtf(u[0]*u[0]+u[2]*u[2]);if(l<.05f)u={1,0,0};else for(auto& k:u)k/=l;
   P w{dir[1]*u[2]-dir[2]*u[1],dir[2]*u[0]-dir[0]*u[2],dir[0]*u[1]-dir[1]*u[0]};
-  const float turn=next()*6.283f,ct=cosf(turn),st=sinf(turn),lift=.35f*(next()-.3f);
+  const float turn=next()*6.283f,ct=cosf(turn),st=sinf(turn),lift=fine?1.1f*(next()-.62f):.35f*(next()-.3f); // Fine leaves hang.
   const float len=leaf*(.75f+.7f*next()),wide=len*(.55f+.3f*next());
   auto at=[&](float p1,float p2,float up){
-   P q;for(int k=0;k<3;k++)q[k]=dir[k]*(out1+up)+u[k]*(p1*ct-p2*st)+w[k]*(p1*st+p2*ct);
+   P q;for(int k=0;k<3;k++)q[k]=(fine?own[k]+dir[k]*own[3]*1.12f*(out1+up):dir[k]*(out1+up))+u[k]*(p1*ct-p2*st)+w[k]*(p1*st+p2*ct);
    return q;
   };
-  const uint32_t shade=tone(.78f+.50f*next()+.10f*dir[1]);
+  const uint32_t shade=tone(fine?(.46f+.62f*(out1-.70f)/.30f)*(.84f+.32f*next())+.16f*dir[1]+.14f*own[1]+.10f*(own[3]-.48f):.78f+.50f*next()+.10f*dir[1]);
   P tip=at(len,0,lift*len),back=at(-len*.7f,0,-.2f*len),left=at(0,wide,.05f),right=at(0,-wide,.05f);
-  P n{dir[0],dir[1]+.18f,dir[2]};
+  P n{dir[0]+(fine?own[0]:0.f),dir[1]+.18f+(fine?own[1]*.7f:0.f),dir[2]+(fine?own[2]:0.f)};
   for(const auto& q:{tip,left,back,back,right,tip})vertex(q,n,shade);
  }
 }
-static void emit(const Batch& batch,std::vector<V>& out,int detail=1){
+// A tree that has a closer level of detail: see Real::Level.
+inline bool grown(const Box& b){return (b.kind==9||b.kind==19)&&b.h>2.f&&b.w<15.f&&b.d<15.f;}
+static void level(const Box& b,std::vector<V>& out,int detail,uint32_t tag){
+ for(int i=0;i<3;i++)out.push_back({b.x,b.y,b.z,0,0,1,0,9|tag|Real::Level::Foot});
+ const size_t from=out.size();foliage(b,out,detail);for(size_t i=from;i<out.size();i++)out[i].kind|=tag;
+}
+static void emit(const Batch& batch,std::vector<V>& out,int detail=1,bool levels=false){
  out.clear();out.reserve(batch.size()*36+3);
  for(const Box& b:batch){
+  if(levels&&grown(b)){level(b,out,detail,Real::Level::Mid);continue;}
   if(b.kind==9||b.kind==19){foliage(b,out,detail);continue;}
   float s=sinf(b.rot),c=cosf(b.rot),k=sinf(b.slope),l=cosf(b.slope);
   auto point=[&](float x,float y,float z){float q=z*l-y*k;return std::array<float,3>{x*c+q*s,y*l+z*k,q*c-x*s};};
@@ -192,7 +223,7 @@ static void generateMesh(const Stream::TileRef& ref,std::vector<V>& out){
  for(auto& obj:b){obj.x-=ref.x*Stream::width;obj.z-=ref.z*Stream::width;}
  // The shader adds a continuous snow line, so skip the old cone caps.
  b.erase(std::remove_if(b.begin(),b.end(),[](const Box& o){return o.kind==13&&o.rgb==0xe7eef6;}),b.end());
- emit(b,out,ref.lod==0?2:1);
+ emit(b,out,ref.lod==0?2:1,ref.lod==0);
  // Dense woods keep every tree. Loose leaves are then spent on the trees
  // along the roads, which pass close to the camera.
  if(ref.lod==0&&out.size()>size_t(Room)){
@@ -203,7 +234,7 @@ static void generateMesh(const Stream::TileRef& ref,std::vector<V>& out){
    out.clear();
    for(const auto& obj:b){
     const float edge=std::min({std::abs(obj.x),std::abs(obj.z),std::abs(Stream::width-obj.x),std::abs(Stream::width-obj.z)});
-    emit({obj},part,edge<t.reach?t.near:t.far);
+    emit({obj},part,edge<t.reach?t.near:t.far,true);
     out.insert(out.end(),part.begin(),part.end());
    }
    if(out.size()<=size_t(Room))break;
@@ -216,8 +247,16 @@ static void generateMesh(const Stream::TileRef& ref,std::vector<V>& out){
    if(obj.kind==15||obj.kind==9||obj.kind==19)obj.kind=14;
    if(obj.kind==13&&obj.h>32&&obj.w>20)obj.kind=14;
   }
-  emit(b,out);
+  emit(b,out);return;
  }
+ if(ref.lod)return;
+ // Drawn within 46 m only and never traced. Trees near the roads, which run
+ // along the edges of a tile, come first.
+ std::vector<std::pair<float,const Box*>> trees;
+ for(const auto& o:b)if(grown(o))trees.push_back({std::min({std::abs(o.x),std::abs(o.z),std::abs(Stream::width-o.x),std::abs(Stream::width-o.z)}),&o});
+ std::stable_sort(trees.begin(),trees.end(),[](const auto& a,const auto& c){return a.first<c.first;});
+ std::vector<V> part;const size_t most=size_t(Stream::tileVerts(0));
+ for(const auto& t:trees){part.clear();level(*t.second,part,4,Real::Level::Near);if(out.size()+part.size()>most)break;out.insert(out.end(),part.begin(),part.end());}
 }
 // Average the normals of touching faces unless they meet at a crease. Only
 // bodywork and glass are rounded; lamps, tyres and trim plates stay crisp.

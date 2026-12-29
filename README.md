@@ -2,7 +2,11 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.58（開發中，尚未發布）
+## 原生 Vulkan 0.59（開發中，尚未發布）
+
+- 舊地圖的樹在四十六公尺內改用細葉與多團樹冠，針葉樹有一層層下垂的枝條。遠處與光線追蹤仍用原本的樹。
+
+## 原生 Vulkan 0.58
 
 - 自動降低的解析度在幀數長時間充足後會調回上一級。
 - 樹擋在鏡頭與車之間時不再畫出來，影子保留；山坡上的樹補上樹幹。

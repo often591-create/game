@@ -63,12 +63,19 @@ static void silhouettes(){
 int main(){
  clipping();silhouettes();
  uint64_t input=0,outside=0,hidden=0;
- unsigned frames=0,peak=0,over=0;
+ unsigned frames=0,peak=0,over=0,levelled=0;
  for(int coord:{0,1,-47,82,199,-200}){
   auto job=Stream::Cache<V>::prepare({},coord,coord,generateMesh,0,0);
   auto& live=job.view;
   std::array<Vis::Mesh,Stream::base[3]> bounds;
-  for(auto& item:job.writes)bounds[live.chunks[item.first].slot].build(item.second);
+  // Which level of a tree is drawn depends on the distance. Here every vertex
+  // is accounted for, so leave the levels out and keep what all distances share.
+  for(auto& item:job.writes){
+   auto& m=item.second;const auto n=Stream::shared(m,0);bool close=false;
+   for(size_t k=n;k<m.size();k++)close|=(m[k].kind&0x100u)!=0,assert(m[k].kind&0x100u);
+   levelled+=close;m.resize(n);for(auto& p:m)p.kind&=0xffu;
+   bounds[live.chunks[item.first].slot].build(m);
+  }
   DrawPlan plan;plan.reset(live);
   for(int i=0;i<72;i++){
    float yaw=i*6.2831853f/72;
@@ -113,7 +120,7 @@ int main(){
    assert(old==now);
   }
  }
- assert(outside>input/10&&hidden&&over==0);
+ assert(outside>input/10&&hidden&&over==0&&levelled>10);
  printf("%u views, %llu coarse vertices, outside %.2f%%, occluded %.2f%%, peak %u draws, %u fallbacks\n",
   frames,(unsigned long long)input,100.*outside/input,100.*hidden/input,peak,over);
 }
