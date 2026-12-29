@@ -402,7 +402,7 @@ struct Renderer {
   if(!count||count%3||count>Stream::dynamicSlots)throw std::runtime_error("Dynamic geometry");
   // Exclude transparent light sprites, ghosts and the full-screen triangle.
   configure(vehicles,triangles(first,count),count/3,false,vehicleRefit.use(count/3,cut));
-  scene[fixedCount]=instanceFor(vehicles,first);scene[fixedCount].mask=1|4; // 4: only what moves
+  scene[fixedCount]=instanceFor(vehicles,first);scene[fixedCount].mask=1;
   auto* dest=static_cast<unsigned char*>(instances.ptr)+instanceOffset+slot*instanceStride;
   memcpy(dest,scene.data(),sizeof(scene[0])*(fixedCount+1));
   configure(tlas,topGeometry(slot),fixedCount+1,false,sceneRefit.use(fixedCount+1,cut));
@@ -484,17 +484,17 @@ struct Renderer {
   VkShaderModule result;CK(vkCreateShaderModule(dev,&info,nullptr,&result));return result;
  }
  // The surfaces, sky and clouds of the real city, made on the first visit.
- struct Dress {VkPipeline pipe{},ray{},road{},solid{},control{},sky{},skyBase{},march{};} spare,pictures[2];
- bool withMap=false,forCity=false,dressedCity=false,cityMade=false;
+ struct Dress {VkPipeline pipe{},ray{},road{},solid{},control{},sky{},skyBase{},march{};} spare,pictures[2][2];
+ int withMap=0;bool forCity=false,dressedCity=false,cityMade=false;
  // The same three, with the town's distant shadows looked up. See Choice.h.
  void pictured(int city){
   if(!sunMap.ready||!rayPipe||!roadPipe||!solidPipe||!duelClock)return;
-  withMap=true;auto& d=pictures[city];
+  for(withMap=1;withMap<3;withMap++){auto& d=pictures[city][withMap-1];
   try{d.ray=pipeline(Pass::RaySurface);d.road=pipeline(Pass::Road);d.solid=pipeline(Pass::Solid);}catch(const std::exception& e){
    __android_log_print(ANDROID_LOG_WARN,"NeonDrive","Sun map pipelines unavailable: %s",e.what());
    for(auto q:{&d.ray,&d.road,&d.solid}){vkDestroyPipeline(dev,*q,nullptr);*q=VK_NULL_HANDLE;}
-  }
-  withMap=false;
+  }}
+  withMap=0;
  }
  void wearCity(bool city){
   if(city==dressedCity)return;
@@ -529,9 +529,9 @@ struct Renderer {
   VkPipelineShaderStageCreateInfo stages[2]{};
   for(int j=0;j<2;j++){auto& s=stages[j];s.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;s.module=j?fs:vs;s.pName="main";s.stage=j?VK_SHADER_STAGE_FRAGMENT_BIT:VK_SHADER_STAGE_VERTEX_BIT;}
   const VkBool32 cached=lightCache.ready&&!direct;
-  const VkBool32 constants[4]={cached,cloudPass.ready&&!direct,forCity,withMap};
-  const VkSpecializationMapEntry entry[4]={{0,0,sizeof(VkBool32)},{1,sizeof(VkBool32),sizeof(VkBool32)},{2,2*sizeof(VkBool32),sizeof(VkBool32)},{3,3*sizeof(VkBool32),sizeof(VkBool32)}};
-  const VkSpecializationInfo special{4,entry,sizeof(constants),constants};
+  const VkBool32 constants[5]={cached,cloudPass.ready&&!direct,forCity,withMap>0,withMap>1};
+  const VkSpecializationMapEntry entry[5]={{4,4*sizeof(VkBool32),sizeof(VkBool32)},{0,0,sizeof(VkBool32)},{1,sizeof(VkBool32),sizeof(VkBool32)},{2,2*sizeof(VkBool32),sizeof(VkBool32)},{3,3*sizeof(VkBool32),sizeof(VkBool32)}};
+  const VkSpecializationInfo special{5,entry,sizeof(constants),constants};
   if(!post&&!glow&&!depthPass&&kind!=Pass::SkyCopy)stages[1].pSpecializationInfo=&special;
   VkVertexInputBindingDescription bind{0,sizeof(V),VK_VERTEX_INPUT_RATE_VERTEX};
   VkVertexInputAttributeDescription attr[]={{0,0,VK_FORMAT_R32G32B32_SFLOAT,0},{1,0,VK_FORMAT_R32_UINT,12},{2,0,VK_FORMAT_R32G32B32_SFLOAT,16},{3,0,VK_FORMAT_R32_UINT,28}};
@@ -1141,7 +1141,7 @@ struct Renderer {
    // Before the pictures, after them, after the scene.
    uint64_t t[3]{};const int side=duelSide[slot];duelSide[slot]=-1;
    if(vkGetQueryPoolResults(dev,duelClock,slot*3,3,sizeof(t),t,sizeof(uint64_t),VK_QUERY_RESULT_64_BIT)==VK_SUCCESS)
-    choices[side>>1].add(side&1,float(((t[2]-t[side&1?0:1])&tickMask)*tickMs));
+    choices[side>>2].add(side&3,float(((t[2]-t[side&3?0:1])&tickMask)*tickMs));
   }
   // Read the completed slot only. No query WAIT flag or new CPU fence.
   if(measure&&recorded[slot]&&sample[slot].ray==rays){
@@ -1186,9 +1186,9 @@ struct Renderer {
      gpuMs[13]=timeBetween(6,7);
     }
     if(sample[slot].effect>=0)gpuMs[9+sample[slot].effect]=timeBetween(8,9);
-    // From 0.61 these two fields carry the measured scene: all traced, and with
-    // the distant shadows looked up. The smaller is the one in use.
-    if(const auto& c=choices[dressedCity];c.settled()){gpuMs[10]=c.cost(false);gpuMs[12]=c.cost(true);}
+    // From 0.64 these fields carry the measured scene: all traced, rays only
+    // near the car, and that with fewer mirror rays. See Choice.h.
+    if(const auto& c=choices[dressedCity];c.settled()){gpuMs[10]=c.cost(0);gpuMs[12]=c.cost(1);gpuMs[9]=c.cost(2);}
    }
   }
   // Sample GPU stages once a second. Frame intervals are still measured for
@@ -1738,15 +1738,16 @@ struct Renderer {
   const bool early=rt&&rays&&!preview&&!reference;
   sample[slot].early=early;
   if(!preview&&!reference)refreshLight(constants.sunlight,constants.cycle[1]);
-  auto& choice=choices[real];const auto& other=pictures[real];
-  const bool able=rt&&rays&&other.ray&&!preview&&!touring&&!reference;
-  const bool looked=choice.turn(able,!paused&&!photo&&sim.speed>3.f);
+  auto& choice=choices[real];const auto& others=pictures[real];
+  const bool able=rt&&rays&&others[0].ray&&others[1].ray&&!preview&&!touring&&!reference;
+  const int looked=choice.turn(able,!paused&&!photo&&sim.speed>3.f);
   const bool contest=able&&choice.counts()&&!recorded[slot];
   auto duelStamp=[&](unsigned i){if(contest)vkCmdWriteTimestamp(cb,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,duelClock,slot*3+i);};
-  if(contest){vkCmdResetQueryPool(cb,duelClock,slot*3,3);duelSide[slot]=int(real)*2+int(looked);}
+  if(contest){vkCmdResetQueryPool(cb,duelClock,slot*3,3);duelSide[slot]=int(real)*4+looked;}
   duelStamp(0);
-  if(rt)refreshSunMap(constants.sunlight,constants.eye[0],real?view.lift:0.f,constants.eye[2],constants.eye[3],ox,oz,able&&choice.wanted());
+  if(rt)refreshSunMap(constants.sunlight,constants.eye[0],real?view.lift:0.f,constants.eye[2],constants.eye[3],ox,oz,able&&choice.wanted(),dynamicStart,movingCount);
   duelStamp(1);
+  const auto& other=others[looked>1];
   const VkPipeline rayNow=looked?other.ray:rayPipe,roadNow=looked?other.road:roadPipe,solidNow=looked?other.solid:solidPipe;
   // Benchmark A marches every pixel; everything else reads the sky dome.
   updateClouds(constants,skyTime,!preview&&!reference);
@@ -2034,7 +2035,7 @@ struct Renderer {
    vkDeviceWaitIdle(dev);
    if(clocks)vkDestroyQueryPool(dev,clocks,nullptr);
    if(duelClock)vkDestroyQueryPool(dev,duelClock,nullptr);
-   for(auto& d:pictures)for(auto q:{d.ray,d.road,d.solid})vkDestroyPipeline(dev,q,nullptr);
+   for(auto& c:pictures)for(auto& d:c)for(auto q:{d.ray,d.road,d.solid})vkDestroyPipeline(dev,q,nullptr);
    vkDestroyFramebuffer(dev,testFb,nullptr);
    for(auto p:{spare.pipe,spare.ray,spare.road,spare.solid,spare.control,spare.sky,spare.skyBase,spare.march})vkDestroyPipeline(dev,p,nullptr);
    for(auto p:{skyPipe,probePipe,rayProbe,baseSkyPipe})vkDestroyPipeline(dev,p,nullptr);

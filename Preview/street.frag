@@ -9,8 +9,10 @@ layout(std430,set=0,binding=1) readonly buffer StaticWorld {Vertex verts[];};
 layout(set=0,binding=6) uniform sampler2D visibleSky;
 // The town as the sun sees it, around the car and as far as one looks.
 layout(constant_id=3) const bool SUNMAP=false;
+// Fewer mirror rays, to learn what they cost. See Choice.h.
+layout(constant_id=4) const bool THRIFT=false;
 layout(set=0,binding=11) uniform sampler2DArrayShadow sunMaps;
-layout(set=0,binding=12,std140) uniform SunView {vec4 right[2],up[2],dir[2],centre[2];} sunView;
+layout(set=0,binding=12,std140) uniform SunView {vec4 right[3],up[3],dir[3],centre[3];} sunView;
 #endif
 layout(push_constant) uniform View {vec4 eye; vec4 lens; vec4 action;vec4 params;vec4 base;vec4 climate;vec4 sunlight;vec4 cycle;} pc;
 layout(location=0) in vec3 pos;
@@ -48,25 +50,30 @@ float dampness(vec2 p,float track,float gutter){
  float order=.12+.52*fb(p*.23+4.)+.24*fb(p*1.7)+.20*track-.30*gutter;
  return smoothstep(order-.15,order+.15,soak*1.36-.17);
 }
-// Rings of raindrops on standing water: the slope of the surface, and the
-// bright crown of a drop that has just landed.
-vec3 rings(vec2 p,float t){
+// Rings of raindrops on standing water: the slope of the surface, and in z the
+// light the crests catch. A drop sinks in without a white spot; what one sees
+// is the ring that runs outwards, two or three crests wide, and dies away.
+vec3 rings(vec2 p,float t,vec2 to){
  vec3 sum=vec3(0.);
  for(int k=0;k<3;k++){
-  vec2 q=p*(2.3+.9*float(k))+vec2(17.3,41.7)*float(k),cell=floor(q);
-  float id=noise(cell),beat=t*(1.25+.5*id)+id*13.;
+  // Cells of 62, 45 and 33 cm: a few large rings between many small ones.
+  float size=k==0?1.6:k==1?2.2:3.;
+  vec2 q=p*size+vec2(17.3,41.7)*float(k),cell=floor(q);
+  float id=noise(cell),beat=t*(.82+.34*id+.16*float(k))+id*13.;
   float turn=floor(beat),age=fract(beat);
-  // Three random numbers from one hash. Most of the cell is still water, and
-  // the ring is left out there before anything costly is worked out.
   vec3 h=fract(vec3((cell+turn*1.7).xyx)*vec3(.1031,.1030,.0973));
   h+=dot(h,h.yxz+33.33);h=fract((h.xxy+h.yzz)*h.zyx);
-  if(h.z>rain*.95)continue;
-  vec2 e=fract(q)-.32-.36*h.xy;float r2=dot(e,e),front=.31*age;
-  if(r2>(front+.17)*(front+.17))continue;
-  float r=sqrt(r2);
-  float wave=sin((r-front)*46.)*exp(-abs(r-front)*17.)*(1.-age);
-  sum.xy+=e/max(r,.02)*wave;
-  sum.z+=(1.-smoothstep(.02,.065,r))*(1.-smoothstep(.0,.20,age))+.16*max(0.,wave);
+  if(h.z>.25+rain*.70)continue;
+  // Fast at first, slower as it widens. It fades before it meets the edge.
+  vec2 e=fract(q)-.5-.16*(h.xy-.5);float r2=dot(e,e),front=.44*(1.-(1.-age)*(1.-age));
+  if(r2>(front+.06)*(front+.06))continue;
+  float r=sqrt(r2),behind=front-r;
+  float wave=sin(behind*43.+.5)*exp(-max(behind,0.)*8.5)*smoothstep(-.05,.01,behind);
+  float life=(1.-age)*(1.-age)*smoothstep(.0,.05,age)*(1.-smoothstep(.40,.5,max(abs(e.x),abs(e.y))));
+  wave*=life*2.1;
+  sum.xy+=e/max(r,.015)*wave;
+  // Only the side of a crest that leans towards the sky ahead shines.
+  sum.z+=max(0.,wave)*max(0.,wave)*(.22+.78*smoothstep(-.35,.9,dot(e,to)/max(r,.015)));
  }
  return sum;
 }
@@ -486,11 +493,11 @@ bool bounce(vec3 start,vec3 dir,uint layer,float near,float far,out vec3 result)
 }
 // The sun is a disc, so an edge blurs with its distance from the ground. One
 // ray per pixel towards a point of the disc, another every frame.
-float shadow(vec3 origin,vec2 disc,uint who,float far){
+float shadow(vec3 origin,vec2 disc,float far){
  rayQueryEXT rq;
  vec3 side=normalize(vec3(sunDir.z,0.,-sunDir.x)+vec3(1e-4,0.,0.));
  vec3 to=normalize(sunDir+side*disc.x+cross(sunDir,side)*disc.y);
- rayQueryInitializeEXT(rq,city,gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,who,origin,.05,to,far);
+ rayQueryInitializeEXT(rq,city,gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsOpaqueEXT,1u,origin,.05,to,far);
  while(rayQueryProceedEXT(rq)){}
  return rayQueryGetIntersectionTypeEXT(rq,true)==gl_RayQueryCommittedIntersectionNoneEXT?1.:0.;
 }
@@ -509,6 +516,16 @@ float pictured(vec3 p,vec3 out_,float beyond){
   return s*.25;
  }
  return 1.;
+}
+// The same for cars and people, from their own small picture.
+float movers(vec3 p,vec3 out_){
+ if(sunView.centre[2].w<.5)return 1.;
+ float texel=sunView.right[2].w;vec3 q=p+out_*texel*1.4-sunView.centre[2].xyz;
+ vec2 at=vec2(dot(q,sunView.right[2].xyz),dot(q,sunView.up[2].xyz));
+ if(max(abs(at.x),abs(at.y))>.98)return 1.;
+ float z=.5+dot(q,sunView.dir[2].xyz);at=at*.25+.25;float e=.6/float(textureSize(sunMaps,0).x),s=0.;
+ for(int i=0;i<4;i++)s+=textureGrad(sunMaps,vec4(at+e*vec2((i&1)==0?-1.:1.,i<2?-1.:1.),sunView.up[2].w,z),vec2(0.),vec2(0.));
+ return s*.25;
 }
 // The sky is a function of direction alone. A ray that leaves the traced scene
 // often points at sky already integrated for this frame at native resolution.
@@ -615,7 +632,7 @@ void main(){
   if(effect==2){
    bool found=bounce(origin,dir,1u,.045,280.,hit);
    frag=vec4(found?hit:vec3(0.),1.);
-  }else frag=vec4(vec3(shadow(origin,vec2(0.),1u,186.)),1.);
+  }else frag=vec4(vec3(shadow(origin,vec2(0.),186.)),1.);
  }
 #endif
  return;
@@ -746,15 +763,17 @@ void main(){
   float turn=6.2831853*seed,wide=.0026*sqrt(fract(seed*7.31+.21));
   vec2 disc_=wide*vec2(cos(turn),sin(turn));
   // With the pictures: around the car a ray looks for what is close and the
-  // picture for the towers behind it. Further away the picture answers for the
-  // town, and the ray only meets what moves.
-  bool close_=!mapped||d<24.+9.*seed;
-  uint who=close_?1u:4u;float far=close_?mapped?62.:186.:30.,direct=1.;
-  if(!mapped||d<100.){
-   direct=shadow(from,disc_,who,far);
-   if(d<11.)direct=.5*(direct+shadow(from,-disc_.yx*vec2(1.,-1.),who,far));
+  // picture for the towers behind it. Further away the pictures answer alone.
+  bool close_=!mapped||d<17.+6.*seed;float direct=1.;
+  if(close_){
+   float far=mapped?62.:186.;
+   direct=shadow(from,disc_,far);
+   if(d<11.)direct=.5*(direct+shadow(from,-disc_.yx*vec2(1.,-1.),far));
   }
-  if(mapped)direct=min(direct,mix(pictured(pos,N,close_?60.:0.),1.,smoothstep(600.,750.,d)));
+  if(mapped){
+   direct=min(direct,mix(pictured(pos,N,close_?60.:0.),1.,smoothstep(600.,750.,d)));
+   if(!close_&&d<150.)direct=min(direct,movers(pos,N));
+  }
   direct=mix(1.,direct,edged*(pc.sunlight.w<0.?min(1.,moonlit*1.2):1.));
   if(road)roadVisibility*=direct;
   else{highlight*=direct;cloudSun*=direct;}
@@ -794,11 +813,13 @@ void main(){
   grain=mix(.5,noise(floor(world.xz*58.)),close);
   // Coarse aggregate scatters the mirror image, a water film settles it.
   float rough=mix(mix(.024,.013,damp),.0035+.004*rain,pool);
-  if(rain>.01&&d<34.&&damp>.2){
-   drip=rings(world.xz,pc.lens.z)*(1.-smoothstep(16.,34.,d));
+  // In the dark they cannot be made out beyond a few car lengths.
+  float seen=mix(19.,34.,day);
+  if(rain>.01&&d<seen&&damp>.2){
+   drip=rings(world.xz,pc.lens.z,normalize(v.xz))*(1.-smoothstep(seen*.5,seen,d));
    // Tilt the water surface itself. Near the horizon this moves the mirror
    // image up and down much more than sideways, as on a real street.
-   ray=reflect(v,normalize(vec3(-.14*pool*drip.x,1.,-.14*pool*drip.y)));
+   ray=reflect(v,normalize(vec3(-.15*max(pool,.45*damp)*drip.x,1.,-.15*max(pool,.45*damp)*drip.y)));
    ray.y=max(ray.y,.004);
   }
   ray.xz+=rough*(vec2(grain,noise(floor(world.zx*58.)+7.))-.5)*close;
@@ -835,6 +856,12 @@ void main(){
   }else
   ray=normalize(ray+vec3(chop*.1,chop*.21,chop*.077));
  }
+#ifdef RAYS
+ if(THRIFT){
+  float still=(1.-smoothstep(.0,.02,pool))*(1.-smoothstep(.02,.30,damp))*day;
+  if(road)bend=max(bend,still*smoothstep(10.,16.,d));else if(paint)bend=max(bend,smoothstep(30.,42.,d));
+ }
+#endif
  vec3 reflected=vec3(0.);
  bool traced=false;
 #ifdef REFLECTION_CONTROL
@@ -935,7 +962,7 @@ void main(){
   if(pc.sunlight.w<0.)mirror/=1.+1.6*max(mirror.b-.12,0.);
   spec=mirror*sheen*(1.+.5*night);
   alb*=1.-sheen;
-  spec+=skyLight()*drip.z*(.22+.55*day)*damp+drip.z*lamps*.11*damp;
+  spec+=(skyLight()*(.12+.26*day)+lamps*vec3(.12,.106,.092))*drip.z*damp;
   float glint=max(dot(ray,sunDir),0.);
   spec+=sunE*cloudSun*roadVisibility*(pow(glint,520.)*(pc.sunlight.w<0.?1.2:6.)*pool+pow(glint,28.)*mix(.045,.15,damp));
   if(urban||(world.x>31250.&&!real)){
@@ -1136,6 +1163,8 @@ void main(){
     alb*=1.-(mat==14u?.42:.50)*wetted;
     vec3 above=haze(.05);
     spec+=above*above*(.020+.55*pow(low,5.))*wetted*(mat==14u?.4:1.);
+    float seen=mix(12.,22.,day);
+    if(rain>.01&&d<seen&&wetted>.25&&N.y>.9)spec+=(skyLight()*(.08+.18*day)+lamps*vec3(.08,.07,.06))*rings(world.xz,pc.lens.z,normalize(v.xz)).z*wetted*(1.-smoothstep(seen*.45,seen,d));
    }
   }
  }
