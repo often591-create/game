@@ -40,6 +40,14 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
  if(getenv("RH"))R->renderHeight=atoi(getenv("RH"));
 #endif
  try{R->init(&win,&am,rt);}catch(std::exception&e){printf("init fail %s\n",e.what());return 1;}
+ if(getenv("REBUILD")){float st[tw_neondrive_Main_METRICS];const int K=1|(1<<24);
+  for(long cmd:std::initializer_list<long>{0,(long)tw_neondrive_Main_DESTINATION,tw_neondrive_Main_DESTINATION+1,tw_neondrive_Main_DESTINATION+2,tw_neondrive_Main_DESTINATION+4,tw_neondrive_Main_DESTINATION+5,tw_neondrive_Main_CHONGQING+3,(long)tw_neondrive_Main_VISIT+5}){
+   for(int i=0;i<40;i++){R->render(.1f,K,i?0:cmd,st,0,0,0,2.2f,1);FakeClock::t+=33333333;}
+   const float x=R->sim.x,z=R->sim.z;const long long rx=R->sim.regionX;static Renderer::Session keep;R->keep(keep);const bool ok=keep.valid;vkDeviceWaitIdle(R->dev);delete R;R=new Renderer;R->init(&win,&am,rt);R->resume(keep);
+   for(int lost=0;lost<2;lost++){R->render(0,K,0,st,0,0,0,2.2f,1);R->keep(keep);vkDeviceWaitIdle(R->dev);delete R;R=new Renderer;R->init(&win,&am,rt);R->resume(keep);}
+   for(int i=0;i<4;i++){R->render(0,K,0,st,0,0,0,2.2f,1);FakeClock::t+=33333333;}
+   printf("cmd %ld kept %d from %.1f %.1f (%lld) to %.1f %.1f (%lld)\n",cmd,ok,x,z,rx,R->sim.x,R->sim.z,(long long)R->sim.regionX);fflush(stdout);
+  }return 0;}
  if(getenv("MODES")){float st[tw_neondrive_Main_METRICS];auto run=[&](const char*n,int cmd,int keys,int k){for(int i=0;i<k;i++){grab=i==k-1;R->render(.1f,keys,i?0:cmd,st,0,0,.6f,2.2f,1);FakeClock::t+=33333333;}save(std::string(v[2])+"_"+n+".final",shot,0,0);save(std::string(v[2])+"_"+n+".scene",sceneShot,0,0);};
   run("drive",tw_neondrive_Main_DESTINATION+4,1,3);run("rtoff",4,1,3);run("rton",4,1,3);run("garage",0,16|(13<<5),3);run("back",0,1,2);run("photo",0,8|(3<<9),3);run("photowide",0,8|(3<<9)|(1<<16),3);run("hood",0,1|(2<<9),3);run("panorama",0,1|(int)tw_neondrive_Main_PANORAMA,3);run("dawn",16,1,3);run("night",11,1,3);
   std::vector<float> xy;for(int i=0;i<40;i++){xy.push_back(i*60);xy.push_back(20*sinf(i*.3f));}R->loadRoute(xy,1);run("tour",0,1,4);run("race",tw_neondrive_Main_STAGE_START+1,1,4);
@@ -104,7 +112,7 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
   if(h>=0){R->render(0,extra,10+h,st,0,0,0,2.2f,1);FakeClock::t+=33333333;}
   R->weather=w;
   for(int k=0;k<warm;k++){grab=k==warm-1;auto a=std::chrono::steady_clock::now();
-   R->render(0,extra|1,0,st,0,0,0,2.2f,1);vkDeviceWaitIdle(R->dev);if(getenv("CPU")){static double c=0;static int n=0;static float w=0;if(k>30){c+=st[tw_neondrive_Main_WAIT_MS+2];w=std::max(w,st[tw_neondrive_Main_WAIT_MS+2]);n++;}if(k==warm-1)printf("cpu %.2f ms mean, %.2f worst\n",c/std::max(1,n),w);}if(getenv("GPU")){float*g=st+tw_neondrive_Main_WAIT_MS+4;if(g[0]>=0||g[1]>=0){printf("f%d prep %.1f scene %.1f post %.1f | depth %.1f dyn %.1f world %.1f sky %.1f glow %.1f | base %.1f opaque %.1f | noRefl %.1f refl %.1f\n",k,g[0],g[1],g[2],g[5],g[6],g[7],g[8],g[13],g[18],g[19],g[20],g[21]);}}if(!grab)ms+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-a).count();FakeClock::t+=33333333;}
+   R->render(0,extra|1,0,st,0,0,0,2.2f,1);vkDeviceWaitIdle(R->dev);if(getenv("CPU")){static double c=0;static int n=0;static float w=0;if(k>30){c+=st[tw_neondrive_Main_WAIT_MS+2];w=std::max(w,st[tw_neondrive_Main_WAIT_MS+2]);n++;}if(k==warm-1)printf("cpu %.2f ms mean, %.2f worst\n",c/std::max(1,n),w);}if(getenv("GPU")){float*g=st+tw_neondrive_Main_WAIT_MS+4;if(g[0]>=0||g[1]>=0){printf("f%d prep %.1f scene %.1f post %.1f | depth %.1f dyn %.1f world %.1f sky %.1f glow %.1f | base %.1f opaque %.1f | noRefl %.1f refl %.1f\n",k,g[0],g[1],g[2],g[5],g[6],g[7],g[8],g[13],g[18],g[19],g[20],g[21]);}}if(getenv("SPIKE")&&k>20)printf("ms %.1f\n",std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-a).count());if(!grab)ms+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-a).count();FakeClock::t+=33333333;}
   std::string n=std::string(v[2])+"_"+v[i];for(auto&x:n)if(x==':')x='-';save(n+".final",shot,0,0);save(n+".scene",sceneShot,0,0);
   printf("%s rays=%d hour=%.2f x=%.1f z=%.1f cloud=%.2f draw %.0f ms/frame\n",v[i],R->rays,R->sim.hour,R->sim.x,R->sim.z,st[tw_neondrive_Main_WAIT_MS+18],ms/std::max(1,warm-1));fflush(stdout);
   if(getenv("GPU")&&0){for(int k=0;k<26;k++)printf(" %.2f",st[tw_neondrive_Main_WAIT_MS+k]);puts("");}

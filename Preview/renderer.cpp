@@ -190,7 +190,7 @@ struct Renderer {
  Tour tour;
  bool touring=false,restoreCity=false,lastPreview=false;
  std::array<unsigned,Stream::base[3]> slotDrawn{};std::array<std::vector<uint8_t>,Stream::base[1]> levelTags; // Last frame of each tile's memory; levels of its triangles.
- int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;Toppled toppled;std::vector<V> extras;WarPaint::Mount mount;WarPaint::Pressed ownPress;std::array<WarPaint::Pressed,Game::Count> pressed;float barrels=0,barrelRate=0;float realPitch=0,zoomSpeed=0,surge=0,rush=0,punch=0,punchRate=0;int zoomShifts=-1,zoomUps=0;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
+ uint32_t lastCast=0;int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;Toppled toppled;std::vector<V> extras;WarPaint::Mount mount;WarPaint::Pressed ownPress;std::array<WarPaint::Pressed,Game::Count> pressed;float barrels=0,barrelRate=0;float realPitch=0,zoomSpeed=0,surge=0,rush=0,punch=0,punchRate=0;int zoomShifts=-1,zoomUps=0;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
  // The look of the player's car: parts, paint and the lights below it.
  uint32_t paint=0,underglow=0;uint32_t stockPaint[16]{};
  float sinceSaved=0;bool wasMeasured=false;
@@ -811,7 +811,7 @@ struct Renderer {
  // or benchmark returns to the drive it interrupted. It is used once, so a
  // state that cannot be drawn is not restored again and again.
  struct Session {
-  bool valid=false,touring=false;
+  bool valid=false,touring=false;int tries=0; // Times it was taken up without a drive that followed.
   Game sim,parked;Tour tour;
   int theme=0,weather=0,rays=0;
   float skyTime=0;
@@ -821,7 +821,10 @@ struct Renderer {
  // its route can only be reloaded by Java.
  struct Saved {Game sim,parked;int theme,weather,rays;float skyTime;Wetness wetness;};
  void keep(Session& s)const{
-  if(!dev||frameNo<3)return;
+  // Lost again at once, as when the screen is still changing hands: what was
+  // kept is still what the player was doing. Only three failures in a row end it.
+  if(!dev||frameNo<3){s.valid=s.tries>0&&s.tries<4;return;}
+  s.tries=0;
   const bool race=sim.launchTest;
   const Game& now=race?beforeRace:powerRun?powerSaved:sim;
   if(bench||now.over||now.launchTest){s.valid=false;return;}
@@ -834,7 +837,7 @@ struct Renderer {
  }
  void resume(Session& s){
   if(!s.valid)return;
-  s.valid=false;
+  s.valid=false;s.tries++;
   sim=s.sim;parkedCity=s.parked;touring=s.touring;
   if(touring)tour=s.tour;
   theme=s.theme;weather=s.weather;skyTime=s.skyTime;wetness=s.wetness;
@@ -1511,6 +1514,14 @@ struct Renderer {
     visible[shown++]={depth,rr,i};
   }
   std::sort(visible.begin(),visible.begin()+shown,[](const Visible& a,const Visible& b){return a.range2<b.range2;});
+  // Distance decides the detail and who is traced. Within a level the order
+  // stays that of the cars themselves: the ray scene is refitted from frame to
+  // frame, and two cars that trade places would stretch it across the street.
+  constexpr float CarRays=95.f;int tracedCars=0;while(tracedCars<shown&&visible[tracedCars].range2<CarRays*CarRays)tracedCars++;
+  std::array<int,4> cuts={std::min(12,shown),std::min(38,shown),tracedCars,shown};std::sort(cuts.begin(),cuts.end());
+  for(int from=0,c=0;c<4;c++){std::sort(visible.begin()+from,visible.begin()+cuts[c],[](const Visible& a,const Visible& b){return a.id<b.id;});from=cuts[c];}
+  uint32_t cast=2166136261u;auto enrol=[&](uint32_t v){cast=(cast^v)*16777619u;};
+  for(int k=0;k<tracedCars;k++)enrol(uint32_t(visible[k].id)*8u+(k<12?0u:k<38?1u:2u));
   if(!preview&&!touring)for(const auto& f:felled.falling){
    const auto& post=sim.fallen[f.id%Game::Posts];
    Stream::TileRef cell;cell.x=post.ix;cell.z=post.iz;cell.rx=post.rx;cell.rz=post.rz;
@@ -1527,6 +1538,8 @@ struct Renderer {
    Walkers::Person people[Walkers::most];
    const int n=Walkers::gather(sim,view,peopleClock,Wetness::rainfall(weather,skyTime),TrafficClock::daylight(sim.hour),sa,ca,people,Walkers::most);
    std::sort(people,people+n,[](const auto& a,const auto& b){return a.range<b.range;});
+   int beside=0;while(beside<n&&people[beside].range<=38.f)beside++;
+   std::sort(people,people+beside,[](const auto& a,const auto& b){return a.key<b.key;});for(int i=0;i<beside;i++)enrol(people[i].key);
    size_t left=taken<size_t(Stream::dynamicSlots)?size_t(Stream::dynamicSlots)-taken:0;
    for(int i=0;i<n&&left>=Walkers::cost(people[i].range);i++){const size_t was=vertices.size();auto& to=people[i].range>38.f?extras:vertices;const size_t had=extras.size();Walkers::draw(people[i],to);left-=std::min(left,vertices.size()-was+extras.size()-had);}
   }
@@ -1577,7 +1590,8 @@ struct Renderer {
    nextSample=179;
   }
   wasMoving=moving;
-  const uint32_t tracedCount=uint32_t(vertices.size());
+  const uint32_t movingCount=uint32_t(vertices.size()),tracedCount=preview||touring?movingCount:carStarts[tracedCars];
+  const bool recast=cast!=lastCast;lastCast=cast;
   vertices.insert(vertices.end(),extras.begin(),extras.end());
   const uint32_t opaqueCount=uint32_t(vertices.size());
   // Fuse the origin translation with the upload. Keep the transient light
@@ -1591,7 +1605,7 @@ struct Renderer {
   send(vertices);send(glows);
   for(auto xy:std::array<std::array<float,2>,3>{{{-1,-1},{3,-1},{-1,3}}})
    *dst++={xy[0],xy[1],0,0,0,0,0,99};
-  if(rt&&rays&&!preview)commitVehicles(slot,dynamicStart,tracedCount,changed||command!=0||reference);
+  if(rt&&rays&&!preview)commitVehicles(slot,dynamicStart,tracedCount,changed||command!=0||reference||recast);
   gpuStamp(1);
   float pace=sat((std::abs(view.speed)-26.f)/62.f);
   float follow=7.7f+.44f*pace;
@@ -1676,7 +1690,7 @@ struct Renderer {
   unsigned movingDraws=0;
   const bool refined=!preview&&!reference&&prepareFine(slot,
     {X,eyeY,Z,constants.eye[3],focal,aspect,shift},{X,Z,sa,ca,tanFov},touring,
-    vertices,carStarts.data(),shown,ox,oz,dynamicStart,opaqueCount-tracedCount,movingDraws);
+    vertices,carStarts.data(),shown,ox,oz,dynamicStart,opaqueCount-movingCount,movingDraws);
   if(!refined&&!preview&&!touring)prepareCity(slot,X,Z,sa,ca,tanFov,reference);
   if(refined&&recorded[slot])__android_log_print(ANDROID_LOG_INFO,"NeonDrive",
     "Visibility draws=%u outside=%u hidden=%u vertices/pass",fine.count,fine.outside,fine.hidden);

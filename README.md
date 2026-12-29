@@ -2,7 +2,13 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.59（開發中，尚未發布）
+## 原生 Vulkan 0.60（開發中，尚未發布）
+
+- 解析度自動調整後不再跳回起點：重建畫面若頭幾幀失敗，保留的駕駛狀態會再用於重試。
+- 陰影與反射的光線由每四個像素的對角兩個先追蹤，一致就共用，邊緣仍各自追蹤。
+- 車輛與行人在光追場景中維持固定順序，互換時立即重建，避免之後半秒變慢；九十五公尺外的車不再進入光追場景。
+
+## 原生 Vulkan 0.59
 
 - 舊地圖的樹在四十六公尺內改用細葉與多團樹冠，針葉樹有一層層下垂的枝條。遠處與光線追蹤仍用原本的樹。
 - 效能提示改用實機量到的等待位置估算繪圖晶片負擔；先前常低估。
