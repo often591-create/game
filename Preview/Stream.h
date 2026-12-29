@@ -8,6 +8,9 @@
 #include <chrono>
 #include <memory>
 #include <stdexcept>
+#ifdef __ANDROID__
+#include <sys/resource.h>
+#endif
 namespace Stream {
 constexpr int base[]={0,18,50,162};
 constexpr int boxes[]={4000,480,260};
@@ -103,6 +106,14 @@ template<typename Vertex> struct Cache {
   }
   return job;
  }
+ // The worker takes the urgency of the frame from the thread that starts it.
+ // Tiles are made seconds ahead, so it steps behind the frame again.
+ static Update ahead(Set old,int x,int z,Builder fill,int64_t rx,int64_t rz){
+#ifdef __ANDROID__
+  setpriority(PRIO_PROCESS,0,4);
+#endif
+  return prepare(std::move(old),x,z,fill,rx,rz);
+ }
  // Initial spawn and map jumps use a cold set. During normal driving the next
  // generation is made in a worker, and the renderer uploads at most one new
  // close-range tile per frame before committing the new set.
@@ -117,7 +128,7 @@ template<typename Vertex> struct Cache {
    if(!pending&&!work.valid()){
     const float lead=std::clamp(speed*.81f,-65.f,124.f);
     int tx=nextGrid(x+std::sin(yaw)*lead,lx),tz=nextGrid(z+std::cos(yaw)*lead,lz);
-    if(tx!=lx||tz!=lz)work=std::async(std::launch::async,&Cache::prepare,live,tx,tz,builder,rx,rz);
+    if(tx!=lx||tz!=lz)work=std::async(std::launch::async,&Cache::ahead,live,tx,tz,builder,rx,rz);
    }
    if(work.valid()&&work.wait_for(std::chrono::seconds(0))==std::future_status::ready)
     pending=std::make_unique<Update>(work.get());

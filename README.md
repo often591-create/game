@@ -2,7 +2,14 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.56（開發中，尚未發布）
+## 原生 Vulkan 0.57（開發中，尚未發布）
+
+- 向 Android 登記為遊戲，支援系統的效能模式；不允許系統自行降低解析度或幀率。
+- 使用 Android 效能提示（ADPF）：每幀回報處理器與繪圖晶片的實際耗時與目標時間，由系統調整時脈。Android 12 起支援，Android 15 起分開回報繪圖晶片。
+- 繪圖執行緒提高優先順序，背景產生地圖的工作讓位給畫面。
+- 路面裂痕與標線磨損只在看得到的地方計算，畫面不變。
+
+## 原生 Vulkan 0.56
 
 - 建築可以撞破：破洞大小依撞擊速度與可用牆面決定，看得到磚牆斷面、裂痕與室內，並有瓦礫與揚塵；火箭會炸出更大的洞。隧道內壁除外。
 - 舊地圖四座城市的地標廣場開放駕駛，不再被看不見的界線擋住；水池與碼頭邊會停下。

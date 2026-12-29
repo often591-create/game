@@ -223,6 +223,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
   final String pipelineStore=new java.io.File(getCacheDir(),"pipelines.bin").getPath();
   renderThread=new Thread(()->{
    int requested=-1;
+   final Boost boost=new Boost();boost.begin(Main.this);
    long nextFrame=0,lastHud=0;
    float[] status=new float[METRICS];
    long[] region=new long[2];
@@ -291,6 +292,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
       }
       if(!step(p,steering,packed,cmd,status,rx,rz,region,
           still?photo.yaw:orbitYaw,still?photo.height:orbitHeight,still?photo.zoom:1))break;
+      boost.frame(now,cap,status[WAIT_MS],status[WAIT_MS+1],status[WAIT_MS+3]);
       // Only consecutive failures mean the device cannot continue.
       if(++good==300)failures=0;
       measuring=status[14]==1;
@@ -336,6 +338,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     if(resize)continue;
     if(++failures>=3&&running){error="畫面初始化失敗";hud.postInvalidate();break;}
    }
+   boost.end();
   },"Neon.Vulkan");renderThread.start();
  }
  void stopRender(){

@@ -876,15 +876,18 @@ void main(){
   float patched=step(.90,noise(cell+floor(world.xz*.008)*17.))*mask;
   float seam=patched*max(smoothstep(.478,.490,e.x),smoothstep(.489,.495,e.y));
   tone=mix(tone,tone*.83,patched*.75);
-  vec2 bent=world.xz*vec2(.9,.34);
-  float crack=abs(fb(bent+1.7*fb(bent*2.7+5.)+.5*fb(bent*9.))-.5);
-  crack=(1.-smoothstep(.0012,.0055+blur*.12,crack))*smoothstep(.62,.80,fb(world.xz*.083+31.))*(1.-smoothstep(10.,34.,d));
+  // Only worked out where there can be any: three quarters of the road have none.
+  float crack=d<34.?smoothstep(.62,.80,fb(world.xz*.083+31.))*(1.-smoothstep(10.,34.,d)):0.;
+  if(crack>0.){
+   vec2 bent=world.xz*vec2(.9,.34);
+   crack*=1.-smoothstep(.0012,.0055+blur*.12,abs(fb(bent+1.7*fb(bent*2.7+5.)+.5*fb(bent*9.))-.5));
+  }
   tone*=1.-max(.12*crack,.34*seam);
   vec3 stone=vec3(1.02,1.,.985)*tone;
   // Worn thermoplastic paint. It stays brighter than the road at night
   // because of the glass beads, handled with the headlamps below.
-  float wear=smoothstep(.20,.52,fb(world.xz*vec2(3.1,2.3))+.30*(grain-.2)+.25*(1.-close));
-  float marking=max(center,max(dash,border))*mask*mix(.62,1.,wear);
+  float marking=max(center,max(dash,border))*mask;
+  if(marking>0.)marking*=mix(.62,1.,smoothstep(.20,.52,fb(world.xz*vec2(3.1,2.3))+.30*(grain-.2)+.25*(1.-close)));
   vec3 paintTone=mix(vec3(.80,.80,.77),vec3(.86,.60,.13),center);
   stone=mix(stone,paintTone,marking);
   // Water fills the pores, so less light comes back out.
@@ -1111,7 +1114,7 @@ void main(){
  }
  // Sun on a wet road after rain: a thin vapour drifts low over the asphalt.
  float vapour=0.;
- if(road&&day>.05&&rain<.3&&soak>.03){
+ if(road&&day>.05&&rain<.3&&soak>.03&&damp>0.&&overcast<1.){
   float drift=fb(world.xz*vec2(.11,.17)+vec2(pc.lens.z*.21,-pc.lens.z*.13))*.6+fb(world.xz*.47-pc.lens.z*.34)*.4;
   vapour=day*(1.-overcast)*(1.-rain/.3)*smoothstep(.03,.30,soak)*damp*smoothstep(.42,.80,drift)*(1.-exp(-d*.035))*exp(-d*.010)*.26;
  }
