@@ -732,10 +732,12 @@ struct Game {
   // In a street it depends on the block on this side: a low kerb or a high one.
   if(WorldDetail::district(lx,lz,regionX,regionZ)>=0){
    const float way=off<0?-60.f:60.f,along=std::abs(std::cos(road))>.5f?0.f:1.f;
-   return !WorldDetail::walkable(along?X:lx+way,along?lz-way*std::sin(road):Z,regionX,regionZ);
+   // Behind the last street of a town the fields begin: open as well.
+   return !Wild::open(along?X:lx+way,along?lz-way*std::sin(road):Z,regionX,regionZ);
   }
-  return
-   !Wild::open(lx+12*std::cos(road),lz-12*std::sin(road),regionX,regionZ)||!Wild::open(lx-12*std::cos(road),lz+12*std::sin(road),regionX,regionZ);
+  // A shore on one side does not close the other one.
+  const float out=off<0?-12.f:12.f;
+  return !Wild::open(lx+out*std::cos(road),lz-out*std::sin(road),regionX,regionZ);
  }
  // Paving of a town. The squares are as high as they are drawn.
  float paved(float X,float Z,bool* wet=nullptr)const{

@@ -245,7 +245,9 @@ struct Generator {
     if(!junction(x+(east?Tile:0),z+(east?0:Tile))){mid+=5.5f;len+=11.f;}
     // In town the kerb reaches the paving behind it, without a gap.
     // A kerb that cars can climb is as low as a real one, with the light in it.
-    const bool low=urban&&walkable(x+(east?125.f:s*125.f),z+(east?-s*125.f:125.f),rx,rz);
+    // Where fields begin behind it, too. Only water keeps the high one.
+    const float beyondX=x+(east?125.f:s*125.f),beyondZ=z+(east?-s*125.f:125.f);
+    const bool low=urban&&(walkable(beyondX,beyondZ,rx,rz)||WorldDetail::region(beyondX,beyondZ,rx,rz)>=Coast);
     add(mid,(urban?10.785f:10.6f)*s,low?KerbTop-.355f:.195f,urban?1.47f:1.1f,.71f,len,urban?0x7d7f7d:0x676b6e);
     if(lod<2)add(mid,10.03f*s,low?.112f:.474f,.057f,low?.086f:.071f,len,tint,3);
    }

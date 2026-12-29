@@ -62,5 +62,23 @@ int main(){
  }
  std::printf("%.0f km on the road, %.0f km beside it, up to %.0f km/h; %d things knocked down, %d hits, %d of %d starts stuck\n",on/1000,off/1000,fastest*3.6f,felled,hits,stuck,starts);
  CHECK(off>100000&&fastest<115.f&&felled>100&&stuck<=starts/150);
+ // Behind the last street of every town the fields begin, and a car that
+ // turns towards them gets there.
+ int edges=0,shut=0;
+ for(int ix=-190;ix<=122;ix++)for(int iz=-170;iz<=170;iz++)for(int east=0;east<2;east++)for(int side:{-1,1}){
+  const float line=(east?iz:ix)*250.f,along=(east?ix:iz)*250.f+95,near=line+side*4.f,out=line+side*40.f,in=line-side*40.f;
+  const float X=east?along:near,Z=east?near:along;float o,a,h;roadAt(X,Z,o,a,h,0,0);if(std::abs(o)>4.5f||Wild::fenced(X,Z,0,0))continue;
+  if(!Wild::country(east?along:out,east?out:along,0,0)||Wild::country(east?along:in,east?in:along,0,0)||!Wild::open(east?along:in,east?in:along,0,0))continue;
+  float best=0;
+  for(float aim:{-.35f,.5f}){
+   const float way=(east?(side>0?0.f:RoadPi):(side>0?Quarter:-Quarter))+aim;
+   auto g=std::make_unique<Game>();g->reset();g->cruise=true;g->trafficLevel=0;g->teleport(X,Z,way);g->loose=true;
+   g->body.u=8;g->body.w=g->body.r=0;g->angle=way;g->heading=Bends::sample(g->x,g->z,g->regionX,g->regionZ).heading(way);
+   for(int i=0;i<420&&best<17;i++){g->step(H,0,true,false,false);roadAt(g->x,g->z,o,a,h,g->regionX,g->regionZ);best=std::max(best,std::abs(o));}
+   if(best>=17)break;
+  }
+  edges++;shut+=best<17;
+ }
+ std::printf("%d town edges, %d of them shut\n",edges,shut);CHECK(edges>300&&shut==0);
  std::printf("Wild checks passed.\n");
 }

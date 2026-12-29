@@ -24,16 +24,18 @@ template<class F> void gable(const F& f,float u,float v,float eaves,float w,floa
   f.add(u,eaves+.48f*rise,v,(w+2)*1.415f,rise,(d+2)*1.415f,tile,14,0,halfPi*.5f);
   return;
  }
- // The two planes meet beneath a ridge cap. A stepped end wall fills
- // the gable instead of showing sky through the underside from the road.
+ // The two planes meet beneath a ridge cap. The end wall fills the gable
+ // right up to them: a band of wall lies along the underside of each.
  float depth=d*.5f+1,run=depth*.5f;
  float slope=std::atan2(rise,depth);
  for(int s:{-1,1})
   f.add(u,eaves+rise*.46f,v+s*run,w+2,.51f,std::hypot(depth,rise)+.22f,tile,0,-s*slope);
- f.add(u,eaves+rise*.2f,v,w,rise*.46f,d*.68f,wall);
+ f.add(u,eaves+rise*.2f,v,w,rise*.46f,d*.60f,wall);
  if(!f.g.lod){
-  f.add(u,eaves+rise*.52f,v,w,rise*.26f,d*.39f,wall);
-  f.add(u,eaves+rise*.72f,v,w,rise*.19f,d*.19f,wall);
+  const float thick=.44f*rise,sn=std::sin(slope),cs=std::cos(slope);
+  const float under=rise*.46f+(run-.25f*d)*sn/cs-.24f/cs-.5f*thick*cs;
+  for(int s:{-1,1})
+   f.add(u,eaves+under,v+s*(.25f*d-.5f*thick*sn),w,thick,.5f*d/cs,wall,0,-s*slope);
   f.add(u,eaves+rise*.96f,v,w+2.4f,.52f,.66f,0x78382c);
  }
 }
@@ -59,8 +61,10 @@ template<class F> void cottage(const F& f,float u,float v,uint32_t key){
   if(!f.g.lod&&v<50){
    f.add(u+w*.29f,h+6.01f,v+1,1.94f,.32f,1.9f,0x613b30);
    bool balcony=floors>1&&(key&32);
-   f.add(u,3.29f,front-1.35f,w+.5f,.35f,3.15f,balcony?0xe8cb9d:tile,0,balcony?0:.22f);
-   f.add(u,.09f,front-1.72f,w+.82f,.34f,3.62f,0xa0816c);
+   // The porch ends at the side wing, where there is one.
+   const float porch=balcony?u:u-side*(.21f*w+.125f),broad=balcony?w+.5f:.58f*w+.25f;
+   f.add(porch,3.29f,front-1.35f,broad,.35f,3.15f,balcony?0xe8cb9d:tile,0,balcony?0:.22f);
+   f.add(porch,.09f,front-1.72f,broad+(balcony?.32f:0.f),.34f,3.62f,0xa0816c);
    f.add(u+1.67f,2.42f,front-.29f,.35f,.66f,.42f,0xffbf68,26);
    for(int s:{-1,1}){
     float window=u+s*.29f*w;

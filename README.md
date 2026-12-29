@@ -2,7 +2,13 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.65（開發中，尚未發布）
+## 原生 Vulkan 0.66（開發中，尚未發布）
+
+- 市區與鄉村的交界現在都能開出去：全地圖 371 處邊界逐一開車驗證，之前每一處都被擋住。該側的路緣也改成一般高度。
+- 海岸公路靠陸地的一側可以離開路面，靠海的一側照舊擋住。
+- 農舍：山牆補成完整斜邊，門廊屋頂與地板不再穿過側屋。
+
+## 原生 Vulkan 0.65
 
 - 真實重慶：山坡地形不再蓋住馬路與人行道，車子不會陷進地面；路緣與下方落差之間補上擋土牆。
 - 鏡頭：被牆或後方坡地頂高、推近時改為往下看，車子留在畫面內。
