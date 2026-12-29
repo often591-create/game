@@ -69,7 +69,7 @@ constexpr uint32_t facades[]={0x6d7580,0x8b8175,0x54606d,0x9a8f84,0x3d5062,0x777
 inline float roadside(const City& c,float x,float z,float y);
 inline bool tallShop(const City&,const Building& b){return b.top-b.front>9.f&&b.corners>=3;}
 inline void house(Painter& p,const City& c,const Building& b,int lod){
- constexpr uint32_t dressed[]={0,0x9a5a2c,0x8d4a34,0x8a2f24,0x8fa3b0,0xb9b0a2,0x9fb8c8,0};
+ constexpr uint32_t dressed[]={0,0x9a5a2c,0x8d4a34,0x8a2f24,0x8fa3b0,0xb9b0a2,0xa0c4d8,0xa0c4d8};
  const int style=b.style();const uint32_t rgb=style?dressed[style]:facades[(b.seed>>9)%10];const float ny=(b.front+64.f)/1024.f;
  auto at=[&](int k,float y){const auto& q=c.corners[b.corner+k%b.corners];return P3{q[0],y,q[1]};};
  if(style==5){
@@ -86,6 +86,30 @@ inline void house(Painter& p,const City& c,const Building& b,int lod){
    auto hand=[&](float a,float l,float w){const float s_=std::sin(a),k_=std::cos(a);auto q=[&](float t,float o){return P3{c0.x-sz*(s_*t+k_*o)+sx*.05f,c0.y+k_*t-s_*o,c0.z+sx*(s_*t+k_*o)+sz*.05f};};p.quad(q(-.1f,-w),q(l,-w),q(l,w),q(-.1f,w),0x1a1a1a);};
    hand(5.27f,.62f,.06f);hand(1.05f,.9f,.04f);}
   return;
+ }
+ if(style==7){
+  // Eight towers like sails before the wind, curved towards the meeting of
+  // the rivers, with a bright edge along the mast and a glazed crown.
+  float x=0,z=0;for(int i=0;i<b.corners;i++){x+=at(i,0).x/b.corners;z+=at(i,0).z/b.corners;}
+  const float tall=b.top-b.front;const int slices=lod?5:12;
+  auto skin=[&](int k,float t){const P3 q=at(k,0);const float g=1.02f+.16f*std::sin(t*2.6f)-.34f*t*t*t,s=tall*(.085f*std::sin(t*3.14159f*.86f)-.03f*t);return P3{x+(q.x-x)*g+s*.42f,b.front+tall*t,z+(q.z-z)*g+s*.91f};};
+  for(int k=0;k<b.corners;k++){
+   const P3 a=at(k,0),d=at(k+1,0);const float dx=d.x-a.x,dz=d.z-a.z,l=1.f/std::max(1e-4f,std::hypot(dx,dz)),nx=-dz*l,nz=dx*l;if(1.f/l<(lod?5.f:1.f))continue;
+   {const P3 u=skin(k,0),v=skin(k+1,0);p.tri({u.x,b.base,u.z},u,v,rgb,35,nx,ny,nz);p.tri({u.x,b.base,u.z},v,{v.x,b.base,v.z},rgb,35,nx,ny,nz);}
+   for(int j=0;j<slices;j++){const float t0=float(j)/slices,t1=float(j+1)/slices;const P3 q0=skin(k,t0),q1=skin(k,t1),q2=skin(k+1,t1),q3=skin(k+1,t0);
+    p.tri(q0,q1,q2,rgb,35,nx,ny,nz);p.tri(q0,q2,q3,rgb,35,nx,ny,nz);
+    // Light runs up two opposite edges.
+    if(k%std::max(1,b.corners/2)==0){const float w=lod?.9f:.45f;p.quad({q0.x+nx*.15f,q0.y,q0.z+nz*.15f},{q1.x+nx*.15f,q1.y,q1.z+nz*.15f},{q1.x+nx*.15f+dx*l*w,q1.y,q1.z+nz*.15f+dz*l*w},{q0.x+nx*.15f+dx*l*w,q0.y,q0.z+nz*.15f+dz*l*w},0xfff0d8,3);}}
+   const P3 u=skin(k,1),v=skin(k+1,1);p.quad({u.x+nx*.2f,u.y-3.f,u.z+nz*.2f},{u.x+nx*.2f,u.y-.4f,u.z+nz*.2f},{v.x+nx*.2f,v.y-.4f,v.z+nz*.2f},{v.x+nx*.2f,v.y-3.f,v.z+nz*.2f},0xffe2b0,3);
+  }
+  for(int k=0;k<b.tris;k+=3)p.tri(skin(c.tris[b.tri+k],1),skin(c.tris[b.tri+k+1],1),skin(c.tris[b.tri+k+2],1),0x6a7078,0,0,1,0);
+  return;
+ }
+ if(style==6){
+  // The crystal bridge on top of four towers: seen from below it glows.
+  for(int k=0;k<b.tris;k+=3){const auto i=[&](int j){return at(c.tris[b.tri+k+j],b.base);};p.tri(i(0),i(2),i(1),0x8fa6b4,0,0,-1,0);}
+  for(int k=0;k<b.corners;k++){const P3 a=at(k,b.base),d=at(k+1,b.base);const float dx=d.x-a.x,dz=d.z-a.z,l=1.f/std::max(1e-4f,std::hypot(dx,dz)),nx=-dz*l*.25f,nz=dx*l*.25f;
+   for(float h:{.6f,b.top-b.base-1.6f})p.quad({a.x+nx,a.y+h,a.z+nz},{a.x+nx,a.y+h+1.1f,a.z+nz},{d.x+nx,d.y+h+1.1f,d.z+nz},{d.x+nx,d.y+h,d.z+nz},0xffe9c8,3);}
  }
  for(int k=0;k<b.corners;k++){
   const P3 a=at(k,b.base),d=at(k+1,b.base),e=at(k+1,b.top),f=at(k,b.top);

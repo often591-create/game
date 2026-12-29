@@ -353,6 +353,7 @@ vec3 pane(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
  vec2 wall=vec2(turned?dot(p.xz,wallDir):alongZ?p.z:p.x,p.y);
  float block=noise(floor(p.xz*.0125)+c.rg*7.);
  bool curtain=block>.42;
+ if(REAL&&c.b>.80&&c.r<.68)curtain=true; // Towers of glass.
  // Street level is one tall glazed bay. Above it the floors repeat.
  bool shop=p.y<4.4&&p.y>-.2;
  if(shop)curtain=true;
@@ -410,9 +411,11 @@ vec3 pane(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
  bool golden=c.r>.58&&c.b<.19;if(REAL&&golden)on=.55+.45*id;
  vec3 lampTone=mix(vec3(1.,.56,.24),vec3(.72,.86,1.),step(.66,noise(vec2(tile.y,floor(wall.x/21.)))));
  if(golden)lampTone=vec3(1.,.60,.22);
+ // Rows of windows finer than a pixel melt into one glow instead of sparkling.
+ if(REAL)lampTone=mix(vec3(.93,.70,.50),lampTone,max(fine,.18));
  // Ceiling light falls off towards the sill, furniture breaks the lower half.
  float inside=mix(.62,(.35+.85*q.y)*(1.-.55*step(q.y,.42)*step(.5,noise(floor(uv*vec2(5.,1.)))))*(1.-.6*shade),fine);
- room+=mix(REAL?.62:.33,on,fine)*lampTone*inside*(.34+.42*id)*(REAL?1.+.9*smoothstep(150.,700.,d):1.)*(1.-.9*day*(1.-.5*overcast));
+ room+=mix(REAL?.62:.33,on,fine)*lampTone*inside*(.34+.42*(REAL?mix(.5,id,max(fine,.3)):id))*(REAL?1.+.9*smoothstep(150.,700.,d):1.)*(1.-.9*day*(1.-.5*overcast));
  if(shop){
   float open;
   vec3 inward=vec3(turned?dot(v.xz,wallDir):alongZ?v.z:v.x,v.y,max(.05,abs(dot(v,normal))));
@@ -1076,7 +1079,7 @@ void main(){
  // right shoulder. High beam adds a narrow central lobe beyond the cutoff.
  float range=car.y-pc.action.w;
  vec3 mist=vec3(0.);
- if(range>0.&&range<142.&&abs(car.x)<18.&&(real?pos.y-pc.climate.w<6.2:pos.y<7.)&&mat!=3u){
+ if(range>0.&&range<142.&&abs(car.x)<18.&&(real?pos.y-pc.climate.w<6.2:pos.y<7.)&&mat!=3u&&!(REAL&&water)){
   float high=pc.params.z,spacing=pc.params.w;
   float fall=pos.y-pc.climate.w;
   float width=.27+range*.196;

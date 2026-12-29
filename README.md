@@ -2,7 +2,13 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.46（開發中，尚未發布）
+## 原生 Vulkan 0.47（開發中，尚未發布）
+
+- 修正在重慶無法倒車的問題：停住後繼續按住煞車約 0.35 秒會切換到倒檔，上下坡皆可。
+- 來福士廣場的八座塔樓改為曲面，加上空中連廊的燈光。
+- 遠處大樓的窗光不再閃爍，江面不再出現車燈光柱。
+
+## 原生 Vulkan 0.46
 
 - 重慶的道路放寬一倍。整座城市的平面放大為 2 倍，高度放大為 1.3 倍，可行駛範圍為 12 × 8.5 公里；車輛與行人維持原尺寸，因此距離不再是 1:1。
 - 坡度變緩，彎道更平順，車流速度提高。

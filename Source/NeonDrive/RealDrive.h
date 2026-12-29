@@ -61,9 +61,10 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
    mean=.25f*(h[0]+h[1]+h[2]+h[3]);grade=(h[0]+h[1]-h[2]-h[3])/5.28f;tilt=(h[1]+h[3]-h[0]-h[2])/3.2f;return onRoad;
   };
   if(!airborne){
-   // The hill pulls. A car standing on its brakes stays.
+   // The hill pulls. A car standing on its brakes stays,
    const float pull=9.81f*gradeNow/std::sqrt(1.f+gradeNow*gradeNow);
-   if(!(body.pace()<.5f&&!gas))body.u-=sat(pull,-4.5f,4.5f)*dt;
+   // unless the pedal is held long enough to have selected reverse.
+   if(!(body.pace()<.5f&&!gas&&!(brake&&brakeTime>=.35f)))body.u-=sat(pull,-4.5f,4.5f)*dt;
    else body.u=body.w=0;
    if(body.pace()>1.f)body.w-=sat(9.81f*tiltNow,-2.5f,2.5f)*dt;
   }

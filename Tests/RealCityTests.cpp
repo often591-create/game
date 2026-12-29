@@ -45,6 +45,13 @@ int main(){
   std::printf("start %.0f %.0f moved %.0f m, height %.0f, rescued %d\n",q[0],q[1],std::hypot(g->x-x,g->z-z),g->alt,g->rescued);
   CHECK(std::hypot(g->x-x,g->z-z)>12&&g->rescued==0&&g->alt>2);
  }
+ // Holding the brake at a standstill reverses, also up and down the steepest
+ // streets, and the steering answers while going backwards.
+ {int tried=0,slow=0;auto back=[&](float x,float z,float a,bool strict){auto g=std::make_unique<Game>();g->reset();g->cruise=true;g->loose=true;g->trafficLevel=0;g->teleport(x,z,a,Real::Region,0);for(int i=0;i<g->slots;i++)g->cars[i]=Entity{};g->slots=0;
+   const float X=g->x,Z=g->z,turn=g->heading;for(int i=0;i<60*4;i++)g->step(H,i>150?.6f:0,false,true,false);const float way=(g->x-X)*std::sin(turn)+(g->z-Z)*std::cos(turn);tried++;slow+=way>-3;if(strict){if(way>-5)std::printf("no reverse at %.0f %.0f: %.1f m, %.1f m/s\n",x,z,way,g->speed);CHECK(way<-5);}};
+  for(const auto& q:Real::Places)if(!q[4])back(q[0],q[1],q[2],true);
+  for(size_t i=0;i<c.edges.size();i++){const auto& e=c.edges[i];if(e.kind>4||e.count<12)continue;const int k=e.count/2;const auto& a=c.at(e,k);const auto& b=c.at(e,k+1);if(std::abs(b.y-a.y)/std::max(1.f,std::hypot(b.x-a.x,b.z-a.z))<.16f)continue;back(a.x,a.z,c.heading(int(i),k),false);back(a.x,a.z,c.heading(int(i),k)+RoadPi,false);}
+  std::printf("reverse: %d tried, %d slow\n",tried,slow);CHECK(tried>40&&slow*12<tried);}
  // Tiles fit, and the landmarks are never what is left out.
  size_t most[3]{};std::vector<V> mesh;
  for(int lod=0;lod<3;lod++)for(int z=-17;z<19;z++)for(int x=-29;x<21;x++){

@@ -244,6 +244,7 @@ for x in rows_:
     a=g.area;c=g.centroid;k=x['id'];h=x['height'];known=h is not None
     nm=(x['names'] or {}).get('primary') or '';style=0
     if nm in MARKS:h,style=MARKS[nm];known=True
+    elif h and nm[:1]=='T' and nm.endswith('塔楼'):style=7 # The sails of Raffles City.
     if h is None and x['num_floors']:h=x['num_floors']*3.15+1.5;known=True
     if h is None:
         core=np.hypot(c.x,c.y);u=rnd(k+'h');mbr=shapely.minimum_rotated_rectangle(g).area;fat=a/max(1,mbr)

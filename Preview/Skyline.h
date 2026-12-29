@@ -38,7 +38,7 @@ struct Skyline {
   if(!verts.empty())return;
   // Tallest and broadest first; what does not fit was hidden behind them.
   struct Box {float x,z,w,l,turn,base,front,top,size;uint32_t rgb,seed;};std::map<int,std::vector<Box>> town;std::vector<Box> all;
-  constexpr uint32_t dressed[]={0,0x9a5a2c,0x8d4a34,0x8a2f24,0x8fa3b0,0xb9b0a2,0x9fb8c8,0};
+  constexpr uint32_t dressed[]={0,0x9a5a2c,0x8d4a34,0x8a2f24,0x8fa3b0,0xb9b0a2,0xa0c4d8,0xa0c4d8};
   for(const auto& b:c.buildings){
    // The box around the longest wall.
    float best=0,s=0,k=1;for(int i=0;i<b.corners;i++){const auto& p=c.corners[b.corner+i];const auto& q=c.corners[b.corner+(i+1)%b.corners];const float dx=q[0]-p[0],dz=q[1]-p[1],l=std::hypot(dx,dz);if(l>best){best=l;k=dx/l;s=-dz/l;}}
