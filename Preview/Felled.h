@@ -74,10 +74,20 @@ struct Felled {
   if(!f.mesh.empty())falling.push_back(std::move(f));
  }
  // True for bodies that have come to rest since the last call.
- bool tick(float dt,const ND::Game& g){
+ bool tick(float dt,ND::Game& g){
   bool done=false;
   for(auto& f:falling){
-   const auto& p=g.fallen[f.id%ND::Game::Posts];
+   auto& p=g.fallen[f.id%ND::Game::Posts];
+   if(p.axis==2&&f.angle<1.25f){
+    // Rails and boards go down at once, and until they are flat the bumper
+    // carries them along: the car never drives through them.
+    f.rate=std::max(f.rate,5.f);
+    const auto o=ND::Bends::sample(g.x,g.z,g.regionX,g.regionZ);
+    const float X=g.x+o.x-ND::TileSpace::local(p.ix,p.rx,g.regionX)*250.f-f.bx,Z=g.z+o.z-ND::TileSpace::local(p.iz,p.rz,g.regionZ)*250.f-f.bz;
+    const float square=p.dx*p.sx+p.dz*p.sz,across=std::abs(p.dx*p.sz-p.dz*p.sx);
+    const float front=(X*p.dx+Z*p.dz+2.45f*square+.95f*across)/std::max(.3f,square);
+    if(front>f.slide&&front<16.f){f.slide=front;p.slide=std::max(p.slide,front);}
+   }
    f.age+=dt;f.rate+=dt*(.35f+3.1f*std::sin(f.angle));f.angle+=f.rate*dt;
    f.slide+=(p.slide-f.slide)*std::min(1.f,dt*5.f);
    if(f.angle>=Rest){f.angle=Rest;f.rate*=-.16f;if(std::abs(f.rate)<.22f||f.age>4.f){f.rate=0;done=true;}}

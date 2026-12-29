@@ -1077,7 +1077,14 @@ void main(){
    alb*=.62+.68*rock;
   }
  }
- if(!real&&(mat==0u||mat==16u)&&world.y<.4&&c.r>.72&&c.g>.55&&c.g<.82&&c.b<.36){
+ if(!real&&mat==17u&&c.r>.9&&c.b<.45){
+  // A pressed bale: layers of straw, cut ends, and the twine that holds it.
+  float side_=abs(N.x)>.5?world.z:world.x,up_=N.y>.5?world.z:world.y,nearby=1.-smoothstep(20.,90.,d);
+  float layers=fb(vec2(side_*1.3,up_*13.)),strand=fb(vec2(side_*9.+up_*3.,up_*31.)),clump=fb(vec2(side_,up_)*2.1);
+  alb=mix(vec3(.20,.135,.05),vec3(.47,.34,.14),clamp(.55+.8*(layers-.5)+.5*(clump-.5)+nearby*.9*(strand-.5),0.,1.));
+  float twine=abs(fract(side_/1.25)-.5);alb*=1.-.5*nearby*(1.-smoothstep(.012,.035,twine));
+  ao=mix(.55,1.,smoothstep(-.05,.7,world.y));
+ }else if(!real&&(mat==0u||mat==16u)&&world.y<.4&&c.r>.72&&c.g>.55&&c.g<.82&&c.b<.36){
   // A field after the harvest: cut stalks standing in rows, straw lying about,
   // and the soil showing through between them.
   float nearby=1.-smoothstep(14.,64.,d),low=mat==16u?1.:0.;

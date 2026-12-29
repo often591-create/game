@@ -39,7 +39,8 @@ struct Toppled {
  }
  void fell(const Prop& p,const Game::Stand& s){
   gone.insert(key(p.x,p.z));if(gone.size()>4000)gone.erase(gone.begin());
-  Falling f;f.x=p.x;f.y=p.y;f.z=p.z;f.dx=s.dx;f.dz=s.dz;f.rate=std::min(3.4f,.5f+s.push*.09f);f.slide=s.push>5.f?std::min(26.f,s.push*.85f):0.f; // Carried along on the bonnet.f.rest=p.tree?1.32f:1.55f;
+  Falling f;f.x=p.x;f.y=p.y;f.z=p.z;f.dx=s.dx;f.dz=s.dz;f.rate=std::min(3.4f,.5f+s.push*.09f);f.slide=s.push>5.f?std::min(26.f,s.push*.85f):0.f; // Carried along on the bonnet.
+  f.rest=p.tree?1.32f:1.55f;
   Real::Painter q{f.mesh,p.x,p.z};if(p.tree)Real::tree(q,{p.x,p.y,p.z},p.a,p.seed,2);else Real::lamp(q,{p.x,p.y,p.z},p.a,p.b,p.c*.5f,p.seed!=0);
   for(auto& v:f.mesh)v.y-=p.y;
   if(!p.tree)for(auto& v:f.mesh)if(v.kind==26){v.kind=0;v.rgb=0x33363a;} // The light goes out.

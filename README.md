@@ -2,7 +2,12 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.61（開發中，尚未發布）
+## 原生 Vulkan 0.62（開發中，尚未發布）
+
+- 撞倒的欄杆與矮牌會在車頭前倒平，不再穿過車身；長欄杆沿自身長度倒下。
+- 乾草捆改為有草層、切口與捆繩的表面。
+
+## 原生 Vulkan 0.61
 
 - 修正 0.60 變慢：手機報告顯示市區由 43～49 幀降到 22～41 幀。四像素共用光線的寫法已移除，光影程式恢復 0.59 的版本。
 - 遠處影子查深度圖的做法改為第二套程式。每種場景開車約四秒後各量一輪，明顯較快才採用；無法量測時維持全光追。0.61 起回傳欄位 `probeShaftMs`、`probeShadowMs` 分別是全光追與查圖的場景耗時中位數，較小且差距達 4% 的一方為採用者。

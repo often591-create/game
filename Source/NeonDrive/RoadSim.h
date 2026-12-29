@@ -789,7 +789,10 @@ struct Game {
      Fallen n;n.ix=l.ix;n.iz=l.iz;n.rx=l.rx;n.rz=l.rz;n.axis=2;n.u=t.x-l.ix*250.f;n.v=t.z-l.iz*250.f;
      n.wide=t.hw;n.deep=t.hd;n.s=t.s;n.c=t.c;
      if(down(n))continue;
-     const float way=body.u<0?-1.f:1.f;n.dx=s*way;n.dz=c*way;n.sx=n.dx;n.sz=n.dz;n.pace=body.pace();n.slide=.4f+.05f*std::min(n.pace,40.f);
+     const float way=body.u<0?-1.f:1.f;n.sx=n.dx=s*way;n.sz=n.dz=c*way;
+     // A long rail can only fall over its own length, whatever hits it.
+     if(std::max(t.hw,t.hd)>.6f){const bool deep=t.hd<t.hw;const float mx0=deep?t.s:t.c,mz0=deep?t.c:-t.s,m=mx0*n.sx+mz0*n.sz;n.dx=m<0?-mx0:mx0;n.dz=m<0?-mz0:mz0;}
+     n.pace=body.pace();n.slide=.4f+.05f*std::min(n.pace,40.f);
      fallen[felled++%Posts]=n;body.u*=.965f;hops++;hop=std::min(1.f,.3f+n.pace/50.f);
      continue;
     }
