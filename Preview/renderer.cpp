@@ -143,6 +143,8 @@ struct Acc{uint32_t room=0;VkAccelerationStructureKHR h{};Buf storage;};
 struct Img{VkImage im{};VkDeviceMemory mem{};VkImageView view{};};
 struct Frame{float eye[4],lens[4],action[4],params[4],base[4],climate[4],sunlight[4],cycle[4];};
 static_assert(sizeof(Frame)==128);
+// The surface is going away while the driver may still be compiling.
+static std::atomic<bool> leaving{false};
 struct Renderer {
  VkInstance instance{};VkSurfaceKHR surface{};ANativeWindow* window{};AAssetManager* files{};
  VkPhysicalDevice gpu{};VkDevice dev{};VkQueue queue{};uint32_t family{};
@@ -481,6 +483,7 @@ struct Renderer {
   VkFramebuffer result;CK(vkCreateFramebuffer(dev,&f,nullptr,&result));return result;
  }
  VkShaderModule shader(const char* name){
+  if(leaving)throw std::runtime_error("Leaving");
   AAsset* asset=AAssetManager_open(files,name,AASSET_MODE_BUFFER);if(!asset)throw std::runtime_error(name);
   VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};info.codeSize=AAsset_getLength(asset);std::vector<uint32_t> src(info.codeSize/4);
   AAsset_read(asset,src.data(),info.codeSize);AAsset_close(asset);info.pCode=src.data();
@@ -504,13 +507,13 @@ struct Renderer {
 #ifdef __ANDROID__
   setpriority(PRIO_PROCESS,0,4);
 #endif
-  for(size_t i;!dropCuts&&(i=nextCut++)<cuts.size();){
+  for(size_t i;!dropCuts&&!leaving&&(i=nextCut++)<cuts.size();){
    const Cut& c=cuts[i];withMap=c.map;forCity=c.city;
    try{*c.out=c.march?screenPipeline("cloud.vert.spv","cloud_march.spv",layout,cloudPass.pass):pipeline(c.kind);}
    catch(const std::exception& e){*c.out=VK_NULL_HANDLE;__android_log_print(ANDROID_LOG_WARN,"NeonDrive","Pipeline unavailable: %s",e.what());}
   }
   withMap=0;forCity=false;
-  if(--sewing==0&&!dropCuts)savePipelines();
+  if(--sewing==0&&!dropCuts&&!leaving)savePipelines();
  }
  void startCuts(int hands){nextCut=0;sewing=hands;for(int i=0;i<hands;i++)tailors.emplace_back([this]{sew();});}
  void endCuts(){for(auto& t:tailors)t.join();tailors.clear();cuts.clear();}
@@ -559,6 +562,7 @@ struct Renderer {
   dressedCity=city;
  }
  VkPipeline pipeline(Pass kind,bool direct=false){
+  if(leaving)throw std::runtime_error("Leaving");
   const bool post=kind==Pass::Post||kind==Pass::PostFast, glow=kind==Pass::Glow, depthPass=kind==Pass::Depth;
   VkShaderModule vs=shader(post?"post.vert.spv":"street.vert.spv"),fs=depthPass?VK_NULL_HANDLE:shader(kind==Pass::PostFast?"post_fast.spv":post?"post.frag.spv":glow?"traffic.frag.spv":
      kind==Pass::Road?"rt_road.spv":kind==Pass::Solid?"rt_solid.spv":kind==Pass::Control?"rt_control.spv":
@@ -875,7 +879,7 @@ struct Renderer {
   // Depth-only rasterization uses the identical vertex shader, viewport, sample count
   // and draw order. No fragment shader, ray query, extra depth image or render pass.
   if(rt){depthOnly=pipeline(Pass::Depth);skyCopy=pipeline(Pass::SkyCopy);}
-  savePipelines();
+  savePipelines();complete=true;
   cutCity();startCuts(2);
   __android_log_print(ANDROID_LOG_INFO,"NeonDrive","%s RayQuery=%d",model.c_str(),int(rt));
  }
@@ -997,7 +1001,7 @@ struct Renderer {
    break;
   }
  }
- std::mutex saving;
+ std::mutex saving;bool complete=false;
  void savePipelines(){
   std::lock_guard<std::mutex> one(saving);
   size_t n=0;
@@ -2078,7 +2082,7 @@ struct Renderer {
  }
  ~Renderer(){
   // Not in the middle of one, but without starting another. Keep what is done.
-  dropCuts=true;const bool half=nextCut<cuts.size();endCuts();if(dev&&half)savePipelines();
+  dropCuts=true;const bool half=nextCut<cuts.size()||leaving&&!complete;endCuts();if(dev&&half)savePipelines();
   if(dev){
    // Work still running may not be destroyed under the GPU. Give it one more
    // wait, then leave the objects behind rather than hang here.
@@ -2182,12 +2186,13 @@ extern "C" JNIEXPORT jlong JNICALL Java_tw_neondrive_Main_create(JNIEnv* e,jclas
    if(r->sim.real()&&!r->openCity())r->sim.reset();
    return (jlong)r;
   }catch(const std::exception& ex){
-   __android_log_print(ANDROID_LOG_ERROR,"NeonDrive","%s",ex.what());bool retry=r->rt;
+   __android_log_print(ANDROID_LOG_ERROR,"NeonDrive","%s",ex.what());bool retry=r->rt&&!leaving;
    delete r;if(!retry)break;
   }
  }
  return 0;
 }
+extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_leave(JNIEnv*,jclass,jboolean on){leaving=on;}
 extern "C" JNIEXPORT jstring JNICALL Java_tw_neondrive_Main_model(JNIEnv* e,jclass,jlong p){return e->NewStringUTF(((Renderer*)p)->model.c_str());}
 extern "C" JNIEXPORT jboolean JNICALL Java_tw_neondrive_Main_step(JNIEnv* e,jclass,jlong p,jfloat steer,jint buttons,jint cmd,jfloatArray arr,jlong targetRX,jlong targetRZ,jlongArray region,jfloat yaw,jfloat lift,jfloat zoom){
  try{

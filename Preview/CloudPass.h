@@ -72,6 +72,7 @@ void initCloudPipelines(){
 // A full-screen triangle without vertex input, depth or blending. Shaders that
 // do not declare the specialization constant ignore it.
 VkPipeline screenPipeline(const char* vertex,const char* fragment,VkPipelineLayout use,VkRenderPass into){
+ if(leaving)throw std::runtime_error("Leaving");
  VkShaderModule vs=shader(vertex),fs=shader(fragment);
  const VkBool32 chosen[2]={lightCache.ready,forCity};
  const VkSpecializationMapEntry entry[2]={{0,0,sizeof(VkBool32)},{2,sizeof(VkBool32),sizeof(VkBool32)}};

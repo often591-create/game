@@ -19,6 +19,9 @@ public class Main extends Activity implements SurfaceHolder.Callback {
  // A new visit starts at the title drive. Surface changes keep the current one.
  static native void forget();
  static native String model(long p);
+/** The surface goes away: stop compiling after the piece in hand. The interface
+ * waits for the render thread, and the system closes an app that waits 5 s. */
+static native void leave(boolean on);
  static native void plan(long rx,long rz,int[] layout);
  static native void bends(long rx,long rz,int[] amplitudes);
  static native boolean step(long p,float steer,int keys,int command,float[] stats,long targetRegionX,long targetRegionZ,long[] currentRegion,float yaw,float height,float zoom);
@@ -234,6 +237,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
     // Benchmark A is the native control whatever the setting is.
     final int built=referenceTest&&(status[14]>0||command.get()==5)?0:RENDER_HEIGHTS[sceneSize()];
     long p=create(target,getAssets(),pipelineStore,built);
+    if(p==0&&!running)break;
     if(p==0){error="無法啟動 Vulkan，請確認裝置支持 Vulkan 1.1";hud.postInvalidate();break;}
     gpu=model(p);
     int lastControls=-1;long worn=-1,mapped=0;
@@ -357,7 +361,11 @@ public class Main extends Activity implements SurfaceHolder.Callback {
  }
  void stopRender(){
   running=false;
-  if(renderThread!=null)try{renderThread.join();}catch(InterruptedException e){Thread.currentThread().interrupt();}
+  if(renderThread!=null){
+   leave(true);
+   try{renderThread.join();}catch(InterruptedException e){Thread.currentThread().interrupt();}
+   leave(false);
+  }
   renderThread=null;
  }
  @Override public void surfaceDestroyed(SurfaceHolder h){stopRender();}

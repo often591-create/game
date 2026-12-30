@@ -35,6 +35,16 @@ static VkResult hPresent(VkQueue q,const VkPresentInfoKHR*p){if(grab){vkQueueWai
 static void save(std::string n,std::vector<unsigned char>&d,int w,int h){FILE*f=fopen(n.c_str(),"wb");fwrite(d.data(),1,d.size(),f);fclose(f);(void)w;(void)h;}
 int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
  AAssetManager am{v[1]};ANativeWindow win{atoi(v[3]),atoi(v[4])};bool rt=atoi(v[5]);int extra=atoi(v[6]);
+ // LEAVE=ms: the surface goes away that long after the start. How long until the renderer lets go?
+ if(const char* v=getenv("LEAVE")){
+  auto now=[]{return std::chrono::steady_clock::now();};auto since=[&](auto a){return std::chrono::duration<double,std::milli>(now()-a).count();};
+  for(int go=0;go<2;go++){
+   remove("/tmp/leave.bin");auto start=now(),left=start;std::thread away([&]{std::this_thread::sleep_for(std::chrono::milliseconds(atoi(v)));if(!go){left=now();leaving=true;}});
+   auto* r=new Renderer;r->cachePath="/tmp/leave.bin";bool made=true;try{r->init(&win,&am,rt);}catch(const std::exception& e){made=false;printf("%s\n",e.what());}
+   const double all=since(start);if(!made||go==1)delete r;away.join();if(!go)printf("let go after %.0f ms",since(left));else printf("; the whole start takes %.0f ms\n",all);leaving=false;
+  }
+  return 0;
+ }
  R=new Renderer;
 #ifdef SCALE
  if(getenv("RH"))R->renderHeight=atoi(getenv("RH"));
