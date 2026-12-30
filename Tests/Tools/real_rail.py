@@ -3,7 +3,8 @@
 #   python3 real_rail.py <osm folder> <yuzhong.bin> <out.bin>
 import sys,struct,numpy as np,pyarrow.parquet as pq,shapely,scipy.sparse as sp,scipy.sparse.linalg as sl
 from shapely import STRtree
-src,city,out=sys.argv[1:4];LON,LAT=106.5772,29.5575;KX,KZ=111320*np.cos(np.radians(LAT)),110860
+from cities import CITIES
+src,city,out=sys.argv[1:4];LON,LAT=CITIES[sys.argv[4] if len(sys.argv)>4 else 'chongqing']['at'];KX,KZ=111320*np.cos(np.radians(LAT)),110860
 d=open(city,'rb').read();h=struct.unpack('<4s11i4f',d[:64]);_,_,nx,nz,N,ne,ni,nb,nc,nt,nn,nt2=h[:12];X0,Z0,CELL,_=h[12:];o=64
 H=np.frombuffer(d,'<i2',nx*nz,o).reshape(nz,nx)*.02;o+=nx*nz*3
 P=np.frombuffer(d,'<f4',N*3,o).reshape(-1,3);o+=N*12

@@ -1,4 +1,6 @@
 #pragma once
+#include <memory>
+#include <mutex>
 // Draws a tile of the real city. Kinds 31 road, 35 facade, 36 ground: the
 // shader turns them into road, glass and paving that may lie at any height and
 // point in any direction. For a facade, ny carries the height of its street.
@@ -464,6 +466,16 @@ inline void road(Painter& p,const City& c,const Seg& s,int lod){
   }
  }
 }
+inline float rough(int i,int j){uint32_t h=uint32_t(i*73856093)^uint32_t(j*19349663);h*=2654435761u;h^=h>>15;return float(h>>8&0xffff)/65535.f;}
+// Beyond the edge of the map its last metres go on, then turn into hills.
+inline float beyond(const City& c,float x,float z){
+ const float ax=std::clamp(x,c.x0+1,c.X1()-1),az=std::clamp(z,c.z0+1,c.Z1()-1),out=std::hypot(x-ax,z-az);
+ float y=c.terrain(ax,az);if(out<=0)return y;
+ const float a=x*.0013f,b=z*.0013f;const int i=int(std::floor(a)),j=int(std::floor(b));float u=a-i,v=b-j;u=u*u*(3-2*u);v=v*v*(3-2*v);
+ const float hill=(rough(i,j)*(1-u)+rough(i+1,j)*u)*(1-v)+(rough(i,j+1)*(1-u)+rough(i+1,j+1)*u)*v;
+ const bool river=c.covered(ax,az)==2&&y<0;const float bend=river?2600.f:800.f,t=sat(out/bend);
+ return y+(22.f+210.f*hill*sat(out/2200.f)-y)*t*t*(3-2*t);
+}
 inline void earth(Painter& p,const City& c,int ix,int iz,int lod){
  const int step=lod?5:1,n=int(Stream::width/c.cell);
  const int i0=int(std::lround((ix*Stream::width-c.x0)/c.cell)),j0=int(std::lround((iz*Stream::width-c.z0)/c.cell));
@@ -503,7 +515,7 @@ inline void earth(Painter& p,const City& c,int ix,int iz,int lod){
   auto lay=[&](const P3& q){
    const float r=roadside(c,q.x,q.z,q.y),h=houseAt(c,q.x,q.z);const bool park=c.covered(q.x,q.z)==1;
    // The centre is paved from wall to wall; green clings to what is steep.
-   float gx=0,gz=0;c.terrain(q.x,q.z,&gx,&gz);const float steep=sat((std::hypot(gx,gz)-.10f)/.22f),far=sat((std::hypot(q.x+600,q.z-700)-1300.f)/1000.f);
+   float gx=0,gz=0;c.terrain(q.x,q.z,&gx,&gz);const float steep=sat((std::hypot(gx,gz)-.10f)/.22f),far=sat((std::hypot(q.x-c.heartX,q.z-c.heartZ)-c.paved)/1000.f);
    const float g=sat((std::min(r-(park?1.5f:5.5f),(h-(park?1.f:3.f))*1.6f))/4.f)*(park?1.f:std::max(steep,.75f*far));
    p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,0x525355,g,q.y<2.5f?1.f:0.f,0,36});
   };
@@ -513,15 +525,26 @@ inline void earth(Painter& p,const City& c,int ix,int iz,int lod){
  }
 }
 // Made once, by whoever needs it first.
-inline const Share& sharedOut(const City& c){static const Share share(c);return share;}
+inline const Share& sharedOut(const City& c){
+ static std::mutex one;static std::unique_ptr<Share> share;static uint32_t of=0;std::lock_guard<std::mutex> hold(one);
+ if(!share||of!=c.version){share=std::make_unique<Share>(c);of=c.version;}return *share;
+}
 inline void warm(const City& c){if(c.ready)sharedOut(c);}
 inline void mesh(const Stream::TileRef& ref,std::vector<V>& out){
  out.clear();const auto& c=city();Painter p{out,ref.x*Stream::width,ref.z*Stream::width};
  const size_t room=size_t(Stream::tileVerts(ref.lod)),shared=std::min(room,size_t(Stream::tracedVerts)); // Only the first part can be traced.
  const float x=p.ox+125,z=p.oz+125;
  if(!c.ready||x<c.x0||z<c.z0||x>c.X1()||z>c.Z1()){
-  // Past the edge of the map the river goes on.
-  p.quad({p.ox,-.2f,p.oz},{p.ox,-.2f,p.oz+250},{p.ox+250,-.2f,p.oz+250},{p.ox+250,-.2f,p.oz},0x3f6b62,12);return;
+  // Past the edge of the map its last metres go on and turn into hills.
+  const int n=ref.lod?5:10;const float w=250.f/n;float low=1e9f;
+  auto at=[&](int i,int j){const float X=p.ox+i*w,Z=p.oz+j*w;return P3{X,c.ready?beyond(c,X,Z):-1.f,Z};};
+  for(int j=0;j<n;j++)for(int i=0;i<n;i++){
+   const P3 q[4]={at(i,j),at(i,j+1),at(i+1,j+1),at(i+1,j)};for(const P3& k:q)low=std::min(low,k.y);
+   if(std::max({q[0].y,q[1].y,q[2].y,q[3].y})<0)continue;
+   for(int k:{0,1,2,0,2,3})p.out.push_back({q[k].x-p.ox,q[k].y,q[k].z-p.oz,0x5c5e60,1.f,0,0,36});
+  }
+  if(low<1.f)p.quad({p.ox,0,p.oz},{p.ox,0,p.oz+250},{p.ox+250,0,p.oz+250},{p.ox+250,0,p.oz},0x3f6b62,12);
+  return;
  }
  const Share& share=sharedOut(c);
  earth(p,c,ref.x,ref.z,ref.lod);

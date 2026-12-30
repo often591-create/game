@@ -1,4 +1,6 @@
 #define VK_USE_PLATFORM_ANDROID_KHR
+#include <fstream>
+#include <iterator>
 #include <vulkan/vulkan.h>
 #include <algorithm>
 #include <chrono>
@@ -80,6 +82,15 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
  // Look at the running game from any camera: SEQ frames written one by one.
  if(getenv("SEQ")){float st[tw_neondrive_Main_METRICS];int d=0,h=-1,w=0;sscanf(v[7],"%d:%d:%d",&d,&h,&w);const int n=atoi(getenv("SEQ")),skip=getenv("SKIP")?atoi(getenv("SKIP")):0,every=getenv("EVERY")?atoi(getenv("EVERY")):1;
   const float yaw=getenv("YAW")?atof(getenv("YAW")):0,pitch=getenv("PITCH")?atof(getenv("PITCH")):0,zoom=getenv("ZOOM")?atof(getenv("ZOOM")):1,steer=getenv("STEER")?atof(getenv("STEER")):0;
+  // TOWN=<folder with city.bin, rail.bin, places.txt>: a fetched city. With
+  // SWITCH=1 the trip starts in Chongqing, as it does on a phone.
+  if(const char* town=getenv("TOWN")){
+   if(getenv("SWITCH"))for(int i=0;i<4;i++){R->render(0,extra,i?0:tw_neondrive_Main_CHONGQING,st,0,0,0,2.2f,1);FakeClock::t+=33333333;}
+   auto read=[&](const char* name){std::ifstream f(std::string(town)+"/"+name,std::ios::binary);return std::vector<uint8_t>((std::istreambuf_iterator<char>(f)),{});};
+   auto pack=std::make_unique<Renderer::Pack>();pack->id=1;pack->city=read("city.bin");pack->rail=read("rail.bin");
+   std::ifstream f(std::string(town)+"/places.txt");std::string line;while(std::getline(f,line)){std::vector<std::string> v(1);for(char q:line)if(q=='\t')v.emplace_back();else v.back()+=q;if(v.size()>6)for(int i=2;i<7;i++)pack->places.push_back(float(atof(v[i].c_str())));}
+   Renderer::pack=std::move(pack);Renderer::townWanted=1;
+  }
   R->render(0,extra,d==6?tw_neondrive_Main_CHONGQING+(getenv("PLACE")?atoi(getenv("PLACE")):0):tw_neondrive_Main_DESTINATION+d,st,0,0,0,2.2f,1);if(h>=0)R->render(0,extra,10+h,st,0,0,0,2.2f,1);R->weather=w;R->wetness.settle(w,R->skyTime,ND::TrafficClock::daylight(R->sim.hour));
   if(getenv("SOAK"))R->wetness.soak=atof(getenv("SOAK"));if(getenv("FILL"))R->wetness.fill=atof(getenv("FILL"));
   if(getenv("CLOCK"))R->peopleClock=atof(getenv("CLOCK"));

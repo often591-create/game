@@ -33,10 +33,43 @@ struct Ground {float y=0,nx=0,ny=1,nz=0;int edge=-1,k=0;float t=0,lateral=0;bool
 inline constexpr float Places[][5]={
  {-646,1668,1.36f,20.f},{-508,2648,2.77f,19.6f},{-770,524,.35f,19.2f,1},{1578,1920,0,18.2f},{2480,550,-1.28f,19.3f},
  {-178,3506,-2.58f,20.f},{-5268,1164,1.79f,10.f},{1526,1484,0,17.5f},{-2726,2854,.11f,16.f},{-1708,228,-2.66f,21.f},
- {-5790,-1880,.03f,17.f},{-4146,2460,1.82f,19.4f},{994,94,.62f,17.5f}
+ {-5790,-1880,.03f,17.f},{-4146,2460,1.82f,19.4f},{994,94,.62f,17.5f},
+ {-9408,4252,2.52f,20.f},{330,6895,-1.65f,18.4f},{-5775,-1515,3.11f,19.5f},{-9741,-7640,1.57f,17.f},{-8709,-5526,-2.86f,20.f},{-2572,-5764,-.66f,18.f},
+ {-11556,-1373,-1.49f,16.f},{-11890,-11527,-.75f,20.f},{-13053,4217,-2.64f,17.8f},{10905,803,3.05f,17.5f},{-16901,553,3.05f,8.f}
+};
+// What lies in every bucket, one list behind the other. A list of lists would
+// take a hundred megabytes for a map of this size.
+template<class T> struct Listed {const T* a;const T* b;const T* begin()const{return a;}const T* end()const{return b;}bool empty()const{return a==b;}size_t size()const{return size_t(b-a);}const T& operator[](size_t i)const{return a[i];}};
+template<class T> struct Buckets {
+ std::vector<uint32_t> start;std::vector<T> items;std::vector<std::pair<uint32_t,T>> loose;
+ void open(size_t n){start.assign(n+1,0);items.clear();loose.clear();}
+ void put(size_t at,const T& v){loose.push_back({uint32_t(at),v});}
+ void close(){
+  for(const auto& q:loose)start[q.first+1]++;
+  for(size_t i=1;i<start.size();i++)start[i]+=start[i-1];
+  items.resize(loose.size());auto next=start;for(const auto& q:loose)items[next[q.first]++]=q.second;
+  loose=std::vector<std::pair<uint32_t,T>>();
+ }
+ Listed<T> operator[](size_t i)const{return {items.data()+start[i],items.data()+start[i+1]};}
+};
+// A wall reaches into several buckets but is kept once.
+struct Walls {
+ std::vector<Wall> all;Buckets<uint32_t> at;
+ struct Step {const Wall* w;const uint32_t* i;const Wall& operator*()const{return w[*i];}Step& operator++(){++i;return *this;}bool operator!=(const Step& o)const{return i!=o.i;}};
+ struct Row {const Wall* w;Listed<uint32_t> l;Step begin()const{return {w,l.a};}Step end()const{return {w,l.b};}bool empty()const{return l.empty();}size_t size()const{return l.size();}};
+ Row operator[](size_t i)const{return {all.data(),at[i]};}
 };
 struct City {
  bool ready=false;
+ // Chongqing is 0 and comes with the game. Others are fetched, see Towns.java.
+ int id=0;uint32_t version=0;std::vector<std::array<float,5>> places;
+ float heartX=-600,heartZ=700,paved=1300; // Within this all ground is paved from wall to wall.
+ // The first five numbers: middle and radius of the paved heart. Then the places.
+ void settle(int which,const float* p,size_t n){
+  id=which;places.clear();heartX=-600;heartZ=700;paved=1300;
+  if(!which||n<10||n%5){id=0;for(const auto& q:Places)places.push_back({q[0],q[1],q[2],q[3],q[4]});return;}
+  heartX=p[0];heartZ=p[1];paved=std::max(0.f,p[2]);for(size_t i=5;i<n;i+=5)places.push_back({p[i],p[i+1],p[i+2],p[i+3],p[i+4]});
+ }
  int nx=0,nz=0;float x0=0,z0=0,cell=5,level=0;
  std::vector<int16_t> heights;std::vector<uint8_t> cover;
  std::vector<P3> points;std::vector<Edge> edges;std::vector<int> ids;
@@ -45,13 +78,13 @@ struct City {
  std::vector<std::vector<Arm>> arms;   // By point; only junctions have any.
  // Buckets of 25 m for driving, tiles of 250 m for drawing.
  static constexpr float Bucket=25.f;int bx=0,bz=0;
- std::vector<std::vector<Seg>> segs;std::vector<std::vector<Wall>> walls;std::vector<std::vector<int>> roofs;
+ Buckets<Seg> segs;Walls walls;Buckets<int> roofs;
 
  const P3& at(const Edge& e,int k)const{return points[ids[e.first+k]];}
  float X1()const{return x0+(nx-1)*cell;}float Z1()const{return z0+(nz-1)*cell;}
  bool load(const uint8_t* p,size_t size){
   auto take=[&](void* to,size_t n){if(size<n)return false;std::memcpy(to,p,n);p+=n;size-=n;return true;};
-  char magic[4];int h[11];float f[4];
+  char magic[4];int h[11];float f[4];ready=false;version++;if(places.empty())settle(0,nullptr,0);
   if(!take(magic,4)||std::memcmp(magic,"NDRC",4)||!take(h,44)||!take(f,16)||h[0]!=1)return false;
   nx=h[1];nz=h[2];x0=f[0];z0=f[1];cell=f[2];level=f[3];
   auto fill=[&](auto& v,size_t n){v.resize(n);return take(v.data(),n*sizeof(v[0]));};
@@ -95,10 +128,10 @@ struct City {
  int bucket(float x,float z)const{
   const int i=std::clamp(int((x-x0)/Bucket),0,bx-1),j=std::clamp(int((z-z0)/Bucket),0,bz-1);return j*bx+i;
  }
- template<class T> void spread(std::vector<std::vector<T>>& to,const T& v,float ax,float az,float cx,float cz,float r){
+ template<class T> void spread(Buckets<T>& to,const T& v,float ax,float az,float cx,float cz,float r){
   const int i0=std::clamp(int((std::min(ax,cx)-r-x0)/Bucket),0,bx-1),i1=std::clamp(int((std::max(ax,cx)+r-x0)/Bucket),0,bx-1);
   const int j0=std::clamp(int((std::min(az,cz)-r-z0)/Bucket),0,bz-1),j1=std::clamp(int((std::max(az,cz)+r-z0)/Bucket),0,bz-1);
-  for(int j=j0;j<=j1;j++)for(int i=i0;i<=i1;i++)to[j*bx+i].push_back(v);
+  for(int j=j0;j<=j1;j++)for(int i=i0;i<=i1;i++)to.put(size_t(j)*bx+i,v);
  }
  // The verge or footway beside a road, up to the parapet of a bridge.
  static float verge(const Edge& e){return e.bridge()||e.tunnel()?.75f:e.kind==5||e.link()?.9f:Kerb;}
@@ -124,7 +157,8 @@ struct City {
  }
  void index(){
   bx=int((X1()-x0)/Bucket)+1;bz=int((Z1()-z0)/Bucket)+1;
-  segs.assign(size_t(bx)*bz,{});walls.assign(size_t(bx)*bz,{});roofs.assign(size_t(bx)*bz,{});
+  const size_t n_=size_t(bx)*bz;segs.open(n_);walls.at.open(n_);walls.all.clear();roofs.open(n_);
+  auto raise=[&](const Wall& w){walls.all.push_back(w);spread(walls.at,uint32_t(walls.all.size()-1),w.x0,w.z0,w.x1,w.z1,2.f);};
   // The Liberation Monument stands on steps 8.6 m around its middle. The outline
   // in the data is that of the whole place, and nothing visible is there.
   for(const auto& b:buildings)if(b.style()==5&&b.corners>0){
@@ -136,30 +170,33 @@ struct City {
    const auto& a=at(edges[i],k);const auto& b=at(edges[i],k+1);
    spread(segs,Seg{int(i),k},a.x,a.z,b.x,b.z,edges[i].width*.5f+verge(edges[i])+1.f);
   }
+  segs.close();
   for(size_t n=0;n<buildings.size();n++){
    const auto& b=buildings[n];if(b.corners<3)continue;float x=1e9f,z=1e9f,X=-1e9f,Z=-1e9f;
    for(int k=0;k<b.corners;k++){const auto& p=corners[b.corner+k];x=std::min(x,p[0]);X=std::max(X,p[0]);z=std::min(z,p[1]);Z=std::max(Z,p[1]);}
    const int i0=std::clamp(int((x-x0)/Bucket),0,bx-1),i1=std::clamp(int((X-x0)/Bucket),0,bx-1),j0=std::clamp(int((z-z0)/Bucket),0,bz-1),j1=std::clamp(int((Z-z0)/Bucket),0,bz-1);
-   for(int j=j0;j<=j1;j++)for(int i=i0;i<=i1;i++)roofs[size_t(j)*bx+i].push_back(int(n));
+   for(int j=j0;j<=j1;j++)for(int i=i0;i<=i1;i++)roofs.put(size_t(j)*bx+i,int(n));
   }
+  roofs.close();
   for(const auto& b:buildings)for(int k=0;k<b.corners;k++){
    const auto& p=corners[b.corner+k];const auto& q=corners[b.corner+(k+1)%b.corners];
-   spread(walls,Wall{p[0],p[1],q[0],q[1],b.base,b.top},p[0],p[1],q[0],q[1],2.f);
+   raise(Wall{p[0],p[1],q[0],q[1],b.base,b.top});
   }
   for(const auto& b:buildings)attic(b,[&](const Box& q){
    // As solid as the house below them.
    const float w=q.w,l=q.kind==1?q.w:q.l;const float X[4]={-1,1,1,-1},Z[4]={-1,-1,1,1};
    for(int k=0;k<4;k++){const int n=(k+1)%4;const float ax=q.x+q.ux*l*X[k]-q.uz*w*Z[k],az=q.z+q.uz*l*X[k]+q.ux*w*Z[k],cx=q.x+q.ux*l*X[n]-q.uz*w*Z[n],cz=q.z+q.uz*l*X[n]+q.ux*w*Z[n];
-    spread(walls,Wall{ax,az,cx,cz,b.top-.2f,b.top+q.h},ax,az,cx,cz,2.f);}
+    raise(Wall{ax,az,cx,cz,b.top-.2f,b.top+q.h});}
   });
   for(size_t i=0;i<edges.size();i++){
    const auto& e=edges[i];if(!e.bridge()&&!e.tunnel())continue;
    for(int k=0;k+1<e.count;k++)for(int side:{-1,1}){
     P3 a,b;if(!parapet(int(i),k,side,a,b))continue;
     const float up=e.tunnel()?5.f:1.1f;
-    spread(walls,Wall{a.x,a.z,b.x,b.z,std::min(a.y,b.y)-.6f,std::max(a.y,b.y)+up},a.x,a.z,b.x,b.z,2.f);
+    raise(Wall{a.x,a.z,b.x,b.z,std::min(a.y,b.y)-.6f,std::max(a.y,b.y)+up});
    }
   }
+  walls.at.close();walls.all.shrink_to_fit();
  }
  // Direction across an edge at one of its points, averaged over the bend.
  void across(const Edge& e,int k,float& rx,float& rz)const{

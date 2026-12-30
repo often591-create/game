@@ -376,10 +376,32 @@ struct Renderer {
  }
  // The skyline shares the vertices of the tour, which never runs beside it.
  void loadSkyline(){
-  auto& far=Real::skyline();far.build(Real::city(),130000);
+  auto& far=Real::skyline();
+  // The first one is made here, the next ones by a worker, see followSkyline.
+  if(skylineWork.valid()&&!skylineNext)skylineWork.get();
+  if(skylineNext){std::swap(far,Real::skyline(1));skylineNext=false;}
+  else if(far.verts.empty()||std::max(std::abs(far.CX-cache.live.x),std::abs(far.CZ-cache.live.z))>12)far.build(Real::city(),130000,cache.live.x,cache.live.z);
   if(far.verts.size()>maxRoad)throw std::runtime_error("Skyline capacity");
   memcpy((V*)town.ptr+Stream::maxVertices,far.verts.data(),far.verts.size()*sizeof(V));
   roadVertices=0;roadPart=-1;distantReady=true;distantCount=0;
+ }
+ std::future<void> skylineWork;bool skylineNext=false;
+ // Two kilometres on, the horizon is made anew around the car. True when a new
+ // one waits to be shown.
+ bool followSkyline(){
+  if(skylineNext)return false;
+  if(skylineWork.valid()){
+   if(skylineWork.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return false;
+   skylineWork.get();skylineNext=true;return true;
+  }
+  const auto& far=Real::skyline();const int x=cache.live.x,z=cache.live.z;
+  if(std::max(std::abs(far.CX-x),std::abs(far.CZ-z))<=8)return false;
+  skylineWork=std::async(std::launch::async,[x,z]{
+#ifdef __ANDROID__
+   setpriority(PRIO_PROCESS,0,6);
+#endif
+   Real::skyline(1).build(Real::city(),130000,x,z);});
+  return false;
  }
  void commitSkyline(){
   constexpr uint32_t block=Stream::tracedVerts;
@@ -401,7 +423,7 @@ struct Renderer {
   if(sim.real()&&distantReady){
    if(!distantCount)commitSkyline();
    for(int i=0;i<distantCount;i++){
-    scene[fixedCount]=instanceFor(distant[i],Stream::maxVertices+i*Stream::tracedVerts,(Real::Skyline::CX-cache.live.x)*Stream::width,(Real::Skyline::CZ-cache.live.z)*Stream::width);
+    scene[fixedCount]=instanceFor(distant[i],Stream::maxVertices+i*Stream::tracedVerts,(Real::skyline().CX-cache.live.x)*Stream::width,(Real::skyline().CZ-cache.live.z)*Stream::width);
     scene[fixedCount++].mask=2;
    }
   }
@@ -763,9 +785,32 @@ struct Renderer {
    try{if(readCity()&&!leaving)Real::warm(Real::city());}catch(const std::exception&){}
    mapRead=true;});
  }
- bool openCity(){if(reader.joinable())reader.join();return readCity();}
+ bool openCity(){
+  if(reader.joinable())reader.join();
+  if(Real::city().ready&&Real::city().id!=townWanted){
+   // Another town: nobody may still be reading the old one.
+   cache.quiet();if(skylineWork.valid())skylineWork.get();skylineNext=false;
+   Real::skyline().verts.clear();distantReady=false;toppled.gone.clear();toppled.stale=true;sim.stands=nullptr;
+   Real::city().ready=false;
+   __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Town %d",townWanted.load());
+  }
+  return readCity();
+ }
+ // A town that was fetched, handed over by the display.
+ struct Pack {int id;std::vector<uint8_t> city,rail;std::vector<float> places;};
+ static inline std::mutex packLock;static inline std::unique_ptr<Pack> pack;static inline std::atomic<int> townWanted{0};
  bool readCity(){
   if(Real::city().ready)return true;
+  {
+   std::unique_ptr<Pack> next;{std::lock_guard<std::mutex> hold(packLock);next=std::move(pack);}
+   if(next&&next->id&&next->id==townWanted){
+    Real::city().settle(next->id,next->places.data(),next->places.size());
+    if(!Real::rails().load(next->rail.data(),next->rail.size()))Real::rails().tracks.clear();
+    if(Real::city().id&&Real::city().load(next->city.data(),next->city.size()))return true;
+    __android_log_print(ANDROID_LOG_ERROR,"NeonDrive","Town %d cannot be read",next->id);
+   }
+   townWanted=0;Real::city().settle(0,nullptr,0);
+  }
   AAsset* data=AAssetManager_open(files,"yuzhong.bin",AASSET_MODE_BUFFER);if(!data)return false;
   std::vector<uint8_t> bytes(size_t(AAsset_getLength(data)));
   const bool ok=AAsset_read(data,bytes.data(),bytes.size())==int(bytes.size());AAsset_close(data);
@@ -1114,7 +1159,7 @@ struct Renderer {
   sim.model=parkedCity.model=carId;
   const int stamp=command-tw_neondrive_Main_VISIT;
   const bool visiting=stamp>=0&&stamp<Scenic::slots;
-  const int spot=command-tw_neondrive_Main_CHONGQING;const bool downtown=spot>=0&&spot<int(std::size(Real::Places));
+  const int spot=command-tw_neondrive_Main_CHONGQING;const bool downtown=spot>=0&&spot<100;
   struct Gateway {float x,z,yaw,hour;};
   static constexpr Gateway stops[]={
    {2,-1280,0,19.5f},{1002,-566,0,14.f},{2,5308,0,8.f},
@@ -1124,9 +1169,10 @@ struct Renderer {
   const bool exploring=gateway>=0&&(gateway<6||downtown);
   if(touring&&(exploring||visiting||command==34||travel||command==5||command==2||command==6))leaveRoute();
   if(exploring){
-   const Gateway dest=downtown?Gateway{Real::Places[spot][0],Real::Places[spot][1],Real::Places[spot][2],Real::Places[spot][3]}:stops[gateway];
    bench=0;sim.cruise=true;
    const bool city=gateway==6&&openCity();
+   const auto& there=Real::city().places;const std::array<float,5> place=downtown&&!there.empty()?there[size_t(spot)<there.size()?spot:0]:std::array<float,5>{};
+   const Gateway dest=downtown?Gateway{place[0],place[1],place[2],place[3]}:stops[gateway];
    float px=dest.x,pz=dest.z,pa=dest.yaw;
 #ifdef HOST_VIEW
    const char* at=getenv("AT");if(at)sscanf(at,"%f,%f,%f",&px,&pz,&pa);
@@ -1135,7 +1181,7 @@ struct Renderer {
 #ifdef HOST_VIEW
    if(at&&getenv("RAW")){sim.sx=sim.x=px;sim.sz=sim.z=pz;sim.heading=sim.angle=sim.track=pa;sim.alt=Real::city().terrain(px,pz)+.2f;}
 #endif
-   if(downtown&&city&&Real::Places[spot][4]>0)sim.realStand(dest.x,dest.z,dest.yaw);
+   if(downtown&&city&&place[4]>0)sim.realStand(dest.x,dest.z,dest.yaw);
    sim.setTime(dest.hour,true);
    __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Drive stop %d at %.1f %.1f heading %.2f hour %.2f",gateway,sim.x,sim.z,sim.angle,sim.hour);
   }
@@ -1454,6 +1500,7 @@ struct Renderer {
     }
    }
   }
+  if(!touring&&sim.real()&&distantReady&&followSkyline())distantReady=false;
   if(!touring&&sim.real()&&!distantReady){syncPrevious();loadSkyline();changed=true;}
   if(touring)distantReady=false;
   if(changed){cityPlan.reset(cache.live);sunMap.revision++;}
@@ -2084,7 +2131,7 @@ struct Renderer {
    race.bronze,race.silver,race.gold,race.finish,
    real?float(sim.around.street):-1.f,sim.alt,float(sim.around.under),float(sim.around.over),
    float(sim.shots),float(sim.blasts),std::max(0.f,sim.tube),std::max(0.f,sim.stall),
-   !real?0.f:sim.gliding?2.f+std::max(0.f,sim.high):sim.hull>.4f?1.f:0.f,real&&sim.gliding?sim.fall:0.f};
+   !real?0.f:sim.gliding?2.f+std::max(0.f,sim.high):sim.hull>.4f?1.f:0.f,real&&sim.gliding?sim.fall:0.f,real?sim.turnedBack:0.f};
   static_assert(sizeof(data)==tw_neondrive_Main_METRICS*sizeof(float));
   memcpy(stats,data,sizeof(data));
  }
@@ -2229,6 +2276,16 @@ extern "C" JNIEXPORT jlong JNICALL Java_tw_neondrive_Main_create(JNIEnv* e,jclas
   }
  }
  return 0;
+}
+// Which town the next trip into the real city goes to. 0 is the one inside the app.
+extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_town(JNIEnv* e,jclass,jint id,jbyteArray city,jbyteArray rail,jfloatArray places){
+ auto next=std::make_unique<Renderer::Pack>();next->id=id;
+ auto bytes=[&](jbyteArray from,std::vector<uint8_t>& to){if(!from)return;to.resize(size_t(e->GetArrayLength(from)));e->GetByteArrayRegion(from,0,jsize(to.size()),reinterpret_cast<jbyte*>(to.data()));};
+ bytes(city,next->city);bytes(rail,next->rail);
+ if(places){next->places.resize(size_t(e->GetArrayLength(places)));e->GetFloatArrayRegion(places,0,jsize(next->places.size()),next->places.data());}
+ std::lock_guard<std::mutex> hold(Renderer::packLock);
+ if(id)Renderer::pack=std::move(next);else Renderer::pack.reset();
+ Renderer::townWanted=id;
 }
 extern "C" JNIEXPORT jfloat JNICALL Java_tw_neondrive_Main_loading(JNIEnv*,jclass){return std::min(startDone.load(),mapRead?1000:960)*.001f;}
 extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_leave(JNIEnv*,jclass,jboolean on){leaving=on;}

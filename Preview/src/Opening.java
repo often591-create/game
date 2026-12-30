@@ -143,6 +143,6 @@ final class Opening {
   fill.setColor(0xffffffff);fill.setAlpha((int)(38*bar));c.drawRoundRect(mid-half,by,mid+half,by+2.4f,1.2f,1.2f,fill);
   fill.setColor(0xff42f5e6);fill.setAlpha((int)(255*bar));c.drawRoundRect(mid-half,by,mid-half+2*half*Math.max(.01f,shown),by+2.4f,1.2f,1.2f,fill);fill.setAlpha(255);
   letters.setTypeface(plain);letters.setTextSize(h*.029f);letters.setColor(0xffb9c9da);letters.setAlpha((int)(230*bar));
-  c.drawText((shown<.30f?"準備光線追蹤":shown<.60f?"編譯光影":shown<.97f?"載入重慶街區":"準備出發")+"   "+Math.round(shown*100)+"%",mid,by-h*.020f,letters);
+  c.drawText((shown<.30f?"準備光線追蹤":shown<.60f?"編譯光影":shown<.97f?"載入城市街區":"準備出發")+"   "+Math.round(shown*100)+"%",mid,by-h*.020f,letters);
  }
 }

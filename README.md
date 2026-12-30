@@ -2,7 +2,15 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.75（開發中，尚未發布）
+## 原生 Vulkan 0.76（開發中，尚未發布）
+
+- **重慶擴大到 16 × 13 公里**（原本 6 × 4.25），遊戲內可行駛範圍 32 × 26 公里：觀音橋、南坪、楊家坪、南濱路、南山、紅岩村都是真實道路與樓房位置，共 66,324 棟。新增 11 個起點。
+- **地圖沒有牆了**：快到邊緣時車會自己轉回來並提示，不撞擊、不減速。邊界外接著連綿的山。
+- **下載其他城市**：在「選擇地圖」點城市就下載，存在手機裡，之後不用連網，也可以刪除。第一個是台北（10.5 × 9.5 公里，73,989 棟，13 MB）。地圖檔放在本專案的 `maps` 分支，下載後核對 SHA-256。
+- 遠景改成跟著車走，每兩公里在背景重做一次。
+- 製作工具可以做任何城市：`Tests/Tools/cities.py`、`real_city.py`、`real_rail.py`、`pack_town.py`。
+
+## 原生 Vulkan 0.75
 
 - **飛行有「上升」「下降」兩個按鍵**：都不按就保持高度，放開油門引擎會自己維持速度。上限提高到離地 250 公尺；下降時接近地面會自動收平，遇到坡地會自己拉起來。按鍵可以移位和縮放。按著「下降」著陸不會變成拉手煞車。
 - **拿掉地面的落點標示**，起飛時會跳出來，真的要降落時反而看不到。

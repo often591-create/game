@@ -62,7 +62,7 @@ int main(){
   for(const auto& v:mesh)if(!std::isfinite(v.x+v.y+v.z+v.nx+v.ny+v.nz)||std::abs(v.x-125)>480||std::abs(v.z-125)>480||v.y<-30||v.y>700){std::printf("vertex %.1f %.1f %.1f kind %u tile %d %d\n",v.x,v.y,v.z,v.kind,x,z);CHECK(false);}
  }
  Stream::TileRef cliff{-2,6,0};cliff.rx=Real::Region;generateMesh(cliff,mesh);int gold=0;for(const auto& v:mesh)gold+=v.kind==3&&v.rgb==0xffb648;CHECK(gold>300);
- auto& far=Real::skyline();far.build(c,130000);CHECK(far.verts.size()<331200&&far.water>100000&&far.water<far.verts.size());
+ auto& far=Real::skyline();far.build(c,130000,0,0);CHECK(far.verts.size()<331200&&far.water>100000&&far.water<far.verts.size());
  uint32_t next=0;for(const auto& q:far.cells){CHECK(q.first==next);next+=q.count;}CHECK(next==far.water);
  std::printf("largest tiles %zu %zu %zu, skyline %zu\n",most[0],most[1],most[2],far.verts.size());
  // What is left out behind walls really is behind a wall: follow the line of
@@ -137,6 +137,23 @@ int main(){
    if(c.roof(X,Z,b.top+.1f)!=b.top)continue;const auto q=c.ground(X,Z,b.top+.1f);if(q.edge>=0)continue;on++;held+=q.y==b.top;CHECK(c.ground(X,Z,b.top-3).y<b.top-1);}
   int boxes=0,sound=0;for(size_t i=0;i<c.buildings.size();i+=211)c.attic(c.buildings[i],[&](const Real::City::Box& q){boxes++;const auto& b=c.buildings[i];sound+=c.inside(b,q.x+q.ux*q.l,q.z+q.uz*q.l)&&c.inside(b,q.x-q.ux*q.l,q.z-q.uz*q.l)&&q.h>1;});CHECK(boxes>30&&sound==boxes);
   std::printf("roofs: %d of %d carry, flight ended after %.1f s\n",held,on,n*H);CHECK(on>20&&held==on);
+ }
+ // The map ends without a wall: whoever flies or sails at its edge is led round,
+ // and the horizon fits its buffer wherever it is made.
+ {
+  int led=0;float slowest=1e9f,nearest=1e9f;
+  for(int n=0;n<48;n++){
+   auto g=std::make_unique<Game>();g->reset();g->cruise=g->loose=true;g->trafficLevel=0;g->regionX=Real::Region;g->regionZ=0;
+   const int side=n%4;const float u=.12f+.76f*float(n/4)/11.f,X=side==0?c.x0+700:side==1?c.X1()-700:c.x0+u*(c.X1()-c.x0),Z=side==2?c.z0+700:side==3?c.Z1()-700:c.z0+u*(c.Z1()-c.z0);
+   const float out=(side==0?-RoadPi/2:side==1?RoadPi/2:side==2?RoadPi:0.f)+(n/4%3-1)*.6f;
+   g->realStand(X,Z,out);g->alt=c.terrain(X,Z)+150;g->airborne=true;g->body.u=40;bool turned=false;float low=1e9f;
+   for(int i=0;i<60*30;i++){g->step(H,n%5==0?.3f:0.f,true,false,false);turned|=g->turnedBack>0;if(i>120)low=std::min(low,g->body.pace());
+    nearest=std::min({nearest,g->x-c.x0,c.X1()-g->x,g->z-c.z0,c.Z1()-g->z});}
+   led+=turned;slowest=std::min(slowest,low);
+  }
+  std::printf("edge: %d of 48 led round, slowest %.0f m/s, closest %.0f m\n",led,slowest,nearest);CHECK(led>=40&&slowest>20&&nearest>31);
+  size_t largest=0;for(float z=c.z0;z<=c.Z1();z+=3000)for(float x=c.x0;x<=c.X1();x+=3000){Real::skyline(1).build(c,130000,Stream::grid(x),Stream::grid(z));largest=std::max(largest,Real::skyline(1).verts.size());}
+  std::printf("largest horizon %zu\n",largest);CHECK(largest<331200);
  }
  // Two minutes each with drivers who keep to the road and some who do not.
  double metres=0;int help=0,careful=0,jolts=0;

@@ -18,6 +18,10 @@ public class Main extends Activity implements SurfaceHolder.Callback {
  static native long create(Surface surface,AssetManager assets,String pipelineStore,int renderHeight);
  // A new visit starts at the title drive. Surface changes keep the current one.
  static native void forget();
+ // The city the next trip into a real one goes to; 0 is Chongqing, which is in the app.
+ static native void town(int id,byte[] city,byte[] rail,float[] places);
+ // As the native side has it: kept as long as the process.
+ static volatile int townNow=-1;
  static native String model(long p);
 /** The surface goes away: stop compiling after the piece in hand. The interface
  * waits for the render thread, and the system closes an app that waits 5 s. */
@@ -39,7 +43,7 @@ static native void leave(boolean on);
   ST_NEXT=64,ST_LANE=65,ST_OFFSET=66,ST_GHOST=67,BENCH_MS=68,BEAM=69,WAIT_MS=70,
   CHAIN=WAIT_MS+26,POWERING=CHAIN+8,
   GEAR=CHAIN+9,GEAR_REFUSED=GEAR+4,GEAR_LIMIT=GEAR+5,GEAR_MANUAL=GEAR+6,
-  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,FAULTS=LOOSE+11,MARKS=LOOSE+12,STRIKES=LOOSE+13,STRIKE_FAR=LOOSE+14,HOPS=LOOSE+15,HOP=LOOSE+16,EVENT=LOOSE+17,STREET=EVENT+20,WAR=STREET+4,MODE=WAR+4,CLIMB=WAR+5,METRICS=WAR+6,DAYLIGHT=26,RAINING=27;
+  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,FAULTS=LOOSE+11,MARKS=LOOSE+12,STRIKES=LOOSE+13,STRIKE_FAR=LOOSE+14,HOPS=LOOSE+15,HOP=LOOSE+16,EVENT=LOOSE+17,STREET=EVENT+20,WAR=STREET+4,MODE=WAR+4,CLIMB=WAR+5,EDGE=WAR+6,METRICS=WAR+7,DAYLIGHT=26,RAINING=27;
  // From GEAR: gear, rpm, upshifts, downshifts, refused requests, limiter, manual.
  // From CHAIN: pending score, multiplier, time left, passes, grade, gain, ended chains, settled score.
  static final int HIDE_GHOST=1<<17,LAMP_SHIFT=18,PANORAMA=1<<20,REFERENCE_TEST=1<<21;
@@ -135,9 +139,10 @@ static native void leave(boolean on);
  boolean albumOpen;
  final String[] viewName={"追車","遠景","車頭","賞景"};
 
+ private boolean restored; // By the system, with the drive of the process before.
  @Override public void onCreate(Bundle state){
   super.onCreate(state);
-  if(state==null)forget();
+  restored=state!=null;if(!restored)forget();
   reports=DriveReports.open(this);
   SharedPreferences settings=getSharedPreferences("drive",0);
   drivingCar=shownCar=Math.min(15,Math.max(0,settings.getInt("car",12)));
@@ -233,6 +238,12 @@ static native void leave(boolean on);
   final String pipelineStore=new java.io.File(getCacheDir(),"pipelines.bin").getPath();
   renderThread=new Thread(()->{
    int requested=-1;
+   // After the system ended the process, a drive in a fetched city needs its map.
+   if(townNow<0){
+    int id=restored?getSharedPreferences("drive",0).getInt("town",0):0;
+    if(id>0){Towns shelf=new Towns(Main.this);Towns.Town t=shelf.get(id);Towns.Pack q=t==null?null:shelf.load(t);if(q!=null)town(id,q.city,q.rail,q.places);else{forget();id=0;}}
+    townNow=id;
+   }
    final Boost boost=new Boost();boost.begin(Main.this);
    long nextFrame=0,lastHud=0;
    float[] status=new float[METRICS];
@@ -404,7 +415,7 @@ static native void leave(boolean on);
  static final String[] PERIOD={"深夜","日出","早尖峰","上午","午後","晚尖峰","日落","夜晚"};
  static final String[] HIGHLIGHT={"","","深夜","","","","日出","","早尖峰","","","","正午","","","","","晚尖峰","日落","","","夜晚","",""};
  static final String[] ATLAS={"西","北","南","東","原點"};
- static String regionLabel(long x,long z){return x==RealMap.REGION?"重慶  ·  渝中半島":"分區  "+x+"  /  "+z;}
+ static String regionLabel(long x,long z){return x==RealMap.REGION?"真實城市":"分區  "+x+"  /  "+z;}
  static final String[] PERIODS_PHOTO={"晨曦","白晝","夕照","深夜"};
  static final String[] SITES={"霓虹中心","東岸碼頭","山城","北境城","跨海大橋","髮夾彎","赤沙公路","環線東南角"};
  static final String[] WEATHER={"自動","晴朗","陰天","降雨"};
@@ -654,10 +665,10 @@ static native void leave(boolean on);
   }
   RegionPlan current=layoutFor(0,0),atlas=current;
   String district=regionLabel(0,0);
-  final RealMap paper=new RealMap();
+  final RealMap paper=new RealMap(Main.this);
   // In the real Chongqing the streets have their own names.
   boolean real(){return rx==RealMap.REGION;}
-  String zone(){return real()?paper.street((int)s[STREET]).isEmpty()?"渝中半島":paper.street((int)s[STREET]):current.zone(s[21],s[22]);}
+  String zone(){return real()?paper.street((int)s[STREET]).isEmpty()?paper.town():paper.street((int)s[STREET]):current.zone(s[21],s[22]);}
   // The car changes for water and air by itself: 1 afloat, from 2 on in the
   // air, with the height over the ground added.
   // In the air the second line is the altimeter: height, and how fast it changes.
@@ -671,17 +682,30 @@ static native void leave(boolean on);
    if(s[MODE]>=2)return "";
    if(s[MODE]>=1)return "水上模式  ·  噴水推進，開上岸自動收起";
    int under=(int)s[STREET+2],over=(int)s[STREET+3];
-   return "海拔 "+Math.round(paper.level+s[STREET+1]/RealMap.TALL)+" m"+(under+over==0?"":"  ·  "+(under>0?"腳下還有 "+under+" 層路":"")+(under>0&&over>0?"，":"")+(over>0?"頭頂還有 "+over+" 層":""));
+   return "海拔 "+Math.round(paper.level()+s[STREET+1]/RealMap.TALL)+" m"+(under+over==0?"":"  ·  "+(under>0?"腳下還有 "+under+" 層路":"")+(under>0&&over>0?"，":"")+(over>0?"頭頂還有 "+over+" 層":""));
   }
-  void openPaper(){hold();paper.load(getAssets());paper.open=true;consumed=true;}
+  void openPaper(){
+   hold();paper.redraw=this::postInvalidate;paper.towns.redraw=this::postInvalidate;paper.towns.refresh();
+   paper.load(real()?Math.max(0,townNow):paper.show==null?0:paper.show.id,false);paper.open=true;consumed=true;
+  }
+  // Into a real city. One that was fetched is read first, off this thread.
+  void enter(int id,int pick,String said){
+   Runnable go=()->{if(paper.drive==null||paper.drive.id!=id)paper.load(id,true);getSharedPreferences("drive",0).edit().putInt("town",id).apply();command.set(CHONGQING+pick);paused=false;message(said);};
+   if(townNow==id||id==0){if(townNow!=0&&id==0)town(0,null,null,null);townNow=id;go.run();return;}
+   message("正在載入 "+said);
+   new Thread(()->{
+    Towns.Town t=paper.towns.get(id);Towns.Pack q=t==null?null:paper.towns.load(t);
+    post(()->{if(q==null){message("這張地圖讀不出來，請刪除後重新下載");return;}town(id,q.city,q.rail,q.places);townNow=id;go.run();});
+   },"enter town").start();
+  }
   void paperTap(float x,float y){
    int pick=paper.touch(x,y,W,H);if(pick==-2)return;
    paper.open=false;consumed=true;if(pick<0){if(fromDrive)paused=false;fromDrive=false;return;}
    pickingStop=intro=navigating=fromDrive=false;buttons=0;steering=0;hintEnd=0;camera=camera==3?0:camera;noticeEnd=0;
    if(!freeDrive){freeDrive=true;getSharedPreferences("drive",0).edit().putBoolean("steerFree",true).apply();}
-   command.set(CHONGQING+pick);paused=false;message(RealMap.PLACE[pick]+"    ·    "+RealMap.NOTE[pick]);
+   RealMap.Sheet to=paper.show;enter(to.id,pick,to.place[pick]+"    ·    "+to.note[pick]);
   }
-  boolean navigating;
+  boolean navigating,atEdge;
   int selected=0,pinned=-1;
   final float[] routeX=new float[24],routeZ=new float[24];
   boolean eventPage;int seenEvent,lastLight;
@@ -1011,7 +1035,7 @@ static native void leave(boolean on);
   void miniMap(Canvas c){
    if(touring()){tripMap(c);return;}
    if(real()){
-    paper.load(getAssets());RectF on=new RectF(16,14,134,110);
+    paper.load(Math.max(0,townNow),true);RectF on=new RectF(16,14,134,110);
     clip.rewind();clip.addRoundRect(on,11,11,Path.Direction.CW);c.save();c.clipPath(clip);
     paper.draw(c,on,s[21],s[22],clamp(.12f-Math.abs(s[2])*.00035f,.06f,.12f));
     circle(c,75,62,12,0x64152732);arrow(c,75,62,(float)Math.toDegrees(s[23]),8.5f);
@@ -1294,8 +1318,8 @@ static native void leave(boolean on);
     type(c,STOP_TIME[i],x+187,y+30,13,accent,bold,Paint.Align.RIGHT);
    }
    rect(c,18,250,410,42,0xff4a1f1a,10);rect(c,27,259,3,24,gold,1.5f);
-   text(c,"真實重慶  ·  渝中半島",40,276,15,white,true,false);
-   type(c,"公開地圖  ·  寬闊道路  ›",416,275,11.5f,gold,face,Paint.Align.RIGHT);
+   text(c,"真實城市  ·  重慶與可下載地圖",40,276,15,white,true,false);
+   type(c,"選擇地圖  ›",416,275,11.5f,gold,face,Paint.Align.RIGHT);
    c.restore();
   }
   void pickStop(float x,float y){
@@ -1663,7 +1687,7 @@ static native void leave(boolean on);
    }else{
    miniMap(c);
    rect(c,16,115,228,42,glass,8);
-   text(c,touring()?"道路巡遊":district,24,130,10,cyan,false,false);
+   text(c,touring()?"道路巡遊":real()?"真實"+paper.town():district,24,130,10,cyan,false,false);
    type(c,"附近 AI "+(int)s[33]+" 輛   ·   超車 "+(int)s[32],235,130,10,white,face,Paint.Align.RIGHT);
    if(real()&&s[MODE]>=2)flightLine(c);
    else if(real())text(c,layers(),24,148,10,gold,false,false);
@@ -1767,8 +1791,10 @@ static native void leave(boolean on);
     System.arraycopy(values,0,s,0,METRICS);
     rx=currentRegionX;rz=currentRegionZ;
    }
+   if(real()&&s[EDGE]>0&&!atEdge)message("到地圖邊緣了，自動帶你轉回來");
+   atEdge=real()&&s[EDGE]>0;
    if(oldX!=rx||oldZ!=rz){
-    current=layoutFor(real()?0:rx,real()?0:rz);if(real())paper.load(getAssets());
+    current=layoutFor(real()?0:rx,real()?0:rz);if(real())paper.load(Math.max(0,townNow),true);
     district=regionLabel(rx,rz);
     if(navigating){navigating=false;message("已跨區，原區導航結束");}
     else if(!paused&&noticeEnd<=SystemClock.elapsedRealtime())message("進入"+district);

@@ -1,5 +1,5 @@
 # Turns open map data into Preview/assets/yuzhong.bin, the real city.
-#   python3 real_city.py <folder with Overture parquet files and dem.tif> <out.bin>
+#   python3 real_city.py <folder with Overture parquet files and dem.tif> <out.bin> [city]
 # Roads, buildings, water: Overture Maps, (c) OpenStreetMap contributors, ODbL.
 # Terrain: Copernicus DEM GLO-30, (c) DLR/Airbus, provided by the EU and ESA.
 import sys,struct,hashlib,collections,numpy as np,shapely,tifffile,mapbox_earcut as earcut
@@ -7,9 +7,9 @@ import pyarrow.parquet as pq,scipy.ndimage as nd,scipy.sparse as sp,scipy.sparse
 from shapely import STRtree
 import shapely.ops
 src,out=sys.argv[1],sys.argv[2]
-LON,LAT=106.5772,29.5575                    # The monument in Jiefangbei.
-KX,KZ=111320*np.cos(np.radians(LAT)),110860
-X0,X1,Z0,Z1=-3500,2500,-2000,2250            # Metres around it.
+from cities import CITIES
+C=CITIES[sys.argv[3] if len(sys.argv)>3 else 'chongqing'];LON,LAT=C['at'];X0,X1,Z0,Z1=C['box']
+KX,KZ=111320*np.cos(np.radians(LAT)),110860;WEST,NORTH=int(np.floor(LON)),int(np.floor(LAT))+1 # The square degree of dem.tif.
 CELL=5
 P=lambda n:pq.read_table(f'{src}/{n}.parquet').to_pylist()
 def local(g):return shapely.transform(shapely.from_wkb(g),lambda c:np.stack([(c[:,0]-LON)*KX,(c[:,1]-LAT)*KZ],1))
@@ -19,10 +19,10 @@ def rnd(k):return int(hashlib.md5(str(k).encode()).hexdigest()[:8],16)/2**32
 d=tifffile.TiffFile(f'{src}/dem.tif').pages[0].asarray()
 nx,nz=int((X1-X0)/CELL)+1,int((Z1-Z0)/CELL)+1
 gx,gz=X0+np.arange(nx)*CELL,Z0+np.arange(nz)*CELL
-pad=12;r1=int((30-(LAT+Z1/KZ))*3600)-pad;r2=int((30-(LAT+Z0/KZ))*3600)+pad;c1=int((LON+X0/KX-106)*3600)-pad;c2=int((LON+X1/KX-106)*3600)+pad
+pad=12;r1=int((NORTH-(LAT+Z1/KZ))*3600)-pad;r2=int((NORTH-(LAT+Z0/KZ))*3600)+pad;c1=int((LON+X0/KX-WEST)*3600)-pad;c2=int((LON+X1/KX-WEST)*3600)+pad
 raw=d[r1:r2,c1:c2].astype(float)
 low=nd.grey_opening(nd.median_filter(raw,3),size=(6,6));low=nd.gaussian_filter(low,1.1)
-R,C=(30-(LAT+gz/KZ))*3600-r1-.5,(LON+gx/KX-106)*3600-c1-.5
+R,C=(NORTH-(LAT+gz/KZ))*3600-r1-.5,(LON+gx/KX-WEST)*3600-c1-.5
 H=nd.map_coordinates(low,np.meshgrid(R,C,indexing='ij'),order=1)
 water=shapely.union_all([shapely.make_valid(local(w['geometry'])) for w in P('water') if w['subtype'] in('river','lake','water','reservoir') or w['class'] in('river','lake')])
 water=shapely.intersection(shapely.union_all([g for g in getattr(water,'geoms',[water]) if g.geom_type=='Polygon' and g.area>20000]),box)
@@ -205,11 +205,12 @@ for x in P('building'):
     q=shapely.buffer(local(x['geometry']),5);xx,zz=np.meshgrid(gx,gz);m=shapely.contains_xy(q,xx,zz)&(near>3)
     print('cliff cells',m.sum(),'from',H[m].min(),H[m].max());H[m]=np.minimum(H[m],H[m].min()+.5)
 # --- buildings
-road_flat=shapely.union_all([shapely.buffer(shapely.linestrings(pts[e['ids']]),e['w']/2+1.6,cap_style='flat',quad_segs=2) for e in edges if not e['br'] and not e['tu']])
-shapely.prepare(road_flat)
+flats=[shapely.buffer(shapely.linestrings(pts[e['ids']]),e['w']/2+1.6,cap_style='flat',quad_segs=2) for e in edges if not e['br'] and not e['tu']]
+ftree=STRtree(flats)
 deck=[(shapely.buffer(shapely.linestrings(pts[[a,b]]),e['w']/2+1.2,cap_style='flat'),min(y[a],y[b]),e['br']) for e,a,b in seg if (e['br'] or e['tu'])]
 dtree=STRtree([q[0] for q in deck]);bl=[];parts=collections.defaultdict(list)
 rows_=P('building');bp=P('building_part')
+ptree=STRtree([local(p['geometry']) for p in bp])
 # Landmarks: height above the lower street, and a style for the painter.
 MARKS={'洪崖洞':(66,1),'重庆市人民大礼堂':(21,2),'人民大礼堂':(56,2),'重庆国泰艺术中心':(38,3),'重庆来福士广场':(34,4),'重庆大剧院':(58,4),'抗战胜利纪功碑暨人民解放纪念碑':(27.5,5),'水晶连廊':(276.5,6)}
 def add(g,h,key,known,fl,style=0,foot=0):
@@ -238,8 +239,9 @@ def add(g,h,key,known,fl,style=0,foot=0):
 for x in rows_:
     g=shapely.make_valid(local(x['geometry']))
     if not g.intersects(box) or not box.contains(g.centroid) or x['is_underground']:continue
-    if x['has_parts'] and (x['names'] or {}).get('primary') not in MARKS and any(shapely.intersects(local(p['geometry']),g) for p in bp):continue
-    if g.intersects(road_flat) and '纪功碑' not in ((x['names'] or {}).get('primary') or ''):g=g.difference(road_flat)
+    if x['has_parts'] and (x['names'] or {}).get('primary') not in MARKS and len(ptree.query(g,predicate='intersects')):continue
+    near_=ftree.query(g,predicate='intersects')
+    if len(near_) and '纪功碑' not in ((x['names'] or {}).get('primary') or ''):g=g.difference(shapely.union_all([flats[i] for i in near_]))
     if g.is_empty or g.intersects(water) and g.intersection(water).area>.5*g.area:continue
     a=g.area;c=g.centroid;k=x['id'];h=x['height'];known=h is not None
     nm=(x['names'] or {}).get('primary') or '';style=0
@@ -272,7 +274,7 @@ def cut(b):
         if shapely.is_ccw(shapely.Polygon(c).exterior):c=c[::-1]
         if len(c)>=3:o.append((c,)+b[1:6]+(k.area,)+b[7:])
     return o
-before=len(bl);bl=[k for b in bl for k in cut(b)];print('passages cut',len(bl)-before)
+shapely.prepare(water);before=len(bl);bl=[k for b in bl for k in cut(b)];print('passages cut',len(bl)-before)
 bl.sort(key=lambda b:-b[6]);print('buildings',len(bl),'known height',sum(b[5] for b in bl),'corners',sum(len(b[0]) for b in bl))
 # --- parks
 green=[]
@@ -304,14 +306,14 @@ f.write(b''.join(n+b'\0' for n in names));f.close()
 import os;print('bytes',os.path.getsize(out))
 # --- the paper map for the display: names, streets, water, parks
 def ring(g):
-    c=np.array(shapely.simplify(g,2.5).exterior.coords)[:-1];return np.clip(np.round(c*4),-32000,32000).astype('>i2').tobytes(),len(c)
+    c=np.array(shapely.simplify(g,2.5).exterior.coords)[:-1];return np.clip(np.round(c*3),-32000,32000).astype('>i2').tobytes(),len(c)
 with open(out.replace('.bin','-map.bin'),'wb') as f:
-    f.write(struct.pack('>hf4h',len(names),LEVEL,X0,X1,Z0,Z1))
+    f.write(struct.pack('>Hf4h',len(names),LEVEL,X0,X1,Z0,Z1))
     for n in names:f.write(struct.pack('>H',len(n))+n)
     for poly in(water,shapely.union_all(green) if green else shapely.Polygon()):
-        gs=[g for g in getattr(poly,'geoms',[poly]) if g.geom_type=='Polygon' and g.area>400];f.write(struct.pack('>h',len(gs)))
-        for g in gs:b,n=ring(g);f.write(struct.pack('>h',n)+b)
-    f.write(struct.pack('>h',len(edges)))
+        gs=[g for g in getattr(poly,'geoms',[poly]) if g.geom_type=='Polygon' and g.area>400];f.write(struct.pack('>H',len(gs)))
+        for g in gs:b,n=ring(g);f.write(struct.pack('>H',n)+b)
+    f.write(struct.pack('>H',len(edges)))
     for e in sorted(edges,key=lambda e:(-e['kind'],e['br'])):
-        c=np.array(shapely.simplify(shapely.linestrings(pts[e['ids']]),1.2).coords);f.write(struct.pack('>BBh',e['kind'],e['br']<<1|e['tu']<<2,len(c))+np.clip(np.round(c*4),-32000,32000).astype('>i2').tobytes())
+        c=np.array(shapely.simplify(shapely.linestrings(pts[e['ids']]),1.2).coords);f.write(struct.pack('>BBH',e['kind'],e['br']<<1|e['tu']<<2,len(c))+np.clip(np.round(c*3),-32000,32000).astype('>i2').tobytes())
 print('map bytes',os.path.getsize(out.replace('.bin','-map.bin')))

@@ -57,6 +57,7 @@ template<class Painter> void railway(Painter& p,const City& c,int ix,int iz,int 
   p.bar({a.x-rx*1.3f,a.y,a.z-rz*1.3f},{a.x+rx*1.3f,a.y,a.z+rz*1.3f},.7f,t.mono()?-2.4f:-1.6f,t.mono()?-1.45f:-.7f,0xa09f99,0,true);
  }
  // Ropes in short straight pieces, a hall and a gantry at each end.
+ if(c.id)return; // The cable car is Chongqing's.
  for(int side:{-1,1})for(int k=0;k<96;k+=1+(lod>1)){const P3 a=Ropeway::at(c,k/96.f,float(side)),b=Ropeway::at(c,(k+1+(lod>1))/96.f,float(side));if(!mine(.5f*(a.x+b.x),.5f*(a.z+b.z)))continue;
   const float w=lod>1?.3f:lod?.17f:.055f;for(float o:{-.45f,.45f})if(!lod||o<0)p.bar({a.x+o*.48f,a.y,a.z+o*.88f},{b.x+o*.48f,b.y,b.z+o*.88f},w,-w,w,0x2e3136);}
  for(int end:{0,1}){const P3 q=Ropeway::at(c,float(end),0);if(!mine(q.x,q.z))continue;const float g=c.terrain(q.x,q.z);
@@ -100,6 +101,7 @@ struct Trains {
     const P3 a=t.at(s0),b=t.at(s1);if(!seen(a,1100.f)&&!seen(b,1100.f))continue;if(out.size()+900>limit)return;
     const float d=std::hypot(a.x-x,a.z-z);car(out,a,b,paint(t.line),dark,k==0,k==cars-1,t.mono(),d<150.f?0:1);}
   }
+  if(c.id)return;
   const float t=Ropeway::place(clock);
   for(int side:{-1,1}){const P3 q=Ropeway::at(c,side<0?t:1-t,float(side));if(!seen(q,1500.f)||out.size()+700>limit)continue;
    const float dx=(Ropeway::bx-Ropeway::ax)/Ropeway::Span,dz=(Ropeway::bz-Ropeway::az)/Ropeway::Span;const P3 a{q.x-dx*2.6f,q.y-5.1f,q.z-dz*2.6f},b{q.x+dx*2.6f,q.y-5.1f,q.z+dz*2.6f};

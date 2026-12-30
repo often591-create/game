@@ -6,7 +6,7 @@
  // a drop. hull and wing go from 0, stowed, to 1, out. The wheels lie flat
  // under the floor for both.
  static constexpr float Ceiling=250.f; // Over the ground, not over the roofs.
- float hull=0,wing=0,airTime=0,clear=0,high=0,bank=0,nose=0;bool gliding=false,throttle=false;int flights=0,climb=0; // climb: 1 up, -1 down, asked for by the player.
+ float hull=0,wing=0,airTime=0,clear=0,high=0,bank=0,nose=0;bool gliding=false,throttle=false;int flights=0,climb=0;float turnedBack=0; // climb: 1 up, -1 down, asked for by the player.
  float fold()const{const float a=std::max(hull,wing);return a*a*(3.f-2.f*a);}
  // A wheel on its way under the floor: point and normal, from its place on
  // the car. hub: across the car, r: the height of the axle.
@@ -147,7 +147,23 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
    X+=mx;Z+=mz;if(mx==0&&mz==0)break;
   }
   f=std::sin(heading);g=std::cos(heading);
-  // The edge of the map is open water, or simply the end.
+  // Before the map ends the car is led round, as if the road turned back. No
+  // wall: whoever flies or drives on finds himself on the way home.
+  turnedBack=std::max(0.f,turnedBack-dt);
+  {
+   constexpr float Near=60.f,Far=420.f;float ix=0,iz=0;
+   ix=sat((c.x0+Far-float(X))/(Far-Near))-sat((float(X)-c.X1()+Far)/(Far-Near));iz=sat((c.z0+Far-float(Z))/(Far-Near))-sat((float(Z)-c.Z1()+Far)/(Far-Near));
+   const float deep=std::hypot(ix,iz),way=body.u<0?-1.f:1.f;
+   if(deep>0){
+    const float home=std::atan2(ix,iz),off=rad(home-heading+(way<0?RoadPi:0.f));
+    if(std::abs(off)>1.25f&&body.pace()>1.f){
+     // Straight at the edge: round the side the player steers to.
+     const float side=std::abs(off)>2.8f&&std::abs(steer)>.1f?std::copysign(1.f,steer):off<0?-1.f:1.f;
+     heading=rad(heading+side*std::min(1.5f,.35f+2.2f*deep)*dt);body.w*=std::exp(-3.f*dt);if(deep>.05f)turnedBack=3.f;
+     f=std::sin(heading);g=std::cos(heading);
+    }
+   }
+  }
   const float mapX=sat(float(X),c.x0+30,c.X1()-30),mapZ=sat(float(Z),c.z0+30,c.Z1()-30);
   if(mapX!=float(X)||mapZ!=float(Z)){X=mapX;Z=mapZ;body.u*=.9f;}
   float mean,grade,tilt;const bool onRoad=wheels(X,Z,mean,grade,tilt);

@@ -93,6 +93,8 @@ template<typename Vertex> struct Cache {
  std::future<Update> work;
  std::unique_ptr<Update> pending;
  explicit Cache(Builder callback):builder(callback){}
+ // Forgets all tiles, after the worker has put down its own.
+ void quiet(){if(work.valid())work.get();pending.reset();live.chunks.clear();}
  static Update prepare(Set old,int x,int z,Builder fill,int64_t rx,int64_t rz){
   Update job;
   job.view=layout(x,z,old,rx,rz);

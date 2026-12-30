@@ -9,7 +9,8 @@ https://openfontlicense.org .
 ## Map of Chongqing
 
 `Preview/assets/yuzhong.bin`, `yuzhong-map.bin` and `yuzhong-rail.bin` are made by
-`Tests/Tools/real_city.py` and `Tests/Tools/real_rail.py` from:
+`Tests/Tools/real_city.py` and `Tests/Tools/real_rail.py` from the sources below.
+The cities in the branch `maps` (`taipei.zip`) are made the same way:
 
 - Overture Maps Foundation, release 2026-12-16.0: transportation, buildings and
   base themes. (c) OpenStreetMap contributors, Overture Maps Foundation.

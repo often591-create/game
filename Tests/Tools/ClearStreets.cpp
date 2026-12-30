@@ -11,8 +11,8 @@
 #include <fstream>
 #include <iterator>
 using namespace ND;
-int main(){
- const char* path="Preview/assets/yuzhong.bin";
+int main(int argc,char** argv){
+ const char* path=argc>1?argv[1]:"Preview/assets/yuzhong.bin";
  std::ifstream f(path,std::ios::binary);std::vector<uint8_t> d((std::istreambuf_iterator<char>(f)),{});f.close();
  auto& c=Real::city();if(!c.load(d.data(),d.size()))return 1;
  const auto original=c.heights;const size_t bytes=original.size()*sizeof(original[0]);constexpr size_t place=64;

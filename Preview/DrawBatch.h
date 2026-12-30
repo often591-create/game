@@ -175,7 +175,7 @@ bool prepareFine(unsigned slot,const Visibility::View& view,DrawPlan::Camera cam
 std::vector<DrawPlan::Command> horizon;unsigned horizonSolid=0;
 void prepareHorizon(bool real,const Visibility::View& view){
  horizon.clear();horizonSolid=0;if(!real||!distantReady)return;
- const auto& far=Real::skyline();const int lx=cache.live.x,lz=cache.live.z,cx=Real::Skyline::CX-lx,cz=Real::Skyline::CZ-lz;
+ const auto& far=Real::skyline();const int lx=cache.live.x,lz=cache.live.z,cx=far.CX-lx,cz=far.CZ-lz;
  const uint32_t shift=(uint32_t(cx)&255u)|((uint32_t(cz)&255u)<<8);
  unsigned gap=0;
  for(const auto& c:far.cells){
