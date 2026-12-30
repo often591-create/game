@@ -146,6 +146,8 @@ struct Frame{float eye[4],lens[4],action[4],params[4],base[4],climate[4],sunligh
 static_assert(sizeof(Frame)==128);
 // The surface is going away while the driver may still be compiling.
 static std::atomic<bool> leaving{false};
+// For the opening: thousandths of the start, and whether the map is in memory.
+static std::atomic<int> startDone{0};static std::atomic<bool> mapRead{false};
 struct Renderer {
  VkInstance instance{};VkSurfaceKHR surface{};ANativeWindow* window{};AAssetManager* files{};
  VkPhysicalDevice gpu{};VkDevice dev{};VkQueue queue{};uint32_t family{};
@@ -175,7 +177,7 @@ struct Renderer {
  VkDescriptorPool descPool{};VkDescriptorSetLayout rtLayout{},texLayout{};VkDescriptorSet rtSet{},texSet[2]{};
  Img beam{},erosion{},lightField{},testColor{},testDepth{};
  VkFramebuffer testFb{};
- VkPipeline skyPipe{},probePipe{},rayProbe{},baseSkyPipe{},roadPipe{},solidPipe{},controlPipe{};
+ VkPipeline skyPipe{},probePipe{},rayProbe{},baseSkyPipe{},roadPipe{},solidPipe{},waterPipe{},controlPipe{};
  Img target[2],depth,clouds;VkSampler sampler{},cloudSampler{};VkFramebuffer fb[2]{};Buf town,instances,scratch;VkDeviceSize scratchBytes=0;VkDeviceAddress scratchAddress{};
  // Each frame has its own host-visible instance region and vertex range.
  // GPU scratch and acceleration structures are ordered by begin() and configure().
@@ -491,12 +493,12 @@ struct Renderer {
   VkShaderModule result;CK(vkCreateShaderModule(dev,&info,nullptr,&result));return result;
  }
  // The surfaces, sky and clouds of the real city, made on the first visit.
- struct Dress {VkPipeline pipe{},ray{},road{},solid{},control{},sky{},skyBase{},march{};} spare,pictures[2][3];
+ struct Dress {VkPipeline pipe{},ray{},road{},solid{},water{},control{},sky{},skyBase{},march{};} spare,pictures[2][3];
  static inline thread_local int withMap=0;static inline thread_local bool forCity=false;bool dressedCity=false,cityMade=false;
  // Two pixels side by side may share one shading result, where the chip can do
  // that. Depth and outlines stay as fine as ever. Zero: it cannot.
  bool pairs=false;
- enum class Pass { Surface, RaySurface, Road, Solid, Control, Depth, Glow, Post, PostFast, Sky, SkyBase, SkyCopy, Probe, RayProbe };
+ enum class Pass { Surface, RaySurface, Road, Solid, Water, Control, Depth, Glow, Post, PostFast, Sky, SkyBase, SkyCopy, Probe, RayProbe };
  // Compiling one of these takes the driver up to a second on a phone, and the
  // real city needs fifteen. They are made by threads of their own: the town's
  // while the game starts, the real city's behind the first minutes of play, and
@@ -509,26 +511,26 @@ struct Renderer {
   setpriority(PRIO_PROCESS,0,4);
 #endif
   for(size_t i;!dropCuts&&!leaving&&(i=nextCut++)<cuts.size();){
-   const Cut& c=cuts[i];withMap=c.map;forCity=c.city;
+   const Cut& c=cuts[i];startDone=std::max(startDone.load(),complete?600+int(390*i/cuts.size()):300+int(280*i/cuts.size()));withMap=c.map;forCity=c.city;
    try{*c.out=c.march?screenPipeline("cloud.vert.spv","cloud_march.spv",layout,cloudPass.pass):pipeline(c.kind);}
    catch(const std::exception& e){*c.out=VK_NULL_HANDLE;__android_log_print(ANDROID_LOG_WARN,"NeonDrive","Pipeline unavailable: %s",e.what());}
   }
   withMap=0;forCity=false;
-  if(--sewing==0&&!dropCuts&&!leaving)savePipelines();
+  if(--sewing==0&&!dropCuts&&!leaving){savePipelines();if(complete)startDone=1000;}
  }
  void startCuts(int hands){nextCut=0;sewing=hands;for(int i=0;i<hands;i++)tailors.emplace_back([this]{sew();});}
  void endCuts(){for(auto& t:tailors)t.join();tailors.clear();cuts.clear();}
  void cutPictured(int city){
   if(!sunMap.ready||!rayPipe||!roadPipe||!solidPipe||!duelClock)return;
   for(int map=1;map<3;map++){auto& d=pictures[city][map-1];
-   cuts.push_back({&d.road,Pass::Road,map,city>0,false});cuts.push_back({&d.solid,Pass::Solid,map,city>0,false});cuts.push_back({&d.ray,Pass::RaySurface,map,city>0,false});}
+   cuts.push_back({&d.road,Pass::Road,map,city>0,false});cuts.push_back({&d.solid,Pass::Solid,map,city>0,false});cuts.push_back({&d.ray,Pass::RaySurface,map,city>0,false});cuts.push_back({&d.water,Pass::Water,map,city>0,false});}
   // Way 3 differs from way 2 in the walls and pavements only.
   if(pairs)cuts.push_back({&pictures[city][2].solid,Pass::Solid,3,city>0,false});
  }
  // A way is drawn with all its parts or not at all.
  void checkPictured(int city){
   auto clear=[&](VkPipeline& q){vkDestroyPipeline(dev,q,nullptr);q=VK_NULL_HANDLE;};
-  for(int k=0;k<2;k++){auto& d=pictures[city][k];if(!d.ray||!d.road||!d.solid){clear(d.ray);clear(d.road);clear(d.solid);}}
+  for(int k=0;k<2;k++){auto& d=pictures[city][k];if(!d.ray||!d.road||!d.solid){clear(d.ray);clear(d.road);clear(d.solid);clear(d.water);}}
   if(!pictures[city][1].ray)clear(pictures[city][2].solid);
   choices[city].limit(pictures[city][2].solid?4:3);
  }
@@ -537,6 +539,7 @@ struct Renderer {
   if(rayPipe)cuts.push_back({&spare.ray,Pass::RaySurface,0,true,false});
   if(roadPipe)cuts.push_back({&spare.road,Pass::Road,0,true,false});
   if(solidPipe)cuts.push_back({&spare.solid,Pass::Solid,0,true,false});
+  if(waterPipe)cuts.push_back({&spare.water,Pass::Water,0,true,false});
   if(cloudPass.march)cuts.push_back({&spare.march,Pass::Sky,0,true,true});
   cutPictured(1);
  }
@@ -558,7 +561,7 @@ struct Renderer {
    m.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;m.dstAccessMask=VK_ACCESS_UNIFORM_READ_BIT;
    vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,0,1,&m,0,nullptr,0,nullptr);
   }
-  std::swap(spare.pipe,pipe);std::swap(spare.ray,rayPipe);std::swap(spare.road,roadPipe);std::swap(spare.solid,solidPipe);std::swap(spare.control,controlPipe);
+  std::swap(spare.pipe,pipe);std::swap(spare.ray,rayPipe);std::swap(spare.road,roadPipe);std::swap(spare.solid,solidPipe);std::swap(spare.water,waterPipe);std::swap(spare.control,controlPipe);
   std::swap(spare.sky,skyPipe);std::swap(spare.skyBase,baseSkyPipe);std::swap(spare.march,cloudPass.march);
   dressedCity=city;
  }
@@ -566,7 +569,7 @@ struct Renderer {
   if(leaving)throw std::runtime_error("Leaving");
   const bool post=kind==Pass::Post||kind==Pass::PostFast, glow=kind==Pass::Glow, depthPass=kind==Pass::Depth;
   VkShaderModule vs=shader(post?"post.vert.spv":"street.vert.spv"),fs=depthPass?VK_NULL_HANDLE:shader(kind==Pass::PostFast?"post_fast.spv":post?"post.frag.spv":glow?"traffic.frag.spv":
-     kind==Pass::Road?"rt_road.spv":kind==Pass::Solid?"rt_solid.spv":kind==Pass::Control?"rt_control.spv":
+     kind==Pass::Road?"rt_road.spv":kind==Pass::Solid?"rt_solid.spv":kind==Pass::Water?"rt_water.spv":kind==Pass::Control?"rt_control.spv":
      kind==Pass::SkyCopy?"skycopy.frag.spv":kind==Pass::SkyBase?"sky_base.spv":kind==Pass::Sky?"sky.spv":kind==Pass::Probe?"effect.spv":kind==Pass::RayProbe?"effect_rt.spv":kind==Pass::RaySurface?"rt.spv":"street.frag.spv");
   VkPipelineShaderStageCreateInfo stages[2]{};
   for(int j=0;j<2;j++){auto& s=stages[j];s.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;s.module=j?fs:vs;s.pName="main";s.stage=j?VK_SHADER_STAGE_FRAGMENT_BIT:VK_SHADER_STAGE_VERTEX_BIT;}
@@ -602,8 +605,9 @@ struct Renderer {
   info.pViewportState=&vp;info.pRasterizationState=&rs;info.pMultisampleState=&ms;info.pDepthStencilState=&ds;info.pColorBlendState=&bs;info.pDynamicState=&dyns;
   info.layout=post?screenLayout:layout;info.renderPass=post?present:pass;
   VkPipelineFragmentShadingRateStateCreateInfoKHR rate{VK_STRUCTURE_TYPE_PIPELINE_FRAGMENT_SHADING_RATE_STATE_CREATE_INFO_KHR};
-  rate.fragmentSize={2,1};rate.combinerOps[0]=rate.combinerOps[1]=VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR;
-  if(pairs&&(kind==Pass::Road&&withMap>1||kind==Pass::Solid&&withMap>2))info.pNext=&rate;
+  // Waves blur what they mirror, so the river takes one sample for four pixels.
+  rate.fragmentSize={2,kind==Pass::Water?2u:1u};rate.combinerOps[0]=rate.combinerOps[1]=VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR;
+  if(pairs&&(kind==Pass::Road&&withMap>1||kind==Pass::Solid&&withMap>2||kind==Pass::Water&&withMap>1))info.pNext=&rate;
   VkPipeline result;CK(vkCreateGraphicsPipelines(dev,pipelineCache,1,&info,nullptr,&result));
   vkDestroyShaderModule(dev,vs,nullptr);vkDestroyShaderModule(dev,fs,nullptr);return result;
  }
@@ -747,8 +751,20 @@ struct Renderer {
    CK(vkCreatePipelineLayout(dev,&li,nullptr,i?&screenLayout:&layout));
   }
  }
- // The real city is only read when somebody goes there.
- bool openCity(){
+ // The real city is read during the opening, on a thread of its own. Whoever
+ // needs it earlier waits for the rest.
+ std::thread reader;
+ void readAhead(){
+  if(mapRead)return;
+  reader=std::thread([this]{
+#ifdef __ANDROID__
+   setpriority(PRIO_PROCESS,0,2);
+#endif
+   try{if(readCity()&&!leaving)Real::warm(Real::city());}catch(const std::exception&){}
+   mapRead=true;});
+ }
+ bool openCity(){if(reader.joinable())reader.join();return readCity();}
+ bool readCity(){
   if(Real::city().ready)return true;
   AAsset* data=AAssetManager_open(files,"yuzhong.bin",AASSET_MODE_BUFFER);if(!data)return false;
   std::vector<uint8_t> bytes(size_t(AAsset_getLength(data)));
@@ -761,7 +777,7 @@ struct Renderer {
   return ok&&Real::city().load(bytes.data(),bytes.size());
  }
  void init(ANativeWindow* w,AAssetManager* am,bool tryRT){
-  window=w;files=am;sim.reset();
+  window=w;files=am;sim.reset();startDone=mapRead?100:20;readAhead();
   VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};app.pApplicationName="NeonDrive";
   uint32_t ver=0;CK(vkEnumerateInstanceVersion(&ver));app.apiVersion=std::min(ver,VK_API_VERSION_1_2);
   const char* ie[]={"VK_KHR_surface","VK_KHR_android_surface"};
@@ -863,6 +879,7 @@ struct Renderer {
   glows.reserve(32768);
   objects.reserve(128);
   if(rt)acceleration();
+  startDone=std::max(startDone.load(),150);
   uploadClouds();initCloudImages();initGlowImage();if(rt)initSunMap();descriptors();
   initCloudPipelines();initGlowPipelines();
   pipe=pipeline(Pass::Surface);screen=pipeline(Pass::Post);decal=pipeline(Pass::Glow);
@@ -871,6 +888,7 @@ struct Renderer {
    try{
     roadPipe=pipeline(Pass::Road);
     solidPipe=pipeline(Pass::Solid);
+    waterPipe=pipeline(Pass::Water);
    }catch(const std::exception& e){
     __android_log_print(ANDROID_LOG_WARN,"NeonDrive","Optional RT specialization unavailable: %s",e.what());
    }
@@ -1486,6 +1504,13 @@ struct Renderer {
    if(getenv("STATS")&&view.dented)printf("crush %.2f ms, %zu to %zu\n",std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-crushFrom).count(),crushWas-bodyAt,vertices.size()-bodyAt);
 #endif
   }
+  // Before anything is mounted: the flames are the last thing on the bare car.
+  std::vector<V> jets;
+  if(view.boosting&&!preview){
+   const float at=view.angle+(orbit?yaw:view.look);
+   const float lens[3]={view.x-6.4f*sinf(at),2.4f+(real?view.lift:0.f),view.z-6.4f*cosf(at)};
+   TrafficDetail::flames(vertices,playerFirst,lens,jets,backfire?.30f+5.f*view.gearbox.flame:1.f,backfire?0xff9a4a:0x3fbfff);
+  }
   if(!preview&&sim.armed&&camera!=2){
    // The barrels spin up under the trigger and run down after it.
    barrelRate+=((sim.trigger?34.f:0.f)-barrelRate)*std::min(1.f,elapsed*(sim.trigger?9.f:1.6f));barrels=std::fmod(barrels+barrelRate*std::min(elapsed,.05f),6.2831853f);
@@ -1497,19 +1522,13 @@ struct Renderer {
    burn+=((sim.gliding&&sim.throttle?1.f:sim.wing>0?.22f:0.f)-burn)*std::min(1.f,elapsed*6.f);
    if(sim.hull>0)CraftGear::floats(vertices,car,fit,sim.hull,sim.coat,sim.body.input);
    if(sim.wing>0)CraftGear::wings(vertices,car,fit,sim.wing,sim.coat,sim.body.input,burn*sim.wing,view.clock);
-   CraftGear::lean(vertices,bodyAt,car,sim.bank,sim.nose);
+   CraftGear::lean(vertices,bodyAt,car,sim.bank,sim.nose);CraftGear::lean(jets,0,car,sim.bank,sim.nose,false);
   }else burn=0;
   // Seen, but not part of the traced scene: see Game::flying.
   extras.clear();
   if(!preview){
    view.flying(objects);emit(objects,extras);if(real)for(auto& v:extras)v.y+=view.lift;
    for(const auto& r:view.rockets)if(r.life>0)WarPaint::missile(r,extras,view.clock);
-  }
-  std::vector<V> jets;
-  if(view.boosting&&!preview){
-   const float at=view.angle+(orbit?yaw:view.look);
-   const float lens[3]={view.x-6.4f*sinf(at),2.4f,view.z-6.4f*cosf(at)};
-   TrafficDetail::flames(vertices,playerFirst,lens,jets,backfire?.30f+5.f*view.gearbox.flame:1.f,backfire?0xff9a4a:0x3fbfff);
   }
   if(backfire)view.boosting=false;
   const bool paired=!preview&&sim.launchTest&&duel.opponentId>=12;
@@ -1526,7 +1545,15 @@ struct Renderer {
   float a=view.angle+(orbit?yaw:camera==2?view.slip:view.look),sa=sinf(a),ca=cosf(a);
   float dxCam=sa,dzCam=ca;
   int traffic=0;glows.clear();glows.insert(glows.end(),jets.begin(),jets.end());
-  if(real)for(auto& v:glows)v.y+=view.lift;
+  // All of this stands at its true height already.
+  if(!preview&&real&&sim.wing>0){
+   const WarPaint::Frame3 car{view.x,view.lift,view.z,std::sin(view.angle+view.slip),std::cos(view.angle+view.slip)};
+   const float from[3]={view.x-8.f*std::sin(view.angle),view.lift+3.4f,view.z-8.f*std::cos(view.angle)};
+   CraftGear::burners(glows,car,fit,sim.wing,burn*sim.wing,view.clock,sim.bank,sim.nose,from);
+   if(sim.airborne){// Ahead, on the way it glides down, where the eye is.
+    const float on=std::min(110.f,2.f+1.15f*sim.clear),fx=view.x+std::sin(view.angle)*on,fz=view.z+std::cos(view.angle)*on;
+    const auto q=Real::city().ground(fx,fz,view.lift+.25f);CraftGear::below(glows,fx,q.wet?0.f:q.y,fz,sim.clear,sim.wing*ND::sat((sim.clear-1.5f)/4.f,0.f,1.f),view.clock);}
+  }
   // Tests always start on the same road surface.
   // Leaving the event's city by any other way ends it.
   if(race.state!=Race::Idle&&(touring||powerRun||sim.launchTest||stage.id>=0||bench||travel||exploring||visiting||!sim.cruise)){
@@ -1733,7 +1760,7 @@ struct Renderer {
   }else if(camera==2){
    follow=-1.04f;eyeY=carId==8||carId==9?1.68f:1.24f;shift=-.073f;focal=1.77f-.2f*pace;
   }
-  if(!orbit&&!preview){const float open=(camera==2?.10f:.13f)*rush;focal*=(1.f-open)*(1.f+punch);if(camera!=2){follow+=.55f*rush-2.2f*punch+2.6f*sim.wing+.9f*sim.hull;eyeY+=.55f*sim.wing;}}
+  if(!orbit&&!preview){const float open=(camera==2?.10f:.13f)*rush;focal*=(1.f-open)*(1.f+punch);if(camera!=2){follow+=.55f*rush-2.2f*punch+2.6f*sim.wing+.9f*sim.hull;eyeY+=(.55f-.055f*ND::sat(sim.fall,-14.f,14.f))*sim.wing;}}
 #ifdef HOST_VIEW
   if(getenv("ZOOMS"))printf("v %.1f gear %d rush %.3f punch %.3f focal %.3f follow %.2f\n",view.speed,view.gearbox.gear,rush,punch,focal,follow);
 #endif
@@ -1816,7 +1843,7 @@ struct Renderer {
   duelStamp(1);
   const auto& other=others[looked>1];
   const VkPipeline walls=looked>2&&others[2].solid?others[2].solid:other.solid;
-  const VkPipeline rayNow=looked?other.ray:rayPipe,roadNow=looked?other.road:roadPipe,solidNow=looked?walls:solidPipe;
+  const VkPipeline rayNow=looked?other.ray:rayPipe,roadNow=looked?other.road:roadPipe,solidNow=looked?walls:solidPipe,riverNow=looked?other.water:waterPipe;
   // Benchmark A marches every pixel; everything else reads the sky dome.
   updateClouds(constants,skyTime,!preview&&!reference);
   const VkPipeline visibleSky=reference&&skyDirect?skyDirect:skyPipe;
@@ -1904,7 +1931,7 @@ struct Renderer {
        unsigned end=start+1;
        while(end<fine.count&&fine.families[end]==family)++end;
        VkPipeline p=family==Visibility::Solid?solidNow:control?controlPipe:
-                    family==Visibility::Road?roadNow:rayNow;
+                    family==Visibility::Road?roadNow:family==Visibility::Water&&riverNow?riverNow:rayNow;
        vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,p);
        drawFine(slot,start,end);
        start=end;
@@ -2057,7 +2084,7 @@ struct Renderer {
    race.bronze,race.silver,race.gold,race.finish,
    real?float(sim.around.street):-1.f,sim.alt,float(sim.around.under),float(sim.around.over),
    float(sim.shots),float(sim.blasts),std::max(0.f,sim.tube),std::max(0.f,sim.stall),
-   !real?0.f:sim.gliding?2.f+std::max(0.f,sim.clear):sim.hull>.4f?1.f:0.f};
+   !real?0.f:sim.gliding?2.f+std::max(0.f,sim.high):sim.hull>.4f?1.f:0.f,real&&sim.gliding?sim.fall:0.f};
   static_assert(sizeof(data)==tw_neondrive_Main_METRICS*sizeof(float));
   memcpy(stats,data,sizeof(data));
  }
@@ -2092,6 +2119,7 @@ struct Renderer {
  }
  ~Renderer(){
   // Not in the middle of one, but without starting another. Keep what is done.
+  if(reader.joinable())reader.join();
   dropCuts=true;const bool half=nextCut<cuts.size()||leaving&&!complete;endCuts();if(dev&&half)savePipelines();
   if(dev){
    // Work still running may not be destroyed under the GPU. Give it one more
@@ -2106,11 +2134,11 @@ struct Renderer {
    vkDeviceWaitIdle(dev);
    if(clocks)vkDestroyQueryPool(dev,clocks,nullptr);
    if(duelClock)vkDestroyQueryPool(dev,duelClock,nullptr);
-   for(auto& c:pictures)for(auto& d:c)for(auto q:{d.ray,d.road,d.solid})vkDestroyPipeline(dev,q,nullptr);
+   for(auto& c:pictures)for(auto& d:c)for(auto q:{d.ray,d.road,d.solid,d.water})vkDestroyPipeline(dev,q,nullptr);
    vkDestroyFramebuffer(dev,testFb,nullptr);
-   for(auto p:{spare.pipe,spare.ray,spare.road,spare.solid,spare.control,spare.sky,spare.skyBase,spare.march})vkDestroyPipeline(dev,p,nullptr);
+   for(auto p:{spare.pipe,spare.ray,spare.road,spare.solid,spare.water,spare.control,spare.sky,spare.skyBase,spare.march})vkDestroyPipeline(dev,p,nullptr);
    for(auto p:{skyPipe,probePipe,rayProbe,baseSkyPipe})vkDestroyPipeline(dev,p,nullptr);
-   for(auto p:{roadPipe,solidPipe,controlPipe,skyCopy,rayDirect,skyDirect,surfaceDirect,baseDirect})vkDestroyPipeline(dev,p,nullptr);
+   for(auto p:{roadPipe,solidPipe,waterPipe,controlPipe,skyCopy,rayDirect,skyDirect,surfaceDirect,baseDirect})vkDestroyPipeline(dev,p,nullptr);
    destroyLightCache();if(rt)destroySunMap();
    destroyCloudPass();destroyGlowPass();
    vkDestroyFramebuffer(dev,skyFb,nullptr);
@@ -2202,6 +2230,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_tw_neondrive_Main_create(JNIEnv* e,jclas
  }
  return 0;
 }
+extern "C" JNIEXPORT jfloat JNICALL Java_tw_neondrive_Main_loading(JNIEnv*,jclass){return std::min(startDone.load(),mapRead?1000:960)*.001f;}
 extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_leave(JNIEnv*,jclass,jboolean on){leaving=on;}
 extern "C" JNIEXPORT jstring JNICALL Java_tw_neondrive_Main_model(JNIEnv* e,jclass,jlong p){return e->NewStringUTF(((Renderer*)p)->model.c_str());}
 extern "C" JNIEXPORT jboolean JNICALL Java_tw_neondrive_Main_step(JNIEnv* e,jclass,jlong p,jfloat steer,jint buttons,jint cmd,jfloatArray arr,jlong targetRX,jlong targetRZ,jlongArray region,jfloat yaw,jfloat lift,jfloat zoom){

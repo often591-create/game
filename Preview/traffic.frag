@@ -43,6 +43,16 @@ void main(){
   frag=vec4(c*a,a);
   return;
  }
+ if(mat==112u){
+  float r=dot(n.xy,n.xy);vec3 c=col*col*pow(max(0.,1.-r),2.)+vec3(.9,.95,1.)*pow(max(0.,1.-r*4.5),2.)*col.r*.55;
+  frag=vec4(c*n.z,0.);return;
+ }
+ if(mat==113u){
+  float r=length(n.xy),px=max(.02,fwidth(r)*1.3);
+  float ring=1.-smoothstep(px*.6,px*1.8,abs(r-.86)),tick=(1.-smoothstep(px*.6,px*1.8,min(abs(n.x),abs(n.y))))*step(.58,r)*step(r,.86);
+  float a=max(ring,tick)+.10*(1.-smoothstep(.80,.88,r));
+  frag=vec4(col*col*a*n.z*.75,a*n.z*.20);return;
+ }
  if(mat==94u||mat==95u){
   // Boost flame: a white core inside a blue sheath, added to the picture.
   float a;vec3 c;
@@ -136,6 +146,36 @@ void main(){
    a=(.25+.75*mod(cell.x+cell.y,2.))*(1.-smoothstep(.9,1.,abs(p.y)))*n.z*.8;
   }
   frag=vec4(c*c*a*1.6+c*a*.35,0.);return;
+ }
+ if(mat==110u||mat==111u){
+  // White water: full of air, so it throws light back from everywhere.
+  vec3 c=waterLight(night);c=mix(c,vec3(dot(c,vec3(.3,.5,.2))*vec3(.95,1.,1.06)),.82)*1.22+.014;
+  float d=length(pos-pc.eye.xyz);
+  if(mat==110u){
+   float across=n.x,s=n.y-(col.r*255.*256.+col.g*255.)/256.,seed=col.b*255.;
+   // Threads drawn out along the flow, torn into lumps and then into grains.
+   float bend_=across+.22*(fb(vec2(s*.9,seed))-.5);
+   float thread=fb(vec2(bend_*3.4+seed*3.1,s*.85)),lump=fb(vec2(bend_*7.5+seed*5.7,s*2.6)),grain=fb(vec2(bend_*21.+seed,s*9.));
+   float fine=1.-smoothstep(7.,22.,d);
+   float body=1.-across*across;
+   float h=.42*thread+.34*lump+.24*mix(.5,grain,fine);
+   float a=n.z*smoothstep(.66-.46*n.z*body,.98-.40*n.z*body,h+.12*body)*min(1.,body*3.);
+   c*=.52+.95*lump*mix(1.,.55+.9*grain,fine);
+   frag=vec4(c*a,a);return;
+  }
+  // Foam on the river: rafts of bubbles that open into lace and drift apart.
+  vec2 w=pos.xz+pc.base.zw;float age=col.r;bool crest=col.b>0.;
+  vec2 q=w+.55*(vec2(fb(w*.9),fb(w*.9+7.))-.5);
+  float lace=1.-abs(2.*fb(q*2.3)-1.),mesh_=1.-abs(2.*fb(q*5.9+3.)-1.),bubble=fb(w*17.);
+  float fine=1.-smoothstep(8.,30.,d);
+  float h=.46*lace+.34*mesh_+.20*mix(.5,bubble,fine);
+  float edge=1.-smoothstep(.30,1.,abs(n.x)+.30*(fb(w*1.7)-.5));
+  float thin=mix(.70,1.06,crest?.30+.6*age:age);
+  float a=min(1.,n.z*1.25)*edge*smoothstep(thin,thin+.20,h+.24*edge*(1.-age));
+  // Between the bubbles the water is milky with air for a while.
+  float milk=n.z*edge*edge*.20*(1.-age)*(1.-age);
+  a=max(a*.86,milk);c*=mix(.62,1.,smoothstep(0.,.5,a));
+  frag=vec4(c*a,a);return;
  }
  if(mat>=85u&&mat<=90u){
   float age=col.r,seed=col.g*255.;

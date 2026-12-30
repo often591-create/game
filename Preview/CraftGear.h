@@ -118,20 +118,53 @@ inline void wings(std::vector<V>& out,const Frame3& o,const Fit& fit,float t,uin
   tube(out,o,s*er,ey,z+.62f,z+.44f,.10f,.150f,Metal,18,0,4);tube(out,o,s*er,ey,z+.44f,z+.08f,.150f,.150f,paint,18,0,7);tube(out,o,s*er,ey,z+.08f,z-.13f,.150f,.112f,Metal,18,0,4);
   tube(out,o,s*er,ey,z-.13f,z-.13f,.112f,.094f,Metal,18,0,4);tube(out,o,s*er,ey,z-.13f,z+.06f,.094f,.07f,0x120c0a,18,0,4);
   tube(out,o,s*er,ey,z+.03f,z+.03f,.088f,0,burn>.05f?0xffa860:0x2a1610,18,0,burn>.05f?3:4);
-  if(burn>.05f){
-   const float flick=1.f+.07f*std::sin(clock*61.f+s)+.05f*std::sin(clock*97.f),L=(.35f+.85f*burn)*flick;
-   tube(out,o,s*er,ey,z-.12f,z-.12f-L,.074f,.012f,0x58b8ff,12,0,3);tube(out,o,s*er,ey,z-.12f,z-.12f-L*.55f,.046f,.006f,0xe8f6ff,10,0,3);
+  // Panel joints and the hinge of the flap, dark against the paint.
+  for(int k=0;k<2;k++){const float r0=k?in:root,r1=k?end:in;if(r1-r0<.2f)continue;
+   for(float u:{.34f,.68f}){const float r=r0+(r1-r0)*u,yy=y0+(k?.055f*e1+.075f*e2*u:.055f*e1*u)+(k?.055f+(.026f-.055f)*u:.075f+(.055f-.075f)*u)*.80f+.006f;
+    const float front=(k?.62f-.62f*e1-.60f*e2*u:.62f-.62f*e1*u),rear=(k?-.98f-.10f*e1-.13f*e2*u:-.98f-.10f*e1*u),a=front+(rear-front)*.14f,z_=front+(rear-front)*.72f;
+    quad(out,o,{r-.006f,yy,a},{r+.006f,yy,a},{r+.006f,yy-.018f,z_},{r-.006f,yy-.018f,z_},0x15171b,4,s);}
   }
  }
 }
+// The fire of both engines: soft balls of light strung along the jet, small
+// and white at the nozzle, blue and wide behind, brighter where the shocks
+// stand. Seen from behind as from the side. All of it is added to the picture.
+inline void burners(std::vector<V>& glow,const Frame3& o,const Fit& fit,float t,float burn,float clock,float bank,float nose,const float* eye){
+ if(burn<=.03f||t<=.2f)return;
+ const float e1=ease(t*1.7f),cb=std::cos(bank),sb=std::sin(bank),cn=std::cos(nose),sn=std::sin(nose);
+ auto place=[&](float r,float y,float f){y-=.42f;const float R=r*cb+y*sb,Y=y*cb-r*sb,F=f*cn-Y*sn,Z=Y*cn+f*sn;return P{o.x+R*o.c+F*o.s,o.y+.42f+Z,o.z+F*o.c-R*o.s};}; // Here r, y, f are world x, y, z.
+ for(float s:{-1.f,1.f}){
+  const float z=fit.tail+.34f-.40f*e1-.13f,flick=1.f+.05f*std::sin(clock*61.f+s*2.f)+.04f*std::sin(clock*97.f+s),L=(.45f+1.55f*burn)*flick;constexpr int n=15;
+  for(int i=0;i<n;i++){
+   const float u=float(i)/(n-1),shock=.62f+.38f*std::cos(u*21.f*(.6f+.4f*burn)-1.2f),fade=(1.f-u)*(1.f-u),size=(.105f+.10f*u*burn)*(1.f+.10f*std::sin(clock*47.f+i*1.7f));
+   const P m=place(s*.46f,.27f,z-L*u);
+   float lx=eye[0]-m.r,ly=eye[1]-m.y,lz=eye[2]-m.f;const float l=1.f/std::max(1e-4f,std::sqrt(lx*lx+ly*ly+lz*lz));lx*=l;ly*=l;lz*=l;
+   const float h=1.f/std::max(1e-4f,std::hypot(lx,lz)),ax=lz*h,az=-lx*h,vx=ly*az,vy=lz*ax-lx*az,vz=-ly*ax; // Across, and up across the line of sight.
+   const float k=1.f-u;const uint32_t rgb=uint32_t(70+150*k*k)<<16|uint32_t(120+110*k)<<8|255u;
+   auto at=[&](float a,float b){glow.push_back({m.r+(ax*a+vx*b)*size,m.y+vy*b*size,m.f+(az*a+vz*b)*size,rgb,a,b,burn*fade*shock*.62f,112});};
+   at(-1,-1);at(1,-1);at(1,1);at(1,1);at(-1,1);at(-1,-1);
+  }
+  // The glow around the nozzle.
+  const P m=place(s*.46f,.27f,z);float lx=eye[0]-m.r,lz=eye[2]-m.f;const float h=1.f/std::max(1e-4f,std::hypot(lx,lz)),ax=lz*h,az=-lx*h,R=.62f*(.5f+.5f*burn);
+  auto at=[&](float a,float b){glow.push_back({m.r+ax*a*R-lx*h*-.10f,m.y+b*R,m.f+az*a*R+lz*h*.10f,0x3f8fff,a,b,.30f*burn,112});};
+  at(-1,-1);at(1,-1);at(1,1);at(1,1);at(-1,1);at(-1,-1);
+ }
+}
+// Where the car would come down if it fell now: a ring on the ground, with
+// four ticks, wide when it is far below.
+inline void below(std::vector<V>& glow,float x,float y,float z,float clear,float strong,float clock){
+ if(strong<=.01f)return;const float R=1.8f+.045f*clear;
+ auto at=[&](float a,float b){glow.push_back({x+a*R,y+.12f,z+b*R,0x99ffe0,a,b,strong*(.80f+.20f*std::sin(clock*4.f)),113});};
+ at(-1,-1);at(1,-1);at(1,1);at(1,1);at(-1,1);at(-1,-1);
+}
 // Wheels, body and gear lean as one. Turned about the middle of the car.
-inline void lean(std::vector<V>& v,size_t from,const Frame3& o,float bank,float nose){
+inline void lean(std::vector<V>& v,size_t from,const Frame3& o,float bank,float nose,bool solid=true){ // solid: with normals.
  if(std::abs(bank)+std::abs(nose)<1e-4f)return;
  const float cb=std::cos(bank),sb=std::sin(bank),cn=std::cos(nose),sn=std::sin(nose),mid=.42f;
  auto turn=[&](float& x,float& y,float& z){
   float r=x*o.c-z*o.s,f=x*o.s+z*o.c;
   const float R=r*cb+y*sb,Y=y*cb-r*sb,F=f*cn-Y*sn;y=Y*cn+f*sn;x=R*o.c+F*o.s;z=F*o.c-R*o.s;
  };
- for(size_t i=from;i<v.size();i++){auto& p=v[i];float x=p.x-o.x,y=p.y-o.y-mid,z=p.z-o.z;turn(x,y,z);p.x=o.x+x;p.y=o.y+mid+y;p.z=o.z+z;turn(p.nx,p.ny,p.nz);}
+ for(size_t i=from;i<v.size();i++){auto& p=v[i];float x=p.x-o.x,y=p.y-o.y-mid,z=p.z-o.z;turn(x,y,z);p.x=o.x+x;p.y=o.y+mid+y;p.z=o.z+z;if(solid)turn(p.nx,p.ny,p.nz);}
 }
 }

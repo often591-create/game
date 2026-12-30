@@ -24,11 +24,12 @@ struct Visibility {
  };
  // Classes are only used after clipping. The prepass and RT acceleration
  // structures consume the same original triangles and instance offsets.
- enum Material : uint8_t { Mixed, Solid, Road };
+ enum Material : uint8_t { Mixed, Solid, Road, Water };
  static Material material(unsigned kind){
   switch(kind){
    case 2:case 10:case 11:case 31:return Road;
-   case 4:case 5:case 7:case 12:return Mixed;
+   case 12:return Water;
+   case 4:case 5:case 7:return Mixed;
    default:return Solid;
   }
  }

@@ -70,7 +70,7 @@ inline float roadside(const City& c,float x,float z,float y);
 inline bool tallShop(const City&,const Building& b){return b.top-b.front>9.f&&b.corners>=3;}
 inline void house(Painter& p,const City& c,const Building& b,int lod){
  constexpr uint32_t dressed[]={0,0x9a5a2c,0x8d4a34,0x8a2f24,0x8fa3b0,0xb9b0a2,0xa0c4d8,0xa0c4d8};
- const int style=b.style();const uint32_t rgb=style?dressed[style]:facades[(b.seed>>9)%10];const float ny=(b.front+64.f)/1024.f;
+ const int style=b.style();const uint32_t rgb=style?dressed[style]:facades[(b.seed>>9)%10]^((b.seed>>12&7)<<16|(b.seed>>17&7)<<8|(b.seed>>25&7));const float ny=(b.front+64.f)/1024.f;
  auto at=[&](int k,float y){const auto& q=c.corners[b.corner+k%b.corners];return P3{q[0],y,q[1]};};
  if(style==5){
   // The Liberation Monument: an octagonal shaft with four clocks.
@@ -208,8 +208,35 @@ inline void house(Painter& p,const City& c,const Building& b,int lod){
  }
  const uint32_t roof=shade(0x5d6064,.75f+.5f*float(b.seed>>22&15)/15.f);
  for(int k=0;k<b.tris;k+=3){
-  const auto i=[&](int j){return at(c.tris[b.tri+k+j],b.top);};p.tri(i(0),i(1),i(2),roof,0,0,1,0);
+  const auto i=[&](int j){return at(c.tris[b.tri+k+j],b.top);};p.tri(i(0),i(1),i(2),roof,38,0,1,0);
  }
+ if(lod>1||style==1||style==2||style==7)return;
+ // The edge of the roof, and what stands on it.
+ const uint32_t edge=shade(rgb,1.12f);constexpr float up=.42f,in=.28f;
+ for(int k=0;k<b.corners;k++){
+  const P3 a=at(k,b.top),d=at(k+1,b.top);const float dx=d.x-a.x,dz=d.z-a.z,len=std::hypot(dx,dz);if(len<(lod?6.f:2.f))continue;
+  const float nx=-dz/len,nz=dx/len;const P3 A{a.x+nx*.06f,b.top-.25f,a.z+nz*.06f},D{d.x+nx*.06f,b.top-.25f,d.z+nz*.06f};
+  auto hi=[&](const P3& q,float o){return P3{q.x-nx*o,b.top+up,q.z-nz*o};};
+  p.quad(A,hi(A,0),hi(D,0),D,edge,38);p.quad(hi(A,0),hi(A,in),hi(D,in),hi(D,0),edge,38);
+  if(!lod)p.quad({D.x-nx*in,b.top,D.z-nz*in},hi(D,in),hi(A,in),{A.x-nx*in,b.top,A.z-nz*in},edge,38);
+ }
+ c.attic(b,[&](const City::Box& q){
+  const P3 m{q.x,b.top,q.z};
+  if(q.kind==1){ // A steel tank on legs.
+   if(lod)return;const uint32_t steel=0x9aa1a6;constexpr int n=10;
+   for(int i=0;i<n;i++){const float u=6.2831853f*i/n,v=6.2831853f*(i+1)/n;const P3 a{m.x+std::cos(u)*q.w,m.y+.7f,m.z+std::sin(u)*q.w},d{m.x+std::cos(v)*q.w,m.y+.7f,m.z+std::sin(v)*q.w};
+    const P3 A{a.x,m.y+q.h,a.z},D{d.x,m.y+q.h,d.z};p.tri(a,A,D,steel,38,std::cos(.5f*(u+v)),0,std::sin(.5f*(u+v)));p.tri(a,D,d,steel,38,std::cos(.5f*(u+v)),0,std::sin(.5f*(u+v)));p.tri(A,{m.x,m.y+q.h+.25f,m.z},D,steel,38,0,1,0);}
+   for(float s:{-1.f,1.f})for(float t:{-1.f,1.f})p.bar({m.x+s*q.w*.6f-.06f,m.y,m.z+t*q.w*.6f},{m.x+s*q.w*.6f+.06f,m.y,m.z+t*q.w*.6f},.06f,0,.75f,0x5b6066,38,true);
+   return;
+  }
+  const P3 a{m.x-q.ux*q.l,m.y,m.z-q.uz*q.l},d{m.x+q.ux*q.l,m.y,m.z+q.uz*q.l};
+  p.bar(a,d,q.w,0,q.h,q.kind==2?0x8a9095:edge,38,true);
+  if(q.kind==0){p.bar({a.x-q.ux*.2f,a.y,a.z-q.uz*.2f},{d.x+q.ux*.2f,d.y,d.z+q.uz*.2f},q.w+.2f,q.h,q.h+.18f,0x6f7377,38,true);
+   if(!lod){const float X=m.x-q.uz*(q.w+.03f),Z=m.z+q.ux*(q.w+.03f);p.quad({X-q.ux*.45f,m.y,Z-q.uz*.45f},{X-q.ux*.45f,m.y+2.05f,Z-q.uz*.45f},{X+q.ux*.45f,m.y+2.05f,Z+q.uz*.45f},{X+q.ux*.45f,m.y,Z+q.uz*.45f},0x4a5258,38);
+    p.quad({X-q.ux*.2f,m.y+2.25f,Z-q.uz*.2f},{X-q.ux*.2f,m.y+2.4f,Z-q.uz*.2f},{X+q.ux*.2f,m.y+2.4f,Z+q.uz*.2f},{X+q.ux*.2f,m.y+2.25f,Z+q.uz*.2f},0xfff0d0,3);}}
+ });
+ if(tall>70.f&&lod<2){float x=0,z=0;for(int k=0;k<b.corners;k++){x+=at(k,0).x/b.corners;z+=at(k,0).z/b.corners;} // A mast with its red light.
+  if(c.roof(x,z,b.top+.1f)==b.top){p.bar({x-.09f,b.top,z},{x+.09f,b.top,z},.09f,0,9.f,0x8a8f94,38,true);p.bar({x-.16f,b.top+9.f,z},{x+.16f,b.top+9.f,z},.16f,0,.32f,0xff2a1c,3,true);}}
 }
 // Lamps stand every 31.25 m on both sides, where the shader puts their light.
 // Trees fill the gaps between them.
@@ -457,6 +484,9 @@ inline void earth(Painter& p,const City& c,int ix,int iz,int lod){
   if(cover==2||a.y<1||e.y<1)p.quad({a.x,0,a.z},{d.x,0,d.z},{e.x,0,e.z},{b.x,0,b.z},0x3f6b62,12);
  }
 }
+// Made once, by whoever needs it first.
+inline const Share& sharedOut(const City& c){static const Share share(c);return share;}
+inline void warm(const City& c){if(c.ready)sharedOut(c);}
 inline void mesh(const Stream::TileRef& ref,std::vector<V>& out){
  out.clear();const auto& c=city();Painter p{out,ref.x*Stream::width,ref.z*Stream::width};
  const size_t room=size_t(Stream::tileVerts(ref.lod)),shared=std::min(room,size_t(Stream::tracedVerts)); // Only the first part can be traced.
@@ -465,7 +495,7 @@ inline void mesh(const Stream::TileRef& ref,std::vector<V>& out){
   // Past the edge of the map the river goes on.
   p.quad({p.ox,-.2f,p.oz},{p.ox,-.2f,p.oz+250},{p.ox+250,-.2f,p.oz+250},{p.ox+250,-.2f,p.oz},0x3f6b62,12);return;
  }
- static const Share share(c);
+ const Share& share=sharedOut(c);
  earth(p,c,ref.x,ref.z,ref.lod);
  std::vector<V> kept=std::move(out),part;out.clear();
  size_t limit=shared;auto add=[&](auto&& draw){part.clear();Painter q{part,p.ox,p.oz};draw(q);if(kept.size()+part.size()>limit)return false;kept.insert(kept.end(),part.begin(),part.end());return true;};
@@ -491,9 +521,9 @@ std::vector<Tree> trees;
  // asphalt, kerbs, lamps and water; drawn as they come, every few triangles
  // would switch the state of the GPU, which costs far more than they do.
  {
-  auto family=[](uint32_t k){k&=0xffu;return k==31||k==2||k==10||k==11?2:k==12||k==4||k==5||k==7?1:0;}; // As in Visibility::material.
+  auto family=[](uint32_t k){k&=0xffu;return k==31||k==2||k==10||k==11?2:k==4||k==5||k==7?1:k==12?3:0;}; // As in Visibility::material.
   out.clear();out.reserve(kept.size());
-  for(int f=0;f<3;f++)for(size_t i=0;i+2<kept.size();i+=3)if(family(kept[i].kind)==f)out.insert(out.end(),kept.begin()+i,kept.begin()+i+3);
+  for(int f=0;f<4;f++)for(size_t i=0;i+2<kept.size();i+=3)if(family(kept[i].kind)==f)out.insert(out.end(),kept.begin()+i,kept.begin()+i+3);
   kept.swap(out);out.clear();
  }
  // Woods on the slopes and in the parks.

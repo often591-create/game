@@ -11,7 +11,7 @@ try{
     python -I Tests/verify.py
     if($LASTEXITCODE){throw 'APK contents mismatch'}
     $info=& "$bin/aapt2.exe" dump badging $apk
-    if($LASTEXITCODE -or !($info -match "name='tw.neondrive' versionCode='73' versionName='0.73'")){throw 'Version mismatch'}
+    if($LASTEXITCODE -or !($info -match "name='tw.neondrive' versionCode='74' versionName='0.74'")){throw 'Version mismatch'}
     $info | Select-String '^(package|sdkVersion|targetSdkVersion|native-code|uses-permission):' | ForEach-Object Line
     & "$bin/zipalign.exe" -c -P 16 4 $apk
     if($LASTEXITCODE){throw 'APK alignment'}
@@ -19,7 +19,7 @@ try{
     & "$jdk/bin/java.exe" '--enable-native-access=ALL-UNNAMED' -jar "$bin/lib/apksigner.jar" verify --verbose --print-certs $apk
     if($LASTEXITCODE){throw 'Signature check'}
     foreach($shader in Get-ChildItem Preview/assets/*.spv){
-        $rays=$shader.Name -in 'rt.spv','effect_rt.spv','rt_road.spv','rt_solid.spv','rt_control.spv'
+        $rays=$shader.Name -in 'rt.spv','effect_rt.spv','rt_road.spv','rt_solid.spv','rt_water.spv','rt_control.spv'
         $target=if($rays){'vulkan1.2'}else{'vulkan1.1'}
         & "$tools/spirv-val.exe" --target-env $target $shader.FullName
         if($LASTEXITCODE){throw "$shader validation"}
@@ -32,7 +32,7 @@ try{
         $traces=@($ir -match 'OpRayQueryInitializeKHR').Count
         # Two samples of the sun's disc, one mirror ray, one for window glass,
         # and one across the river to the far side of the real city.
-        $expected=switch($shader.Name){'rt.spv'{5} 'rt_road.spv'{4} 'rt_solid.spv'{3} 'rt_control.spv'{2} 'effect_rt.spv'{2} default{0}}
+        $expected=switch($shader.Name){'rt.spv'{5} 'rt_road.spv'{4} 'rt_solid.spv'{3} 'rt_water.spv'{3} 'rt_control.spv'{2} 'effect_rt.spv'{2} default{0}}
         if($traces -ne $expected){throw "$shader ray query path"}
         $volume=@($ir -match 'OpTypeImage %float 3D').Count
         if(($shader.Name -in 'rt.spv','rt_road.spv','street.frag.spv','sky.spv','effect.spv') -and !$volume){throw "$shader 3D sampler"}

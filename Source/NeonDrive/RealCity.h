@@ -146,6 +146,12 @@ struct City {
    const auto& p=corners[b.corner+k];const auto& q=corners[b.corner+(k+1)%b.corners];
    spread(walls,Wall{p[0],p[1],q[0],q[1],b.base,b.top},p[0],p[1],q[0],q[1],2.f);
   }
+  for(const auto& b:buildings)attic(b,[&](const Box& q){
+   // As solid as the house below them.
+   const float w=q.w,l=q.kind==1?q.w:q.l;const float X[4]={-1,1,1,-1},Z[4]={-1,-1,1,1};
+   for(int k=0;k<4;k++){const int n=(k+1)%4;const float ax=q.x+q.ux*l*X[k]-q.uz*w*Z[k],az=q.z+q.uz*l*X[k]+q.ux*w*Z[k],cx=q.x+q.ux*l*X[n]-q.uz*w*Z[n],cz=q.z+q.uz*l*X[n]+q.ux*w*Z[n];
+    spread(walls,Wall{ax,az,cx,cz,b.top-.2f,b.top+q.h},ax,az,cx,cz,2.f);}
+  });
   for(size_t i=0;i<edges.size();i++){
    const auto& e=edges[i];if(!e.bridge()&&!e.tunnel())continue;
    for(int k=0;k+1<e.count;k++)for(int side:{-1,1}){
@@ -181,6 +187,31 @@ struct City {
   return y;
  }
  uint8_t covered(float x,float z)const{return cover[size_t(std::clamp(int((z-z0)/cell+.5f),0,nz-1))*nx+std::clamp(int((x-x0)/cell+.5f),0,nx-1)];}
+ bool inside(const Building& b,float x,float z)const{
+  bool in=false;for(int k=0,j=b.corners-1;k<b.corners;j=k++){const auto& p=corners[b.corner+k];const auto& q=corners[b.corner+j];
+   if((p[1]>z)!=(q[1]>z)&&x<(q[0]-p[0])*(z-p[1])/(q[1]-p[1])+p[0])in=!in;}
+  return in;
+ }
+ // What stands on a flat roof: the head of the stairs, a tank, machines. Half
+ // sizes along (ux,uz) and across. The picture and the collisions both ask here.
+ struct Box {float x,z,ux,uz,l,w,h;int kind;}; // 0 stairs, 1 round tank, 2 machine.
+ template<class F> void attic(const Building& b,F&& put)const{
+  if(b.style()||b.corners<4||b.top-b.front<7.f)return;
+  float best=0,ux=1,uz=0;for(int i=0;i<b.corners;i++){const auto& p=corners[b.corner+i];const auto& q=corners[b.corner+(i+1)%b.corners];const float l=std::hypot(q[0]-p[0],q[1]-p[1]);if(l>best){best=l;ux=(q[0]-p[0])/l;uz=(q[1]-p[1])/l;}}
+  float a0=1e9f,a1=-1e9f,b0=1e9f,b1=-1e9f;for(int i=0;i<b.corners;i++){const auto& p=corners[b.corner+i];const float u=p[0]*ux+p[1]*uz,v=-p[0]*uz+p[1]*ux;a0=std::min(a0,u);a1=std::max(a1,u);b0=std::min(b0,v);b1=std::max(b1,v);}
+  const float len=a1-a0,deep=b1-b0;if(len<9.f||deep<8.f)return;
+  uint32_t r=b.seed*2654435761u|1u;auto rnd=[&]{r^=r<<13;r^=r>>17;r^=r<<5;return float(r>>8)/16777216.f;};for(int i=0;i<3;i++)rnd();
+  Box kept[8];int n=0;
+  auto stand=[&](float u,float v,float l,float w,float h,int kind){
+   const Box q{u*ux-v*uz,u*uz+v*ux,ux,uz,l,w,h,kind};const float L=l+1.f,W=w+1.f;
+   for(float s:{-1.f,0.f,1.f})for(float t:{-1.f,0.f,1.f})if(!inside(b,q.x+ux*L*s-uz*W*t,q.z+uz*L*s+ux*W*t))return;
+   for(int i=0;i<n;i++){const float du=(q.x-kept[i].x)*ux+(q.z-kept[i].z)*uz,dv=-(q.x-kept[i].x)*uz+(q.z-kept[i].z)*ux;if(std::abs(du)<l+kept[i].l+.5f&&std::abs(dv)<w+kept[i].w+.5f)return;}
+   if(n<8){kept[n++]=q;put(q);}
+  };
+  const int heads=std::clamp(int(len/22.f),1,3);
+  for(int i=0;i<heads;i++)stand(a0+len*(i+.35f+.3f*rnd())/heads,b0+deep*(.38f+.24f*rnd()),2.6f+.9f*rnd(),1.7f+.6f*rnd(),2.9f+(b.top-b.front>45.f?1.9f:0.f),0);
+  for(int i=0;i<4;i++){const float u=a0+len*(.12f+.76f*rnd()),v=b0+deep*(.18f+.64f*rnd()),k=rnd();if(k<.45f)stand(u,v,.95f,.95f,2.5f,1);else stand(u,v,.9f+1.1f*k,.7f,1.3f,2);}
+ }
  // The highest roof under a wheel at height y, or far down if there is none.
  float roof(float x,float z,float y)const{
   float best=-1e9f;

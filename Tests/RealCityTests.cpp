@@ -122,7 +122,8 @@ int main(){
   // Off a height: wings, a climb with the throttle, a glide without it.
   g=fresh(-1240,3224,-2.99f,30);g->alt+=25;g->airborne=true;const float from=g->alt;
   for(int i=0;i<40;i++)g->step(H,0,true,false,false);CHECK(g->gliding&&g->wing>.8f&&g->flights==1&&from-g->alt<6);
-  for(int i=0;i<30;i++)g->step(H,.6f,true,false,false);CHECK(g->bank>.08f&&g->gliding&&g->fall>0);
+  for(int i=0;i<30;i++)g->step(H,.6f,true,false,false);CHECK(g->bank>.08f&&g->gliding&&g->fall>4);
+  const float low=g->alt;for(int i=0;i<60*4;i++)g->step(H,0,true,false,false);CHECK(!g->gliding||g->alt>low+18);
   float worst=0;const int hits=g->impacts;int n=0;for(;n<60*40&&g->airborne;n++){worst=std::min(worst,g->fall);g->step(H,0,false,false,false);}
   CHECK(n<60*40&&worst>-8&&g->impacts-hits<3);for(int i=0;i<90;i++)g->step(H,0,false,true,false);CHECK(g->airborne||(g->wing==0&&(g->soaked||g->fold()==0)));
   // A small hop leaves the wheels where they are.
@@ -131,6 +132,7 @@ int main(){
   // Roofs carry it.
   int on=0,held=0;for(size_t i=0;i<c.buildings.size()&&on<60;i+=97){const auto& b=c.buildings[i];if(b.corners!=4)continue;float X=0,Z=0;for(int k=0;k<4;k++){X+=c.corners[b.corner+k][0]*.25f;Z+=c.corners[b.corner+k][1]*.25f;}
    if(c.roof(X,Z,b.top+.1f)!=b.top)continue;const auto q=c.ground(X,Z,b.top+.1f);if(q.edge>=0)continue;on++;held+=q.y==b.top;CHECK(c.ground(X,Z,b.top-3).y<b.top-1);}
+  int boxes=0,sound=0;for(size_t i=0;i<c.buildings.size();i+=211)c.attic(c.buildings[i],[&](const Real::City::Box& q){boxes++;const auto& b=c.buildings[i];sound+=c.inside(b,q.x+q.ux*q.l,q.z+q.uz*q.l)&&c.inside(b,q.x-q.ux*q.l,q.z-q.uz*q.l)&&q.h>1;});CHECK(boxes>30&&sound==boxes);
   std::printf("roofs: %d of %d carry, flight ended after %.1f s\n",held,on,n*H);CHECK(on>20&&held==on);
  }
  // Two minutes each with drivers who keep to the road and some who do not.

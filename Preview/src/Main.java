@@ -22,6 +22,10 @@ public class Main extends Activity implements SurfaceHolder.Callback {
 /** The surface goes away: stop compiling after the piece in hand. The interface
  * waits for the render thread, and the system closes an app that waits 5 s. */
 static native void leave(boolean on);
+ // How much of the start is done, 0 to 1. From any thread.
+ static native float loading();
+ // Once in the life of the process: coming back needs no overture.
+ static Opening opening=new Opening();boolean openingTap;
  static native void plan(long rx,long rz,int[] layout);
  static native void bends(long rx,long rz,int[] amplitudes);
  static native boolean step(long p,float steer,int keys,int command,float[] stats,long targetRegionX,long targetRegionZ,long[] currentRegion,float yaw,float height,float zoom);
@@ -35,7 +39,7 @@ static native void leave(boolean on);
   ST_NEXT=64,ST_LANE=65,ST_OFFSET=66,ST_GHOST=67,BENCH_MS=68,BEAM=69,WAIT_MS=70,
   CHAIN=WAIT_MS+26,POWERING=CHAIN+8,
   GEAR=CHAIN+9,GEAR_REFUSED=GEAR+4,GEAR_LIMIT=GEAR+5,GEAR_MANUAL=GEAR+6,
-  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,FAULTS=LOOSE+11,MARKS=LOOSE+12,STRIKES=LOOSE+13,STRIKE_FAR=LOOSE+14,HOPS=LOOSE+15,HOP=LOOSE+16,EVENT=LOOSE+17,STREET=EVENT+20,WAR=STREET+4,MODE=WAR+4,METRICS=WAR+5,DAYLIGHT=26,RAINING=27;
+  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,FAULTS=LOOSE+11,MARKS=LOOSE+12,STRIKES=LOOSE+13,STRIKE_FAR=LOOSE+14,HOPS=LOOSE+15,HOP=LOOSE+16,EVENT=LOOSE+17,STREET=EVENT+20,WAR=STREET+4,MODE=WAR+4,CLIMB=WAR+5,METRICS=WAR+6,DAYLIGHT=26,RAINING=27;
  // From GEAR: gear, rpm, upshifts, downshifts, refused requests, limiter, manual.
  // From CHAIN: pending score, multiplier, time left, passes, grade, gain, ended chains, settled score.
  static final int HIDE_GHOST=1<<17,LAMP_SHIFT=18,PANORAMA=1<<20,REFERENCE_TEST=1<<21;
@@ -655,8 +659,29 @@ static native void leave(boolean on);
   String zone(){return real()?paper.street((int)s[STREET]).isEmpty()?"渝中半島":paper.street((int)s[STREET]):current.zone(s[21],s[22]);}
   // The car changes for water and air by itself: 1 afloat, from 2 on in the
   // air, with the height over the ground added.
+  // The altimeter: a tape from the ground to as high as the wings carry, with
+  // the height in large figures and how fast it changes.
+  static final int CEILING=160;
+  void altimeter(Canvas c){
+   float high=s[MODE]-2,climb=s[CLIMB],x=256,y=62,top=y+56,length=104;
+   rect(c,x,y,84,172,glass,11);
+   type(c,"離地高度",x+42,y+16,9,gray,face,Paint.Align.CENTER);
+   type(c,Integer.toString(Math.round(high)),x+54,y+43,27,white,bold,Paint.Align.RIGHT);
+   text(c,"m",x+59,y+43,12,gray,false,false);
+   for(int m=0;m<=CEILING;m+=20){
+    float at=top+length*(1-m/(float)CEILING);boolean named=m%40==0;
+    rect(c,x+30,at-.5f,named?9:5,1,named?gray:slate,0);
+    if(named)type(c,Integer.toString(m),x+26,at+3,8,gray,face,Paint.Align.RIGHT);
+   }
+   float at=top+length*(1-clamp(high/CEILING,0,1));
+   rect(c,x+41,top,4,length,slate,2);rect(c,x+41,at,4,top+length-at,cyan,2);circle(c,x+43,at,4.5f,cyan);
+   boolean up=climb>.4f,down=climb<-.4f;int tone=up?cyan:down?gold:gray;
+   float beside=clamp(at+4,top+20,top+length-14);
+   type(c,up?"▲":down?"▼":"–",x+66,beside,12,tone,face,Paint.Align.CENTER);
+   type(c,f("%.0f m/s",Math.abs(climb)),x+66,beside+12,8,tone,face,Paint.Align.CENTER);
+  }
   String layers(){
-   if(s[MODE]>=2)return "飛行模式  ·  離地 "+Math.round(s[MODE]-2)+" m  ·  油門爬升，放開滑翔，煞車下降";
+   if(s[MODE]>=2)return "飛行模式  ·  油門爬升 · 放開滑翔 · 煞車下降";
    if(s[MODE]>=1)return "水上模式  ·  噴水推進，開上岸自動收起";
    int under=(int)s[STREET+2],over=(int)s[STREET+3];
    return "海拔 "+Math.round(paper.level+s[STREET+1]/RealMap.TALL)+" m"+(under+over==0?"":"  ·  "+(under>0?"腳下還有 "+under+" 層路":"")+(under>0&&over>0?"，":"")+(over>0?"頭頂還有 "+over+" 層":""));
@@ -1653,6 +1678,7 @@ static native void leave(boolean on);
    text(c,touring()?"道路巡遊":district,24,130,10,cyan,false,false);
    type(c,"附近 AI "+(int)s[33]+" 輛   ·   超車 "+(int)s[32],235,130,10,white,face,Paint.Align.RIGHT);
    if(real())text(c,layers(),24,148,10,gold,false,false);
+   if(real()&&s[MODE]>=2)altimeter(c);
    else text(c,TRAFFIC[trafficMode()]+"  ·  目標 "+(int)s[36]+" 輛    排隊 "+(int)s[37]+" 輛",24,148,10,s[37]>0?gold:gray,false,false);
    if(s[39]>=0){
     boolean green=s[39]>0;
@@ -1781,6 +1807,17 @@ static native void leave(boolean on);
    float ah=getHeight()-offsetY-(cut==null?0:cut.getSafeInsetBottom());
    if(aw<=0||ah<=0)return;
    k=Math.min(ah/360f,aw/680f);W=aw/k;H=ah/k;
+   final Opening show=opening;
+   if(show!=null){
+    show.tick(System.nanoTime(),loading(),s[11]>0,openingTap,!error.isEmpty());
+    if(show.over||!error.isEmpty())opening=null;
+    else{
+     // Under the cutout as well: the picture fills the whole glass.
+     if(show.leaves()){c.save();c.translate(offsetX,offsetY);c.scale(k,k);if(paused||s[8]!=0)menu(c);c.restore();}
+     float all=getHeight()/360f;c.save();c.scale(all,all);show.draw(c,getWidth()/all,360,bold,strong);c.restore();
+     postInvalidateOnAnimation();return;
+    }
+   }
    c.save();c.translate(offsetX,offsetY);c.scale(k,k);
    if(!error.isEmpty()||s[11]<=0){
     c.drawColor(dark);type(c,"NEON  /  DRIVE",W/2,H/2-10,27,cyan,bold,Paint.Align.CENTER);
@@ -1823,6 +1860,7 @@ static native void leave(boolean on);
    setSystemGestureExclusionRects(Arrays.asList(new Rect(0,top,side,b-t),new Rect(r-l-side,top,r-l,b-t)));
   }
   @Override public boolean onTouchEvent(MotionEvent ev){
+   if(opening!=null){if(ev.getActionMasked()==MotionEvent.ACTION_DOWN)openingTap=true;return true;}
    if(visitSlot>=0)return true;
    if(events.open&&k>0){
     float ex=(ev.getX()-offsetX)/k,ey=(ev.getY()-offsetY)/k;

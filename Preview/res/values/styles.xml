@@ -1,6 +1,7 @@
 <resources>
  <style name="Flight" parent="android:style/Theme.Material.NoActionBar">
-  <item name="android:windowBackground">#233449</item>
+  <item name="android:windowBackground">#03060e</item>
+  <item name="android:windowSplashScreenBackground">#03060e</item>
   <item name="android:windowFullscreen">true</item>
   <item name="android:windowNoTitle">true</item>
   <item name="android:windowActionModeOverlay">true</item>
