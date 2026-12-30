@@ -2,7 +2,15 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.74（開發中，尚未發布）
+## 原生 Vulkan 0.75（開發中，尚未發布）
+
+- **飛行有「上升」「下降」兩個按鍵**：都不按就保持高度，放開油門引擎會自己維持速度。上限提高到離地 250 公尺；下降時接近地面會自動收平，遇到坡地會自己拉起來。按鍵可以移位和縮放。按著「下降」著陸不會變成拉手煞車。
+- **拿掉地面的落點標示**，起飛時會跳出來，真的要降落時反而看不到。
+- **高度表併進左上角資訊列**（離地高度、升降速度），不再擋住畫面。同時修正水上模式資訊列文字重疊。
+- **水上只用中間一顆大噴嘴加速**：踩油門才噴、衝刺時噴得更遠，水柱往轉彎的那一側甩。排氣管在水上和空中不再噴火。飛行時引擎一直有火，油門和上升時變大。
+- **從空中看的大樓**：住宅有真的凸出來的陽台和陰影，屋頂有更多設備與機房層；遠處的窗戶照真實樓層排列，夜裡不再像雜訊。
+
+## 原生 Vulkan 0.74
 
 把品質集中在每個模式裡眼睛一直看著的地方，看不清的地方省下來換速度。
 

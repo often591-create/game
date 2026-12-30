@@ -119,13 +119,16 @@ int main(){
   const float way=g->heading;for(int i=0;i<90;i++)g->step(H,1,true,false,false);CHECK(rad(g->heading-way)>.5f&&g->bank>.02f&&g->boat());
   float top=0;bool ashore=false;for(int i=0;i<60*60&&!ashore;i++){const float d=rad(.6f-g->heading);g->step(H,sat(d*2,-1.f,1.f),true,false,false);top=std::max(top,g->body.pace());ashore=!g->soaked&&g->alt>.5f;}
   CHECK(ashore&&top<40);for(int i=0;i<90&&!g->airborne;i++)g->step(H,0,false,true,false);CHECK(g->airborne||g->hull==0);
-  // Off a height: wings, a climb with the throttle, a glide without it.
+  // Off a height: wings, keys for up and down, and its height without them.
   g=fresh(-1240,3224,-2.99f,30);g->alt+=25;g->airborne=true;const float from=g->alt;
   for(int i=0;i<40;i++)g->step(H,0,true,false,false);CHECK(g->gliding&&g->wing>.8f&&g->flights==1&&from-g->alt<6);
-  for(int i=0;i<30;i++)g->step(H,.6f,true,false,false);CHECK(g->bank>.08f&&g->gliding&&g->fall>4);
+  g->climb=1;for(int i=0;i<30;i++)g->step(H,.6f,true,false,false);CHECK(g->bank>.08f&&g->gliding&&g->fall>4);
   const float low=g->alt;for(int i=0;i<60*4;i++)g->step(H,0,true,false,false);CHECK(!g->gliding||g->alt>low+18);
+  // Without a key it holds its height, with the throttle and without.
+  if(g->gliding){g->climb=0;for(int i=0;i<60;i++)g->step(H,0,true,false,false);const float hold=g->alt;for(int i=0;i<180;i++)g->step(H,0,i<90,false,false);CHECK(!g->gliding||(std::abs(g->alt-hold)<4&&g->body.pace()>20));}
+  g->climb=-1;
   float worst=0;const int hits=g->impacts;int n=0;for(;n<60*40&&g->airborne;n++){worst=std::min(worst,g->fall);g->step(H,0,false,false,false);}
-  CHECK(n<60*40&&worst>-8&&g->impacts-hits<3);for(int i=0;i<90;i++)g->step(H,0,false,true,false);CHECK(g->airborne||(g->wing==0&&(g->soaked||g->fold()==0)));
+  CHECK(n<60*40&&worst>-16&&g->impacts-hits<3);for(int i=0;i<90;i++)g->step(H,0,false,true,false);CHECK(g->airborne||(g->wing==0&&(g->soaked||g->fold()==0)));
   // A small hop leaves the wheels where they are.
   float px=0,pz=0;for(int i=0;i<40000&&px==0;i++){const float X=-5000.f+i%200*45.f,Z=-2500.f+i/200*28.f;bool flat=c.terrain(X,Z)>1;for(int k=0;k<9&&flat;k++)flat=std::abs(c.ground(X,Z+k*4.f,c.terrain(X,Z)+1).y-c.terrain(X,Z))<.25f;if(flat){px=X;pz=Z;}}
   CHECK(px!=0);g=fresh(px,pz,0,15);g->alt+=.6f;g->airborne=true;for(int i=0;i<60&&g->airborne;i++)g->step(H,0,true,false,false);CHECK(g->flights==0&&g->wing==0);

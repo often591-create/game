@@ -5,8 +5,8 @@
  // The car changes by itself: floats and a water jet on the river, wings over
  // a drop. hull and wing go from 0, stowed, to 1, out. The wheels lie flat
  // under the floor for both.
- static constexpr float Ceiling=160.f; // Over the ground, not over the roofs.
- float hull=0,wing=0,airTime=0,clear=0,high=0,bank=0,nose=0;bool gliding=false,throttle=false;int flights=0;
+ static constexpr float Ceiling=250.f; // Over the ground, not over the roofs.
+ float hull=0,wing=0,airTime=0,clear=0,high=0,bank=0,nose=0;bool gliding=false,throttle=false;int flights=0,climb=0; // climb: 1 up, -1 down, asked for by the player.
  float fold()const{const float a=std::max(hull,wing);return a*a*(3.f-2.f*a);}
  // A wheel on its way under the floor: point and normal, from its place on
  // the car. hub: across the car, r: the height of the axle.
@@ -28,7 +28,7 @@
    // The engine pulls towards a cruising speed. Going down gains some of it.
    if(brake)b.u-=(v>15.f?6.5f:0.f)*dt;
    else if(gas)b.u+=(v<50.f?7.5f*(1.f-v/58.f):-.0035f*v*v)*dt;
-   else b.u-=(v>17.f?.7f+.0016f*v*v:0.f)*dt;
+   else b.u+=sat((29.f-v)*.30f,-3.5f,5.f)*dt; // Left alone the engines keep it going.
    if(fall<0)b.u-=fall*.16f*dt;
   }else{
    rate=(hand?1.35f:1.f)*sat(v/6.f)*(1.f-.38f*sat((v-8.f)/22.f))*(b.u<-.3f?-1.f:1.f);
@@ -168,9 +168,12 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
    if(gliding){
     const float v=std::abs(body.u),carry=sat((v-8.f)/12.f)*sat((airTime-.22f)/.45f);
     high=alt-std::max(c.terrain(float(X),float(Z)),-.38f);
-    float want=brake?-14.f:gas?(5.f+.17f*std::min(v,50.f))*sat((Ceiling-high)/25.f,-1.f,1.f)*sat((v-10.f)/8.f):-4.2f;
+    // It holds its height. Up and down have keys of their own.
+    float want=climb>0?15.f*sat((v-9.f)/9.f):climb<0?-15.f:brake?-5.f:0.f;want=std::min(want,(Ceiling-high)*.5f);
+    // Going down it flares: slower the nearer the ground, and never into a slope.
+    if(climb<0){want=std::max(want,-2.6f-1.5f*std::max(0.f,clear));const float t=.8f*v,over=std::max(c.terrain(float(X)+f*t,float(Z)+g*t),c.terrain(float(X)+f*t*.5f,float(Z)+g*t*.5f))+.8f-alt;if(over>0)want=std::max(want,std::min(13.f,over*1.6f));}
     // Rising ground ahead: up in time, as long as the engine pulls.
-    if(gas&&!brake){const float t=1.1f*v,over=std::max(c.terrain(float(X)+f*t,float(Z)+g*t),c.terrain(float(X)+f*t*.5f,float(Z)+g*t*.5f))+5.f-alt;if(over>0)want=std::max(want,std::min(13.f,over*1.3f));}
+    if(climb>=0){const float t=1.1f*v,over=std::max(c.terrain(float(X)+f*t,float(Z)+g*t),c.terrain(float(X)+f*t*.5f,float(Z)+g*t*.5f))+5.f-alt;if(over>0)want=std::max(want,std::min(13.f,over*1.3f));}
     // A street overhead: it passes below.
     const float lid=std::min(c.overhead(float(X),float(Z),alt),c.overhead(float(X)+f*v*.35f,float(Z)+g*v*.35f,alt))-2.1f-alt;
     if(lid<8.f)want=std::min(want,lid*1.6f);if(lid<.3f&&fall>0)fall*=std::exp(-14.f*dt);

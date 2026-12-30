@@ -194,23 +194,25 @@ struct City {
  }
  // What stands on a flat roof: the head of the stairs, a tank, machines. Half
  // sizes along (ux,uz) and across. The picture and the collisions both ask here.
- struct Box {float x,z,ux,uz,l,w,h;int kind;}; // 0 stairs, 1 round tank, 2 machine.
+ struct Box {float x,z,ux,uz,l,w,h;int kind;}; // 0 stairs, 1 round tank, 2 machine, 4 the storey of machines.
  template<class F> void attic(const Building& b,F&& put)const{
   if(b.style()||b.corners<4||b.top-b.front<7.f)return;
   float best=0,ux=1,uz=0;for(int i=0;i<b.corners;i++){const auto& p=corners[b.corner+i];const auto& q=corners[b.corner+(i+1)%b.corners];const float l=std::hypot(q[0]-p[0],q[1]-p[1]);if(l>best){best=l;ux=(q[0]-p[0])/l;uz=(q[1]-p[1])/l;}}
   float a0=1e9f,a1=-1e9f,b0=1e9f,b1=-1e9f;for(int i=0;i<b.corners;i++){const auto& p=corners[b.corner+i];const float u=p[0]*ux+p[1]*uz,v=-p[0]*uz+p[1]*ux;a0=std::min(a0,u);a1=std::max(a1,u);b0=std::min(b0,v);b1=std::max(b1,v);}
   const float len=a1-a0,deep=b1-b0;if(len<9.f||deep<8.f)return;
   uint32_t r=b.seed*2654435761u|1u;auto rnd=[&]{r^=r<<13;r^=r>>17;r^=r<<5;return float(r>>8)/16777216.f;};for(int i=0;i<3;i++)rnd();
-  Box kept[8];int n=0;
+  Box kept[24];int n=0;
   auto stand=[&](float u,float v,float l,float w,float h,int kind){
    const Box q{u*ux-v*uz,u*uz+v*ux,ux,uz,l,w,h,kind};const float L=l+1.f,W=w+1.f;
    for(float s:{-1.f,0.f,1.f})for(float t:{-1.f,0.f,1.f})if(!inside(b,q.x+ux*L*s-uz*W*t,q.z+uz*L*s+ux*W*t))return;
    for(int i=0;i<n;i++){const float du=(q.x-kept[i].x)*ux+(q.z-kept[i].z)*uz,dv=-(q.x-kept[i].x)*uz+(q.z-kept[i].z)*ux;if(std::abs(du)<l+kept[i].l+.5f&&std::abs(dv)<w+kept[i].w+.5f)return;}
-   if(n<8){kept[n++]=q;put(q);}
+   if(n<24){kept[n++]=q;put(q);}
   };
-  const int heads=std::clamp(int(len/22.f),1,3);
+  // Towers end in a storey of machines, set back from the edge.
+  const float tall=b.top-b.front;if(tall>42.f&&(b.seed>>3&3))stand(a0+len*.5f,b0+deep*.5f,std::min(15.f,len*.30f),std::min(9.f,deep*.27f),4.2f+3.6f*rnd(),4);
+  const int heads=std::clamp(int(len/20.f),1,7);
   for(int i=0;i<heads;i++)stand(a0+len*(i+.35f+.3f*rnd())/heads,b0+deep*(.38f+.24f*rnd()),2.6f+.9f*rnd(),1.7f+.6f*rnd(),2.9f+(b.top-b.front>45.f?1.9f:0.f),0);
-  for(int i=0;i<4;i++){const float u=a0+len*(.12f+.76f*rnd()),v=b0+deep*(.18f+.64f*rnd()),k=rnd();if(k<.45f)stand(u,v,.95f,.95f,2.5f,1);else stand(u,v,.9f+1.1f*k,.7f,1.3f,2);}
+  for(int i=0,m=std::clamp(int(len*deep/75.f),4,20);i<m;i++){const float u=a0+len*(.06f+.88f*rnd()),v=b0+deep*(.12f+.76f*rnd()),k=rnd();if(k<.30f)stand(u,v,.95f,.95f,2.5f,1);else stand(u,v,.9f+1.1f*k,.7f,1.3f,2);}
  }
  // The highest roof under a wheel at height y, or far down if there is none.
  float roof(float x,float z,float y)const{

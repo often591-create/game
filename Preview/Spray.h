@@ -103,8 +103,8 @@ struct Spray {
  // run outwards.
  struct Boat{bool on=false;float x=0,z=0,a=0,v=0,go=0,jet=0,turn=0,flow=0,past=0;}boat;
  float wakeAt=0;struct Tail{float x=0,z=0,a=0,nx=0,nz=0,lag=0;bool on=false;}tail[5];float fell=0;
- float leave()const{return 2.1f+.065f*boat.v;} // How fast the jet goes up.
- float bow()const{return .75f+.105f*boat.v;}   // And the curtains.
+ float leave()const{return (2.5f+.075f*boat.v)*(.7f+.3f*boat.jet);} // How fast the jet goes up.
+ float bow()const{return .45f+.050f*boat.v;}   // And the curtains.
  void wake(const ND::Game& g,float x,float z,float a,float dt,float vX,float vZ){
   const float s=std::sin(a),c=std::cos(a),v=std::hypot(vX,vZ),go=ND::sat((v-1.f)/13.f,0.f,1.f)*g.hull,soft=std::min(1.f,5.f*dt);
   auto& b=boat;
@@ -117,23 +117,23 @@ struct Spray {
     add({x+r*c+f*s,.06f,z-r*s+f*c,vX*.55f+(std::cos(t)*c+std::sin(t)*s)*out,mist?up*.5f:up,vZ*.55f+(std::sin(t)*c-std::cos(t)*s)*out,0,sheet?roll(.45f,.8f):mist?roll(.8f,1.5f):2.f,sheet?roll(.12f,.24f):mist?roll(.35f,.6f):roll(.003f,.011f),hard*roll(.45f,.95f),sheet?Sheet:mist?Mist:Drop,0});
    }
   }
-  b.x=x;b.z=z;b.a=a;b.v+=(v-b.v)*soft;b.go+=(go-b.go)*soft;b.jet+=((g.throttle?1.f:.12f)-b.jet)*soft;b.turn+=(g.body.input-b.turn)*soft;
+  b.x=x;b.z=z;b.a=a;b.v+=(v-b.v)*soft;b.go+=(go-b.go)*soft;b.jet+=((g.throttle?g.boosting?1.45f:1.10f:.0f)-b.jet)*std::min(1.f,8.f*dt);b.turn+=(g.body.input-b.turn)*soft;
   b.flow=std::fmod(b.flow+dt*(9.f+.45f*v),256.f);b.past=std::fmod(b.past+dt*std::max(2.f,v),256.f);
   auto put=[&](float r,float f,float y,float out,float up,float on,float life,float size,float dense,Kind kind){add({x+r*c+f*s,y,z-r*s+f*c,vX*on+out*c,up,vZ*on-out*s,0,life,size,dense,kind,0});};
-  wakeAt+=dt*(b.go*150.f+b.jet*70.f);
+  wakeAt+=dt*(b.go*60.f+b.jet*150.f);
   for(int k=0;k<20&&wakeAt>=1.f;k++){
    wakeAt-=1.f;const float pick=rng.next();
-   if(pick<.42f*b.go){
+   if(pick<.14f*b.go){
     // Torn from the upper edge of a curtain.
     const float side=rng.next()<.5f?-1.f:1.f,t=roll(.05f,.32f),out=.7f+.10f*v,up=bow();
     put(side*(1.78f+out*t),1.5f-v*t*.85f,.06f+up*t-4.9f*t*t,side*out*roll(.8f,1.5f),(up-9.81f*t)+roll(.1f,.9f),roll(.05f,.25f),1.4f,roll(.0025f,.0075f),roll(.35f,.8f)*b.go,Drop);
    }else if(pick<.80f){
     const float t=roll(0.f,.30f);
-    put(roll(-.10f,.10f)-t*b.turn*2.f,-2.45f-7.f*t,.30f+leave()*t,roll(-1.1f,1.1f),leave()-9.81f*t+roll(-.3f,1.f),v>.5f?1.f-(8.f+.2f*v)/std::max(8.f,v):0.f,1.6f,roll(.003f,.009f),roll(.35f,.85f)*b.jet,Drop);
+    put(roll(-.10f,.10f)+t*b.turn*1.8f,-2.45f-7.f*t,.30f+leave()*t,roll(-1.1f,1.1f),leave()-9.81f*t+roll(-.3f,1.f),v>.5f?1.f-(8.f+.2f*v)/std::max(8.f,v):0.f,1.6f,roll(.003f,.009f),roll(.35f,.85f)*b.jet,Drop);
    }else{
     // Mist where the jet comes down.
     const float t=leave()/4.9f;
-    put(roll(-.6f,.6f)-t*b.turn*3.f,-2.6f-t*(7.f+.35f*v),.12f,roll(-.6f,.6f),roll(.4f,1.1f),roll(.05f,.35f),roll(.6f,1.2f),roll(.25f,.45f),(.25f+.75f*b.go)*b.jet*roll(.3f,.6f),Mist);
+    put(roll(-.6f,.6f)+t*b.turn*2.6f,-2.6f-t*(7.f+.35f*v),.12f,roll(-.6f,.6f),roll(.4f,1.1f),roll(.05f,.35f),roll(.6f,1.2f),roll(.25f,.45f),(.25f+.75f*b.go)*b.jet*roll(.3f,.6f),Mist);
    }
   }
   for(int k=0;k<5;k++){
@@ -162,13 +162,13 @@ struct Spray {
   };
   if(boat.jet>.03f){
    // Out of the nozzle, up, and down into the wake.
-   const float up=leave()*(.45f+.55f*boat.jet),T=(up+std::sqrt(up*up+19.62f*.30f))/9.81f,back=6.5f+.10f*boat.v;constexpr int n=11;
-   auto at=[&](float t){return P{-boat.turn*(1.9f*t+2.6f*t*t),.30f+up*t-4.905f*t*t,-2.40f-back*t-.30f*boat.v*t*t};};
+   const float up=leave()*(.45f+.55f*boat.jet),T=(up+std::sqrt(up*up+19.62f*.30f))/9.81f,back=7.5f+3.f*boat.jet+.10f*boat.v;constexpr int n=13;
+   auto at=[&](float t){return P{boat.turn*(1.6f*t+1.9f*t*t),.30f+up*t-4.905f*t*t,-2.40f-back*t-.30f*boat.v*t*t};};
    for(int layer=0;layer<3;layer++){
     const float tilt=layer*1.0471976f+.15f,cs=std::cos(tilt),sn=std::sin(tilt);
     for(int i=0;i<n;i++){
      const float t0=T*i/n,t1=T*(i+1)/n;const P p=at(t0),q=at(t1);
-     auto wide=[&](float t){return .085f+.40f*t+.75f*t*t;};auto thick=[&](float t){const float k=t/T;return boat.jet*(.88f-.50f*k)*(1.f-ND::sat((k-.82f)/.18f,0.f,1.f));};
+     auto wide=[&](float t){return (.15f+.62f*t+.95f*t*t)*(.75f+.25f*boat.jet);};auto thick=[&](float t){const float k=t/T;return boat.jet*(.88f-.50f*k)*(1.f-ND::sat((k-.82f)/.18f,0.f,1.f));};
      auto side=[&](const P& m,float t,float e){const float w=wide(t)*e;return P{m.r+w*cs,m.y+w*sn*.55f,m.f};};
      ribbon(side(p,t0,-1),side(p,t0,1),side(q,t1,-1),side(q,t1,1),-(p.f+2.4f),-(q.f+2.4f),thick(t0),thick(t1),boat.flow,uint32_t(layer*37+11));
     }
@@ -180,7 +180,7 @@ struct Spray {
     const float t0=T*i/n,t1=T*(i+1)/n;
     auto foot=[&](float t){return P{side*(1.70f+.35f*t),.02f,1.55f-boat.v*.85f*t};};
     auto top=[&](float t){return P{side*(1.74f+out_*t),.05f+up*t-4.905f*t*t,1.55f-boat.v*.85f*t};};
-    auto thick=[&](float t){const float k=t/T;return boat.go*(layer?.55f:.80f)*std::min(1.f,k*5.f+.25f)*(1.f-k*k);};
+    auto thick=[&](float t){const float k=t/T;return boat.go*(layer?.24f:.42f)*std::min(1.f,k*5.f+.25f)*(1.f-k*k);};
     ribbon(foot(t0),top(t0),foot(t1),top(t1),boat.v*.85f*t0,boat.v*.85f*t1,thick(t0),thick(t1),boat.past,uint32_t(130+layer*41+(side>0?17:0)));
    }
   }

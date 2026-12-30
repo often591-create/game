@@ -72,12 +72,13 @@ inline void floats(std::vector<V>& out,const Frame3& o,const Fit& fit,float t,ui
  const float n=fit.nose,w=fit.half*.80f,p=.42f*e;
  quad(out,o,{-w,.17f,n-.12f},{w,.17f,n-.12f},{w*.82f,.27f,n-.12f+p},{-w*.82f,.27f,n-.12f+p},Carbon,4);
  quad(out,o,{-w,.13f,n-.12f},{-w*.82f,.25f,n-.12f+p},{w*.82f,.25f,n-.12f+p},{w,.13f,n-.12f},Carbon,4);
- // The jet: a housing, and a nozzle that swings with the wheel.
- const float z=fit.tail+.10f,q=.44f*e;
- tube(out,o,0,.21f,z,z-q*.62f,.19f,.165f,Metal,16,0,4);tube(out,o,0,.21f,z-q*.62f,z-q*.62f,.165f,.10f,Carbon,16,0,4);
+ // The jet: one big housing in the middle, and a nozzle that swings with the wheel.
+ const float z=fit.tail+.16f,q=.50f*e,Y=.27f;
+ tube(out,o,0,Y,z,z-q*.50f,.24f,.285f,Metal,20,0,4);tube(out,o,0,Y,z-q*.50f,z-q*.62f,.285f,.270f,paint,20,0,7);tube(out,o,0,Y,z-q*.62f,z-q*.62f,.270f,.17f,Carbon,20,0,4);
  Frame3 swing=o;{const float a=-steer*.7f,c=std::cos(a),sn=std::sin(a),bf=z-q*.55f;swing.x+=bf*o.s;swing.z+=bf*o.c;swing.s=o.s*c+o.c*sn;swing.c=o.c*c-o.s*sn;}
- tube(out,swing,0,.21f,0,-q*.62f,.150f,.115f,Carbon,16,0,4);tube(out,swing,0,.21f,-q*.62f,-q*.62f,.115f,.0f,0x05070a,16,0,4);
- tube(out,swing,0,.21f,-q*.10f,-q*.17f,.158f,.156f,paint,16,0,7);
+ tube(out,swing,0,Y,0,-q*.72f,.225f,.180f,Carbon,20,0,4);tube(out,swing,0,Y,-q*.72f,-q*.72f,.180f,.155f,Metal,20,0,4);tube(out,swing,0,Y,-q*.72f,-q*.30f,.155f,.12f,0x0a0d11,20,0,4);tube(out,swing,0,Y,-q*.32f,-q*.32f,.13f,.0f,0x05070a,20,0,4);
+ tube(out,swing,0,Y,-q*.10f,-q*.18f,.236f,.233f,paint,20,0,7);
+ for(float s:{-1.f,1.f})strut(out,o,{s*.34f,.40f,z+.10f},{s*.20f,Y+.10f,z-q*.35f},.030f,Metal,6);
 }
 
 // One wing: root to tip in two panels, the outer one slides out of the inner.
@@ -134,9 +135,9 @@ inline void burners(std::vector<V>& glow,const Frame3& o,const Fit& fit,float t,
  const float e1=ease(t*1.7f),cb=std::cos(bank),sb=std::sin(bank),cn=std::cos(nose),sn=std::sin(nose);
  auto place=[&](float r,float y,float f){y-=.42f;const float R=r*cb+y*sb,Y=y*cb-r*sb,F=f*cn-Y*sn,Z=Y*cn+f*sn;return P{o.x+R*o.c+F*o.s,o.y+.42f+Z,o.z+F*o.c-R*o.s};}; // Here r, y, f are world x, y, z.
  for(float s:{-1.f,1.f}){
-  const float z=fit.tail+.34f-.40f*e1-.13f,flick=1.f+.05f*std::sin(clock*61.f+s*2.f)+.04f*std::sin(clock*97.f+s),L=(.45f+1.55f*burn)*flick;constexpr int n=15;
+  const float z=fit.tail+.34f-.40f*e1-.13f,flick=1.f+.05f*std::sin(clock*61.f+s*2.f)+.04f*std::sin(clock*97.f+s),L=(.50f+1.70f*burn)*flick;constexpr int n=15;
   for(int i=0;i<n;i++){
-   const float u=float(i)/(n-1),shock=.62f+.38f*std::cos(u*21.f*(.6f+.4f*burn)-1.2f),fade=(1.f-u)*(1.f-u),size=(.105f+.10f*u*burn)*(1.f+.10f*std::sin(clock*47.f+i*1.7f));
+   const float u=float(i)/(n-1),shock=.62f+.38f*std::cos(u*21.f*(.6f+.4f*burn)-1.2f),fade=(1.f-u)*(1.f-u),size=(.135f+.13f*u*burn)*(1.f+.10f*std::sin(clock*47.f+i*1.7f));
    const P m=place(s*.46f,.27f,z-L*u);
    float lx=eye[0]-m.r,ly=eye[1]-m.y,lz=eye[2]-m.f;const float l=1.f/std::max(1e-4f,std::sqrt(lx*lx+ly*ly+lz*lz));lx*=l;ly*=l;lz*=l;
    const float h=1.f/std::max(1e-4f,std::hypot(lx,lz)),ax=lz*h,az=-lx*h,vx=ly*az,vy=lz*ax-lx*az,vz=-ly*ax; // Across, and up across the line of sight.
@@ -149,13 +150,6 @@ inline void burners(std::vector<V>& glow,const Frame3& o,const Fit& fit,float t,
   auto at=[&](float a,float b){glow.push_back({m.r+ax*a*R-lx*h*-.10f,m.y+b*R,m.f+az*a*R+lz*h*.10f,0x3f8fff,a,b,.30f*burn,112});};
   at(-1,-1);at(1,-1);at(1,1);at(1,1);at(-1,1);at(-1,-1);
  }
-}
-// Where the car would come down if it fell now: a ring on the ground, with
-// four ticks, wide when it is far below.
-inline void below(std::vector<V>& glow,float x,float y,float z,float clear,float strong,float clock){
- if(strong<=.01f)return;const float R=1.8f+.045f*clear;
- auto at=[&](float a,float b){glow.push_back({x+a*R,y+.12f,z+b*R,0x99ffe0,a,b,strong*(.80f+.20f*std::sin(clock*4.f)),113});};
- at(-1,-1);at(1,-1);at(1,1);at(1,1);at(-1,1);at(-1,-1);
 }
 // Wheels, body and gear lean as one. Turned about the middle of the car.
 inline void lean(std::vector<V>& v,size_t from,const Frame3& o,float bank,float nose,bool solid=true){ // solid: with normals.

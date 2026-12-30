@@ -47,12 +47,6 @@ void main(){
   float r=dot(n.xy,n.xy);vec3 c=col*col*pow(max(0.,1.-r),2.)+vec3(.9,.95,1.)*pow(max(0.,1.-r*4.5),2.)*col.r*.55;
   frag=vec4(c*n.z,0.);return;
  }
- if(mat==113u){
-  float r=length(n.xy),px=max(.02,fwidth(r)*1.3);
-  float ring=1.-smoothstep(px*.6,px*1.8,abs(r-.86)),tick=(1.-smoothstep(px*.6,px*1.8,min(abs(n.x),abs(n.y))))*step(.58,r)*step(r,.86);
-  float a=max(ring,tick)+.10*(1.-smoothstep(.80,.88,r));
-  frag=vec4(col*col*a*n.z*.75,a*n.z*.20);return;
- }
  if(mat==94u||mat==95u){
   // Boost flame: a white core inside a blue sheath, added to the picture.
   float a;vec3 c;

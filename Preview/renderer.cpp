@@ -1322,6 +1322,7 @@ struct Renderer {
    }else if(preview&&sim.fragile)sim.repair();
    sim.trigger=war&&(keys&tw_neondrive_Main_GUN);sim.launch=war&&(keys&tw_neondrive_Main_ROCKET);}
   sim.stands=nullptr;if(sim.real()&&!touring){toppled.gather(cache.live);sim.stands=&toppled.stands;}
+  sim.climb=int((keys&tw_neondrive_Main_RISE)!=0)-int((keys&tw_neondrive_Main_SINK)!=0);
   if(!paused&&!bench){
    peopleClock+=std::min(elapsed,.12f);
    storm.tick(std::min(elapsed,.12f),touring||powerRun?0.f:Wetness::rainfall(weather,skyTime));
@@ -1487,7 +1488,9 @@ struct Renderer {
   if(real)for(auto& v:vertices)v.y+=view.lift;
   const size_t playerFirst=vertices.size();
   // A shift at high revs spits a short flame, in the colour of unburnt fuel.
-  const bool backfire=!preview&&!view.boosting&&view.gearbox.flame>0;
+  // On the water and in the air the big nozzles do the work, not the exhausts.
+  const bool changed_=!preview&&sim.fold()>.15f;if(changed_)view.boosting=false;
+  const bool backfire=!preview&&!changed_&&!view.boosting&&view.gearbox.flame>0;
   view.boosting|=backfire;
   const size_t bodyAt=vertices.size();
   playerMesh(view,vertices,primaryCache);
@@ -1519,7 +1522,7 @@ struct Renderer {
   if(!preview&&sim.fold()>0){
    const WarPaint::Frame3 car{view.x,view.lift,view.z,std::sin(view.angle+view.slip),std::cos(view.angle+view.slip)};
    CraftGear::measure(fit,view.model,vertices,bodyAt,car);
-   burn+=((sim.gliding&&sim.throttle?1.f:sim.wing>0?.22f:0.f)-burn)*std::min(1.f,elapsed*6.f);
+   burn+=((!sim.gliding?sim.wing>0?.2f:0.f:sim.boosting?1.5f:sim.throttle?1.15f:sim.climb>0?.95f:sim.climb<0?.25f:.50f)-burn)*std::min(1.f,elapsed*6.f);
    if(sim.hull>0)CraftGear::floats(vertices,car,fit,sim.hull,sim.coat,sim.body.input);
    if(sim.wing>0)CraftGear::wings(vertices,car,fit,sim.wing,sim.coat,sim.body.input,burn*sim.wing,view.clock);
    CraftGear::lean(vertices,bodyAt,car,sim.bank,sim.nose);CraftGear::lean(jets,0,car,sim.bank,sim.nose,false);
@@ -1550,9 +1553,6 @@ struct Renderer {
    const WarPaint::Frame3 car{view.x,view.lift,view.z,std::sin(view.angle+view.slip),std::cos(view.angle+view.slip)};
    const float from[3]={view.x-8.f*std::sin(view.angle),view.lift+3.4f,view.z-8.f*std::cos(view.angle)};
    CraftGear::burners(glows,car,fit,sim.wing,burn*sim.wing,view.clock,sim.bank,sim.nose,from);
-   if(sim.airborne){// Ahead, on the way it glides down, where the eye is.
-    const float on=std::min(110.f,2.f+1.15f*sim.clear),fx=view.x+std::sin(view.angle)*on,fz=view.z+std::cos(view.angle)*on;
-    const auto q=Real::city().ground(fx,fz,view.lift+.25f);CraftGear::below(glows,fx,q.wet?0.f:q.y,fz,sim.clear,sim.wing*ND::sat((sim.clear-1.5f)/4.f,0.f,1.f),view.clock);}
   }
   // Tests always start on the same road surface.
   // Leaving the event's city by any other way ends it.

@@ -45,6 +45,7 @@ static native void leave(boolean on);
  static final int HIDE_GHOST=1<<17,LAMP_SHIFT=18,PANORAMA=1<<20,REFERENCE_TEST=1<<21;
  static final int REPORT_TIMES=1<<22,MANUAL=1<<23,FREE_DRIVE=1<<24,SHIFT_UP=55,SHIFT_DOWN=56;
  // Weapons share bits with the photo settings, which are never sent with them.
+ static final int RISE=1<<25,SINK=1<<26;
  static final int GUN=1<<11,ROCKET=1<<12,ARMED=1<<13,FRAGILE=1<<14,GHOST_SHIFT=15;
  volatile int ghost; // Other cars: as in life, driven through, or none.
  static final String[] CARS={"車輛 正常","車輛 穿過","車輛 沒有"};
@@ -659,29 +660,15 @@ static native void leave(boolean on);
   String zone(){return real()?paper.street((int)s[STREET]).isEmpty()?"渝中半島":paper.street((int)s[STREET]):current.zone(s[21],s[22]);}
   // The car changes for water and air by itself: 1 afloat, from 2 on in the
   // air, with the height over the ground added.
-  // The altimeter: a tape from the ground to as high as the wings carry, with
-  // the height in large figures and how fast it changes.
-  static final int CEILING=160;
-  void altimeter(Canvas c){
-   float high=s[MODE]-2,climb=s[CLIMB],x=256,y=62,top=y+56,length=104;
-   rect(c,x,y,84,172,glass,11);
-   type(c,"離地高度",x+42,y+16,9,gray,face,Paint.Align.CENTER);
-   type(c,Integer.toString(Math.round(high)),x+54,y+43,27,white,bold,Paint.Align.RIGHT);
-   text(c,"m",x+59,y+43,12,gray,false,false);
-   for(int m=0;m<=CEILING;m+=20){
-    float at=top+length*(1-m/(float)CEILING);boolean named=m%40==0;
-    rect(c,x+30,at-.5f,named?9:5,1,named?gray:slate,0);
-    if(named)type(c,Integer.toString(m),x+26,at+3,8,gray,face,Paint.Align.RIGHT);
-   }
-   float at=top+length*(1-clamp(high/CEILING,0,1));
-   rect(c,x+41,top,4,length,slate,2);rect(c,x+41,at,4,top+length-at,cyan,2);circle(c,x+43,at,4.5f,cyan);
-   boolean up=climb>.4f,down=climb<-.4f;int tone=up?cyan:down?gold:gray;
-   float beside=clamp(at+4,top+20,top+length-14);
-   type(c,up?"▲":down?"▼":"–",x+66,beside,12,tone,face,Paint.Align.CENTER);
-   type(c,f("%.0f m/s",Math.abs(climb)),x+66,beside+12,8,tone,face,Paint.Align.CENTER);
+  // In the air the second line is the altimeter: height, and how fast it changes.
+  void flightLine(Canvas c){
+   float climb=s[CLIMB];boolean up=climb>.7f,down=climb<-.7f;int tone=up?cyan:down?gold:gray;
+   text(c,"離地",24,148,10,gray,false,false);
+   type(c,Math.round(s[MODE]-2)+" m",48,150,16,white,bold,Paint.Align.LEFT);
+   type(c,up?"▲ 上升 "+Math.round(climb)+" m/s":down?"▼ 下降 "+Math.round(-climb)+" m/s":"定高飛行",235,148,10,tone,strong,Paint.Align.RIGHT);
   }
   String layers(){
-   if(s[MODE]>=2)return "飛行模式  ·  油門爬升 · 放開滑翔 · 煞車下降";
+   if(s[MODE]>=2)return "";
    if(s[MODE]>=1)return "水上模式  ·  噴水推進，開上岸自動收起";
    int under=(int)s[STREET+2],over=(int)s[STREET+3];
    return "海拔 "+Math.round(paper.level+s[STREET+1]/RealMap.TALL)+" m"+(under+over==0?"":"  ·  "+(under>0?"腳下還有 "+under+" 層路":"")+(under>0&&over>0?"，":"")+(over>0?"頭頂還有 "+over+" 層":""));
@@ -752,7 +739,7 @@ static native void leave(boolean on);
    key(c,"恢復預設",W/2-190,14,92,34,slate,white);
    key(c,"縮小",W/2-90,14,62,34,slate,pads.chosen<0?gray:cyan);key(c,"放大",W/2-22,14,62,34,slate,pads.chosen<0?gray:cyan);
    key(c,"完成",W/2+98,14,92,34,cyan,dark);
-   int[] tint={cyan,white,gold,red,gold,cyan,white,white};
+   int[] tint={cyan,white,gold,red,gold,cyan,white,white,cyan,gold};
    for(int i=0;i<Pads.COUNT;i++){
     float x=pads.x(i,W),y=pads.y(i,H),r=pads.r(i);boolean on=i==pads.chosen;
     if(i==Pads.WHEEL){float w=r*42/36;pad(c,"",x-w,y,r,on?cyan:white,false,-1);pad(c,"",x+w,y,r,on?cyan:white,false,1);}
@@ -1568,7 +1555,8 @@ static native void leave(boolean on);
    float grow=clamp((shiftFlash-now)/240f,0,1);
    text(c,name,218,31+grow,14+6*grow,limit?red:grow>0?white:stopped||reverse?gold:cyan,true,true);
   }
-  int shownPads(){return 1<<Pads.GAS|1<<Pads.BRAKE|(s[LOOSE]>0?1<<Pads.HAND:0)|(war()?1<<Pads.GUN|1<<Pads.ROCKET:0)|(gearButtons()?1<<Pads.UP|1<<Pads.DOWN:0);}
+  private int cornerPad; // Which of the two a resting finger took first.
+  int shownPads(){return 1<<Pads.GAS|1<<Pads.BRAKE|(s[LOOSE]>0?s[MODE]>=2?1<<Pads.RISE|1<<Pads.SINK:1<<Pads.HAND:0)|(war()?1<<Pads.GUN|1<<Pads.ROCKET:0)|(gearButtons()?1<<Pads.UP|1<<Pads.DOWN:0);}
   // Shift buttons answer the touch itself, also while the throttle is held.
   boolean gearTap(float x,float y){
    if(paused||!gearButtons())return false;
@@ -1677,8 +1665,8 @@ static native void leave(boolean on);
    rect(c,16,115,228,42,glass,8);
    text(c,touring()?"道路巡遊":district,24,130,10,cyan,false,false);
    type(c,"附近 AI "+(int)s[33]+" 輛   ·   超車 "+(int)s[32],235,130,10,white,face,Paint.Align.RIGHT);
-   if(real())text(c,layers(),24,148,10,gold,false,false);
-   if(real()&&s[MODE]>=2)altimeter(c);
+   if(real()&&s[MODE]>=2)flightLine(c);
+   else if(real())text(c,layers(),24,148,10,gold,false,false);
    else text(c,TRAFFIC[trafficMode()]+"  ·  目標 "+(int)s[36]+" 輛    排隊 "+(int)s[37]+" 輛",24,148,10,s[37]>0?gold:gray,false,false);
    if(s[39]>=0){
     boolean green=s[39]>0;
@@ -1741,7 +1729,8 @@ static native void leave(boolean on);
      driving(c,Pads.UP,cyan,now<upFlash);driving(c,Pads.DOWN,white,now<downFlash);
     }
     if(s[LOOSE]>0){
-     driving(c,Pads.HAND,gold,(buttons&4)!=0);
+     if(s[MODE]>=2){driving(c,Pads.RISE,cyan,(buttons&RISE)!=0);driving(c,Pads.SINK,gold,(buttons&SINK)!=0);}
+     else driving(c,Pads.HAND,gold,(buttons&4)!=0);
      float line=Math.min(H-14,wy+wr+10);rect(c,wx-58,line,116,3,slate,1.5f);circle(c,wx+58*steering,line+1.5f,4.5f,cyan);
      driftReadout(c);
     }
@@ -1807,6 +1796,7 @@ static native void leave(boolean on);
    float ah=getHeight()-offsetY-(cut==null?0:cut.getSafeInsetBottom());
    if(aw<=0||ah<=0)return;
    k=Math.min(ah/360f,aw/680f);W=aw/k;H=ah/k;
+   pads.aside=arranging||war()?68:0;
    final Opening show=opening;
    if(show!=null){
     show.tick(System.nanoTime(),loading(),s[11]>0,openingTap,!error.isEmpty());
@@ -2000,10 +1990,10 @@ static native void leave(boolean on);
    // A finger resting on a button of the display must not block the others.
    if(action==MotionEvent.ACTION_POINTER_DOWN&&!paused&&s[STAGE]<0&&s[RUN]<=0&&!pickingStage&&!clockOpen)consumed=false;
    if(consumed||paused||s[FINISH]>0||s[ST_RESULT]>0||s[8]!=0||s[14]!=0)return true;
-   int keys=0;boolean free=s[7]>0;
+   int keys=0,corner=0;boolean free=s[7]>0;
    int ignore=action==MotionEvent.ACTION_POINTER_UP||action==MotionEvent.ACTION_UP?ev.getActionIndex():-1;
    do{
-    wheel.begin();keys=0;
+    wheel.begin();keys=0;corner=0;
    for(int i=0;i<ev.getPointerCount();i++){
     if(i==ignore)continue;
     float px=(ev.getX(i)-offsetX)/k,py=(ev.getY(i)-offsetY)/k;
@@ -2012,7 +2002,9 @@ static native void leave(boolean on);
      int id=ev.getPointerId(i),on=pads.at(px,py,W,H,shownPads(),0);float k2=pads.size[Pads.WHEEL];
      if((wheel.holds(id)||on<0)&&wheel.finger(id,Wheel.CENTRE+(px-pads.x(Pads.WHEEL,W))/k2,H-60+(py-pads.y(Pads.WHEEL,H))/k2,H,s[LOOSE]>0))continue;
      if(on<0)on=pads.at(px,py,W,H,shownPads(),28);
-     if(on==Pads.GAS)keys|=1;else if(on==Pads.BRAKE)keys|=2;else if(on==Pads.HAND)keys|=4;else if(on==Pads.GUN)keys|=GUN;else if(on==Pads.ROCKET)keys|=ROCKET;
+     // Handbrake and down share a place: touching down must not pull the brake.
+     if(on==Pads.HAND||on==Pads.SINK){corner=cornerPad>0?cornerPad:on;if(on!=corner)continue;}
+     if(on==Pads.GAS)keys|=1;else if(on==Pads.BRAKE)keys|=2;else if(on==Pads.HAND)keys|=4;else if(on==Pads.GUN)keys|=GUN;else if(on==Pads.ROCKET)keys|=ROCKET;else if(on==Pads.RISE)keys|=RISE;else if(on==Pads.SINK)keys|=SINK;
      continue;
     }
     if(wheel.finger(ev.getPointerId(i),px,py,H,false))continue;
@@ -2027,7 +2019,7 @@ static native void leave(boolean on);
     // One thumb drives and shoots: sliding from the throttle to a weapon keeps
     // the throttle down until the thumb is lifted or finds the brake.
     if((keys&(GUN|ROCKET))!=0&&(keys&2)==0&&(buttons&1)!=0)keys|=1;
-   steering=wheel.turn();buttons=keys;return true;
+   cornerPad=corner;steering=wheel.turn();buttons=keys;return true;
   }
  }
 }

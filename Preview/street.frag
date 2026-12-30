@@ -486,25 +486,32 @@ float hourly(float t,float from,float to){return smoothstep(from-1.,from+1.,t)*(
 // Everything one building has in common.
 void kindOf(vec3 c,out float id,out bool office,out float share){
  vec3 k=floor(c*255.+.5);id=noise(vec2(k.r*1.37+k.b*3.1,k.g*2.11+k.b*.7)+4.);
- office=(c.b>.80&&c.r<.68)||id>.76;
+ office=(c.b>.80&&c.r<.68)||mod(k.b,8.)>5.5; // As offices() in RealMesh.h.
  float t=pc.cycle.x;
  share=office?.10+.30*hourly(t,7.5,20.5):.05+.40*hourly(t,18.6,22.8)+.10*hourly(t,6.,8.);
 }
+// A wall between two balconies, seen edge on: plain.
+bool flank_=false;
+float bayOf(vec3 c){return mod(floor(c.b*255.+.5),2.)>.5?12.:9.6;}
 vec3 plaster(vec3 c,float id){
  // Tiles and render bleached by the sun: cream, grey, brick pink, pale green.
  vec3 warm=id<.2?vec3(.56,.50,.41):id<.38?vec3(.47,.46,.44):id<.52?vec3(.50,.38,.31):id<.64?vec3(.42,.45,.41):vec3(.60,.57,.52);
  return mix(c*c,warm,.62);
 }
-// Lights too small for their windows to be seen: points of the size of a pixel
-// or two, on a grid that doubles with the distance.
-vec3 sparks(vec2 wall,vec2 px,float share,float salt){
- float level=max(0.,log2(max(px.x/2.7,px.y/3.05)*3.6)),near_=floor(level),mix_=level-near_;vec3 sum=vec3(0.);
+// Windows from far off. They stay in their rows and columns; what is finer than
+// a pixel is averaged over blocks of windows, and evens out with their number.
+vec3 rows_(vec2 wall,vec2 px,float share,float salt,vec2 cell){
+ float level=max(0.,log2(max(px.x/cell.x,px.y/cell.y)*3.2)),near_=floor(level),mix_=level-near_;vec3 sum=vec3(0.);
  for(int k=0;k<2;k++){
-  vec2 cell=vec2(2.7,3.05)*exp2(near_+float(k)),q=wall/cell,i=floor(q)+vec2(31.,7.)*(near_+float(k))+salt;
-  float a=noise(i),b=noise(i.yx*1.31+5.);
-  vec2 off=(q-floor(q)-.5-.34*(vec2(b,noise(i+17.))-.5))*cell/max(px,vec2(.62,.70));
-  float on=smoothstep(1.-share*1.25,1.03-share*1.25,a);
-  sum+=on*exp(-dot(off,off)*1.25)*1.3*lampColour(b)*(.35+.65*fract(a*37.))*(k==0?1.-mix_:mix_);
+  float n=near_+float(k);vec2 size=cell*exp2(n),q=wall/size,i=floor(q);
+  float a=noise(i+vec2(31.,7.)*n+salt),b=noise(i.yx*1.31+5.+salt);
+  // One window is on or off; a block of many is nearly the average.
+  float even=1.-exp2(-n*.95),on=mix(step(1.-share,a)*(.45+1.1*fract(a*37.)),share*(.45+1.1*a),even);
+  // The panes themselves, as sharp as the pixels allow.
+  vec2 w=fract(wall/cell)*cell,soft=px*.9+.02;
+  float pane_=clamp((w.x-cell.x*.24)/soft.x+.5,0.,1.)*clamp((cell.x*.76-w.x)/soft.x+.5,0.,1.)*clamp((w.y-.95)/soft.y+.5,0.,1.)*clamp((2.45-w.y)/soft.y+.5,0.,1.);
+  float whole=.26,seen=1.-smoothstep(.45,1.05,max(px.x/cell.x,px.y/cell.y));
+  sum+=on*mix(whole,pane_,seen)*lampColour(mix(b,.10+.42*b,even))*(k==0?1.-mix_:mix_);
  }
  return sum;
 }
@@ -524,19 +531,28 @@ vec3 skyGlass(vec3 v,vec3 normal,vec3 p,float tilt,out float f){
 vec3 glimpse(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,vec2 px,float points){
  float id,share;bool office;kindOf(c,id,office,share);
  vec2 wall=vec2(dot(p.xz,wallDir),p.y);
- float storey=office?3.9:3.05,line=1.-smoothstep(.35,1.6,px.y),bay=office?9.:9.6+2.4*floor(id*7.9-floor(id*7.9)+.5);
+ float storey=office?3.9:3.05,line=1.-smoothstep(.35,1.6,px.y),bay=office?9.:bayOf(c);
  float col=fract(wall.x/bay),column=1.-smoothstep(1.2,5.,px.x);
  float f;vec3 m=skyGlass(v,normal,p,0.,f);
  vec3 skin=office?c*c*.5:plaster(c,id);
+ if(flank_)return skin*lit*(.72+.10*line*within(fract((wall.y-4.4)/storey),.9,1.1,.1));
+ if(!office){
+  // Piers, the darker field behind the balconies and the lines of the slabs.
+  vec3 second=mix(skin*.62,id<.3?vec3(.30,.15,.11):id<.55?vec3(.26,.27,.29):vec3(.42,.32,.22),.6);
+  skin=mix(skin,second,column*.65*within(col,.34,.74,.04+px.x/bay));
+  skin*=1.+.22*line*(within(fract((wall.y-4.4)/storey),.90,1.1,.08+px.y/storey)-.12);
+ }
  float glass=office?.74:.34+.22*column*(within(col,.36,.70,.05)-.34);
  glass*=1.+line*.45*(within(fract(wall.y/storey),.28,.84,.2)-.6);
  float night_=1.-.9*day*(1.-.5*overcast);
- vec3 glow=share*vec3(1.,.74,.49)*(office?.085:.070);
- return mix(skin*lit*(office?1.:.90-.20*column*within(col,.36,.70,.05)),m*mix(.20,1.,f)+vec3(.010,.012,.015),glass)+(points>0.?glow+sparks(wall,px,share,id*61.)*1.05:glow*(2.0+4.6*fb(wall*vec2(.17,.21)+id*30.)))*night_;
+ // The stairs of a block of flats burn all night: a thin line up the wall.
+ vec3 stairs=office?vec3(0.):vec3(.80,.95,.84)*.10*within(col,.79,.84,.03+px.x/bay)*(1.-smoothstep(1.5,5.,px.x))*(.5+.5*within(fract((wall.y-4.4)/3.05),.35,.75,.2+px.y));
+ vec3 glow=share*vec3(1.,.74,.49)*(office?.10:.085)+vec3(.011,.0095,.009);
+ return mix(skin*lit*(office?1.:.90-.20*column*within(col,.36,.70,.05)),m*mix(.20,1.,f)+vec3(.010,.012,.015),glass)+(points>0.?rows_(vec2(wall.x,wall.y-4.4),px,share,id*61.,office?vec2(3.,3.9):vec2(bay/3.,3.05))*(office?1.05:1.35)+stairs*1.5:glow*(2.0+4.6*fb(wall*vec2(.17,.21)+id*30.)))*night_;
 }
 vec3 tower(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
  float turn=max(.10,abs(dot(v,normal)));vec2 px=vec2(d*.00125/turn,d*.00125);
- float fine=1.-smoothstep(.36,.85,px.x*.8+px.y*.5);
+ float fine=1.-smoothstep(.46,1.05,px.x*.8+px.y*.5);
  vec3 far_=fine<1.?glimpse(p,normal,c,v,lit,px,1.):vec3(0.);
  if(fine<=0.)return far_;
  float id,share;bool office;kindOf(c,id,office,share);
@@ -544,6 +560,13 @@ vec3 tower(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
  vec3 w=vec3(dot(v.xz,wallDir),v.y,turn);
  float night_=1.-.9*day*(1.-.5*overcast),near_=1.-smoothstep(.012,.05,px.x);
  vec3 result;
+ if(flank_){
+  float y=high-floor(high/3.05)*3.05;vec3 skin=plaster(c,id);skin*=1.-.20*fb(vec2(p.x+p.z,high*.12)*.7);
+  skin=mix(skin,skin*1.25,within(y,2.86,3.05,.03+px.y));
+  // The side of the parapet, open above it.
+  skin*=mix(1.,.46,within(y,1.02,2.86,.04+px.y));
+  return mix(far_,skin*lit,fine);
+ }
  if(office){
   float storey=3.9,fl=floor(high/storey),y=high-fl*storey,pane_=1.5,i=floor(along/pane_),x=along-i*pane_;
   float zone=noise(vec2(floor(along/9.)*1.7+id*40.,fl*1.3)),r=noise(vec2(i,fl)+id*90.);
@@ -565,7 +588,7 @@ vec3 tower(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
   vec3 metal=mix(vec3(.24,.25,.27),c*c,.5)*lit*(.75+.35*smoothstep(3.05,3.9,y))+m*.10;
   result=mix(glass,metal,max(band,bar*mix(.45,1.,near_)));
  }else{
-  float storey=3.05,fl=floor(high/storey),y=high-fl*storey,bay=9.6+2.4*floor(id*7.9-floor(id*7.9)+.5),i=floor(along/bay),x=along-i*bay;
+  float storey=3.05,fl=floor(high/storey),y=high-fl*storey,bay=bayOf(c),i=floor(along/bay),x=along-i*bay;
   float odd=mod(i,2.);if(odd>.5)x=bay-x;vec3 to=vec3(odd>.5?-w.x:w.x,w.yz);
   vec3 skin=plaster(c,id),second=mix(skin*.62,id<.3?vec3(.30,.15,.11):id<.55?vec3(.26,.27,.29):vec3(.42,.32,.22),.6);
   // Which opening of the bay this is.
@@ -681,10 +704,11 @@ bool bounce(vec3 start,vec3 dir,uint layer,float near,float far,out vec3 result)
  vec3 sunE=sunLight(),lit=ambientLight(hitN,skyLight(),sunE)+sunE*max(dot(hitN,sunDir),0.);
  if(v.kind==1u||v.kind==35u){
   vec2 kept=wallDir;vec3 at=worldAt(start+t*dir);at.y-=street_;
-  wallDir=v.kind==35u?vec2(v.n.z,-v.n.x):vec2(0.);
+  bool was=flank_;flank_=v.kind==35u&&length(v.n)<.75;hitN=normalize(hitN);
+  wallDir=v.kind==35u?normalize(vec2(v.n.z,-v.n.x)):vec2(0.);
   if(REAL&&v.kind==35u&&at.y>4.4&&!(c.r>.58&&c.b<.19))c=develop(tower(at,hitN,c,dir,lit,t+30.));
   else c=develop(pane(at,hitN,c,dir,lit,t+60.));
-  wallDir=kept;
+  wallDir=kept;flank_=was;
  }
  else if(REAL&&v.kind==37u)c*=.12+.55*(1.-day);
  else if(v.kind==3u||v.kind==26u||(v.kind>=28u&&v.kind<=30u))c*=v.kind==3u||v.kind==26u?(1.12+.62*(1.-day))/(1.+.009*max(0.,t-20.)):.95+.35*(1.-day);
@@ -712,9 +736,9 @@ bool mirrored(vec3 start,vec3 dir,float far,out vec3 result){
  if(REAL&&v.kind==35u){base=v.n.y*1024.-64.;v.n.y=0.;}
  if(lamp)c*=(.55+.60*(1.-day))/(1.+.004*t);
  else{
-  vec3 h=faceforward(v.n,dir,v.n),sunE=sunLight(),lit=ambientLight(h,skyLight(),sunE)+sunE*max(dot(h,sunDir),0.);
+  vec3 h=normalize(faceforward(v.n,dir,v.n)),sunE=sunLight(),lit=ambientLight(h,skyLight(),sunE)+sunE*max(dot(h,sunDir),0.);
   if(v.kind==1u||v.kind==35u){
-   vec3 at=worldAt(start+t*dir);at.y-=base;wallDir=v.kind==35u?vec2(v.n.z,-v.n.x):abs(h.x)>.5?vec2(0.,1.):vec2(1.,0.);
+   vec3 at=worldAt(start+t*dir);at.y-=base;flank_=v.kind==35u&&length(v.n)<.75;h=normalize(h);wallDir=v.kind==35u?normalize(vec2(v.n.z,-v.n.x)):abs(h.x)>.5?vec2(0.,1.):vec2(1.,0.);
    if(c.r>.58&&c.b<.19)c=c*c*lit*.5+vec3(1.,.60,.22)*.42*(1.-.9*day)*(.55+.45*step(.4,fract(at.y/3.3)));
    else c=glimpse(at,h,c,dir,lit,vec2(1.,.8)*(.45+t*.0030),0.);
    wallDir=vec2(0.);c=develop(c);
@@ -924,7 +948,7 @@ void main(){
  // Another level of the real city: nothing of the car reaches it.
  bool real=REAL&&(mat==31u||mat==35u||mat==36u);
  float base_=0.;
- if(REAL&&mat==35u){base_=n.y*1024.-64.;wallDir=vec2(n.z,-n.x);world.y-=base_;}
+ if(REAL&&mat==35u){base_=n.y*1024.-64.;flank_=length(n.xz)<.75;wallDir=normalize(vec2(n.z,-n.x));world.y-=base_;}
  if(mat==36u)world.y=.1;
  if(real&&abs(pos.y-pc.climate.w)>4.+.06*length(rel))car=vec2(900.);
  float fog=1.-exp(-(mix(.0024,.00125,day)+.0011*overcast+.0026*rain)*(wide?.22:1.)*d);
@@ -1433,6 +1457,10 @@ void main(){
    float pool=fb(world.xz*.21)*.65+fb(world.xz*.83)*.35,grit=fb(world.xz*21.);
    alb*=mix(1.,.62+.66*pool,.35+.65*far_)*(1.+seen*(.22*(noise(floor(sheet)+9.)-.5)+.38*(grit-.5)))*(1.-.38*seam);
    alb*=mix(vec3(1.),vec3(1.10,1.03,.90),smoothstep(.52,.72,pool)*far_);
+   // Expansion joints every ten metres, a painted walkway, light of the city.
+   vec2 g=abs(fract(world.xz/10.4)-.5)*10.4;float jw=.05+d*.0014;
+   alb*=1.-.42*far_*max(smoothstep(5.2-jw*1.6,5.2-jw*.5,g.x),smoothstep(5.2-jw*1.6,5.2-jw*.5,g.y));
+   extra+=alb*vec3(1.,.82,.66)*.11*lamps*(.6+.8*fb(world.xz*.05));
   }else if(N.y>.9&&world.y<1.8||real&&N.y>.55){
    float patchy=fb(world.xz*.055)*.6+fb(world.xz*.31)*.4;
    if(plant){

@@ -68,9 +68,16 @@ inline void pagoda(Painter& p,float x,float z,float turn,float w,float l,float y
 constexpr uint32_t facades[]={0x6d7580,0x8b8175,0x54606d,0x9a8f84,0x3d5062,0x77706a,0x8f9aa3,0x6a5a52,0x46586b,0xa39a8c};
 inline float roadside(const City& c,float x,float z,float y);
 inline bool tallShop(const City&,const Building& b){return b.top-b.front>9.f&&b.corners>=3;}
+// The same question as kindOf() in street.frag: a tower of glass?
+inline bool offices(uint32_t rgb){
+ const float r=float(rgb>>16&255),g=float(rgb>>8&255),b=float(rgb&255);
+ return (b>204.f&&r<173.4f)||(rgb&6u)==6u;
+}
 inline void house(Painter& p,const City& c,const Building& b,int lod){
  constexpr uint32_t dressed[]={0,0x9a5a2c,0x8d4a34,0x8a2f24,0x8fa3b0,0xb9b0a2,0xa0c4d8,0xa0c4d8};
- const int style=b.style();const uint32_t rgb=style?dressed[style]:facades[(b.seed>>9)%10]^((b.seed>>12&7)<<16|(b.seed>>17&7)<<8|(b.seed>>25&7));const float ny=(b.front+64.f)/1024.f;
+ const int style=b.style();const uint32_t rgb=style?dressed[style]:facades[(b.seed>>9)%10]^((b.seed>>12&7)<<16|(b.seed>>17&7)<<8|(b.seed>>25&7));
+ const bool flats=!style&&!offices(rgb);const float wide=rgb&1?12.f:9.6f; // As in street.frag.
+ const float ny=(b.front+64.f)/1024.f;
  auto at=[&](int k,float y){const auto& q=c.corners[b.corner+k%b.corners];return P3{q[0],y,q[1]};};
  if(style==5){
   // The Liberation Monument: an octagonal shaft with four clocks.
@@ -117,6 +124,23 @@ inline void house(Painter& p,const City& c,const Building& b,int lod){
   const float dx=d.x-a.x,dz=d.z-a.z,l=1.f/std::max(1e-4f,std::hypot(dx,dz)),nx=-dz*l,nz=dx*l;
   if(lod&&dx*dx+dz*dz<(lod==1?1.f:9.f))continue;
   p.tri(a,f,e,rgb,35,nx,ny,nz);p.tri(a,e,d,rgb,35,nx,ny,nz);
+  // The balconies stand out from the wall, one above the other, where the
+  // shader puts them: a wall seen along its length has relief.
+  if(flats&&lod<2&&b.top-b.front>13.f&&l<1.f/11.f){
+   const float ux=nz,uz=-nx,s0=a.x*ux+a.z*uz,s1=d.x*ux+d.z*uz,lo=std::min(s0,s1)+.9f,hi=std::max(s0,s1)-.9f;
+   const float out=1.15f,low=b.front+4.4f,top=low+3.05f*std::floor((b.top-low)/3.05f);const float half=.5f;
+   for(float i=std::floor(lo/wide);i*wide<hi;i++){
+    const bool odd=std::fmod(std::abs(i),2.f)>.5f;const float u0=i*wide+(odd?wide-7.15f:3.25f),u1=u0+3.9f;if(u0<lo||u1>hi)continue;
+    auto at_=[&](float u,float y,float o){return P3{a.x+(u-s0)*ux+nx*o,y,a.z+(u-s0)*uz+nz*o};};
+    const P3 A=at_(u0,low,out),B=at_(u0,top,out),C=at_(u1,top,out),D=at_(u1,low,out);
+    p.tri(A,B,C,rgb,35,nx,ny,nz);p.tri(A,C,D,rgb,35,nx,ny,nz);
+    // Flanks: half as long a normal says plain wall.
+    const P3 a0=at_(u0,low,0),b0=at_(u0,top,0),c1=at_(u1,top,0),d1=at_(u1,low,0);
+    p.tri(a0,b0,B,rgb,35,-ux*half,ny,-uz*half);p.tri(a0,B,A,rgb,35,-ux*half,ny,-uz*half);
+    p.tri(D,C,c1,rgb,35,ux*half,ny,uz*half);p.tri(D,c1,d1,rgb,35,ux*half,ny,uz*half);
+    if(lod==0){const uint32_t slab=shade(rgb,.9f);p.tri(B,b0,c1,slab,38,0,1,0);p.tri(B,c1,C,slab,38,0,1,0);p.tri(A,D,d1,slab,38,0,-1,0);p.tri(A,d1,a0,slab,38,0,-1,0);}
+   }
+  }
  }
  if(style==1||style==2){
   // Hongyadong: stilt houses stacked up the cliff, every floor edged with
@@ -230,7 +254,11 @@ inline void house(Painter& p,const City& c,const Building& b,int lod){
    return;
   }
   const P3 a{m.x-q.ux*q.l,m.y,m.z-q.uz*q.l},d{m.x+q.ux*q.l,m.y,m.z+q.uz*q.l};
-  p.bar(a,d,q.w,0,q.h,q.kind==2?0x8a9095:edge,38,true);
+  p.bar(a,d,q.w,0,q.h,q.kind==2?0x8a9095:q.kind==4?shade(rgb,.8f):edge,38,true);
+  if(q.kind==4){for(float y=.8f;y<q.h-.8f;y+=.62f)p.bar({a.x-q.ux*.05f,a.y,a.z-q.uz*.05f},{d.x+q.ux*.05f,d.y,d.z+q.uz*.05f},q.w+.05f,y,y+.24f,0x4b5157,38,true);
+   p.bar({a.x-q.ux*.12f,a.y,a.z-q.uz*.12f},{d.x+q.ux*.12f,d.y,d.z+q.uz*.12f},q.w+.12f,q.h-.32f,q.h+.05f,0xb7b2a6,38,true);}
+  if(q.kind==2&&!lod)for(float s=-q.l+.45f;s<q.l-.3f;s+=.95f){ // Fans on top.
+   const P3 m_{m.x+q.ux*s,m.y+q.h+.02f,m.z+q.uz*s};for(int k=0;k<8;k++){const float u=.7853982f*k,v=u+.7853982f;p.tri(m_,{m_.x+std::cos(v)*.36f,m_.y,m_.z+std::sin(v)*.36f},{m_.x+std::cos(u)*.36f,m_.y,m_.z+std::sin(u)*.36f},0x2a2e33,38,0,1,0);}}
   if(q.kind==0){p.bar({a.x-q.ux*.2f,a.y,a.z-q.uz*.2f},{d.x+q.ux*.2f,d.y,d.z+q.uz*.2f},q.w+.2f,q.h,q.h+.18f,0x6f7377,38,true);
    if(!lod){const float X=m.x-q.uz*(q.w+.03f),Z=m.z+q.ux*(q.w+.03f);p.quad({X-q.ux*.45f,m.y,Z-q.uz*.45f},{X-q.ux*.45f,m.y+2.05f,Z-q.uz*.45f},{X+q.ux*.45f,m.y+2.05f,Z+q.uz*.45f},{X+q.ux*.45f,m.y,Z+q.uz*.45f},0x4a5258,38);
     p.quad({X-q.ux*.2f,m.y+2.25f,Z-q.uz*.2f},{X-q.ux*.2f,m.y+2.4f,Z-q.uz*.2f},{X+q.ux*.2f,m.y+2.4f,Z+q.uz*.2f},{X+q.ux*.2f,m.y+2.25f,Z+q.uz*.2f},0xfff0d0,3);}}
