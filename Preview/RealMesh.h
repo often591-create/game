@@ -1,4 +1,6 @@
 #pragma once
+#include <array>
+#include <mutex>
 // Draws a tile of the real city. Kinds 31 road, 35 facade, 36 ground: the
 // shader turns them into road, glass and paving that may lie at any height and
 // point in any direction. For a facade, ny carries the height of its street.
@@ -486,8 +488,13 @@ inline void earth(Painter& p,const City& c,int ix,int iz,int lod){
 }
 // Made once, by whoever needs it first.
 inline const Share& sharedOut(const City& c){static const Share share(c);return share;}
+// Tiles made before anybody asked, for the place where a visit is likely to
+// begin. Each is handed out once.
+struct Foreseen {std::mutex lock;std::map<std::array<int,3>,std::vector<V>> tiles;};
+inline Foreseen& foreseen(){static Foreseen f;return f;}
 inline void warm(const City& c){if(c.ready)sharedOut(c);}
 inline void mesh(const Stream::TileRef& ref,std::vector<V>& out){
+ {auto& f=foreseen();std::lock_guard<std::mutex> one(f.lock);auto hit=f.tiles.find({ref.x,ref.z,ref.lod});if(hit!=f.tiles.end()){out=std::move(hit->second);f.tiles.erase(hit);return;}}
  out.clear();const auto& c=city();Painter p{out,ref.x*Stream::width,ref.z*Stream::width};
  const size_t room=size_t(Stream::tileVerts(ref.lod)),shared=std::min(room,size_t(Stream::tracedVerts)); // Only the first part can be traced.
  const float x=p.ox+125,z=p.oz+125;
@@ -563,4 +570,5 @@ std::vector<Tree> trees;
  for(size_t i=0;i<n;i++)if(!add([&](Painter& q){const auto& t=trees[i];levelled(q,t.at,t.size,t.seed,i<full?t.fine:2,Level::Near);}))break;
  out=std::move(kept);
 }
+inline void foresee(const Stream::TileRef& ref){std::vector<V> v;mesh(ref,v);auto& f=foreseen();std::lock_guard<std::mutex> one(f.lock);f.tiles[{ref.x,ref.z,ref.lod}]=std::move(v);}
 }}

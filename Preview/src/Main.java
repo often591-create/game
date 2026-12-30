@@ -24,6 +24,10 @@ public class Main extends Activity implements SurfaceHolder.Callback {
 static native void leave(boolean on);
  // How much of the start is done, 0 to 1. From any thread.
  static native float loading();
+ // Behind the opening: draw although nothing moves.
+ static native void warm(boolean on);
+ static native void size(long p,int height);
+ static native float cost(long p);
  // Once in the life of the process: coming back needs no overture.
  static Opening opening=new Opening();boolean openingTap;
  static native void plan(long rx,long rz,int[] layout);
@@ -70,6 +74,8 @@ static native void leave(boolean on);
  // How far the scene size was lowered for this drive because frames were slow.
  // Never stored, and off for the session once the player picks a size himself.
  volatile int eased=0;volatile boolean easing=true;int roomy=0,returned=0;
+ // The size that suited last time is where the next drive starts.
+ void keepSize(){getSharedPreferences("drive",0).edit().putInt("eased",eased).apply();}
  int sceneSize(){return Math.min(RENDER_HEIGHTS.length-1,qualityIndex+eased);}
  static final String[] STOPS={"都會商店街","階梯樓群","紅瓦小鎮","水田穀倉","山麓果園","夕照農場"};
  static final String[] STOP_TIME={"19:30","14:00","08:00","11:00","15:30","17:33"};
@@ -150,6 +156,7 @@ static native void leave(boolean on);
   lampMode=settings.getInt("lamps",0);
   capIndex=Math.max(0,Math.min(CAPS.length-1,settings.getInt("fpsCap",1)));
   qualityIndex=Math.max(0,Math.min(RENDER_HEIGHTS.length-1,settings.getInt("quality",1)));
+  eased=Math.max(0,Math.min(3,settings.getInt("eased",0)));easing=settings.getBoolean("easing",true);
   motor=new Motor(this);effects=new Effects();
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
   FrameLayout root=new FrameLayout(this);
@@ -248,13 +255,23 @@ static native void leave(boolean on);
     final float[] corners=new float[64];
     long lastChange=0;
     int good=0;
-    boolean resize=false;
-    long slowFrom=0;int slowFrames=0;
+    int drawn=built;boolean warmed=opening==null,judged=warmed;warm(!warmed);
+    long slowFrom=0,calmFrom=0;int slowFrames=0;boolean stood=true;
     try{
      while(running&&target.isValid()){
       if(!visible){SystemClock.sleep(30);continue;}
       // A new scene size rebuilds the renderer; the drive resumes from the session.
-      if(built!=(referenceTest&&(status[14]>0||command.get()==5)?0:RENDER_HEIGHTS[sceneSize()])){resize=true;break;}
+      int wanted=referenceTest&&(status[14]>0||command.get()==5)?0:RENDER_HEIGHTS[sceneSize()];
+      if(drawn!=wanted){drawn=wanted;size(p,wanted);slowFrom=System.nanoTime();slowFrames=0;}
+      final boolean behind=opening!=null;
+      if(!warmed&&!behind){warmed=true;warm(false);}
+      if(behind&&!judged){
+       // On a phone that has never been here: too much for sixty frames shows
+       // on the clock already, so the size is right before the curtain rises.
+       float ms=cost(p);
+       if(ms>0){judged=true;
+        if(easing&&eased==0&&ms>15.5f&&sceneSize()<3&&!getSharedPreferences("drive",0).contains("eased")){do eased++;while(sceneSize()<3&&RENDER_HEIGHTS[sceneSize()]>=height);keepSize();}}
+      }
       long now=System.nanoTime();
       int cap=CAPS[capIndex];
       if(cap!=requested){
@@ -297,7 +314,7 @@ static native void leave(boolean on);
       if(still)packed|=(photo.look<<11)|(photo.exposure<<13)|(photo.landscape?1<<16:0);
       // A paused, unchanged background stays on the Surface. Android draws
       // the menu separately. Keep rendering for camera tools and transitions.
-      if(!paused||preview||still||trip!=null||asked!=null||cmd!=0||packed!=lastControls)lastChange=now;
+      if(behind||!paused||preview||still||trip!=null||asked!=null||cmd!=0||packed!=lastControls)lastChange=now;
       lastControls=packed;
       if(now-lastChange>800000000L){
        hud.postInvalidateOnAnimation();
@@ -312,7 +329,9 @@ static native void leave(boolean on);
       measuring=status[14]==1;
       // Several seconds of driving below 48 frames: a smaller scene. The last
       // step is only for when even that stays slow.
-      if(paused||preview||still||measuring||powerTest.active||!easing||status[14]!=0||cap>0&&cap<60||cmd!=0){slowFrom=now;slowFrames=0;}
+      // The first seconds after a start or a journey are not the rule.
+      if(paused||preview||still||behind)stood=true;else if(stood||cmd!=0){stood=false;calmFrom=now+6000000000L;}
+      if(stood||now<calmFrom||measuring||powerTest.active||!easing||status[14]!=0||cap>0&&cap<60||cmd!=0){slowFrom=now;slowFrames=0;}
       else if(++slowFrames>0&&now-slowFrom>=(armed?4000000000L:7000000000L)){
        float rate=slowFrames*1e9f/(now-slowFrom);slowFrom=now;slowFrames=0;
        // Fast again with plenty to spare: back up a step, twice at most, so that
@@ -320,8 +339,8 @@ static native void leave(boolean on);
        final int at=sceneSize();final float here=at==0?height:Math.min(height,RENDER_HEIGHTS[at]),above=at<2?height:Math.min(height,RENDER_HEIGHTS[at-1]);
        final boolean level=cap==60&&rate>59.3f; // At the limit the rate itself says no more.
        roomy=eased>0&&returned<(level?1:2)&&(level||rate*here*here/(above*above)>57)?roomy+1:0;
-       if(roomy>=(level?8:armed?6:4)){roomy=0;returned++;eased--;hud.post(()->hud.message("幀數充足，畫質調回上一級"));}
-       else if(rate<48&&sceneSize()<2||rate<40&&sceneSize()<3){eased++;hud.post(()->hud.message("幀數偏低，這次先改用"+(sceneSize()==1?" 1.5K ":sceneSize()==2?" 1080P ":" 900P ")+"算圖（設定可改回）"));}
+       if(roomy>=(level?8:armed?6:4)){roomy=0;returned++;eased--;keepSize();hud.post(()->hud.message("幀數充足，畫質調回上一級"));}
+       else if(rate<48&&sceneSize()<2||rate<40&&sceneSize()<3){do eased++;while(sceneSize()<3&&RENDER_HEIGHTS[sceneSize()]>=height);keepSize();hud.post(()->hud.message("幀數偏低，這次先改用"+(sceneSize()==1?" 1.5K ":sceneSize()==2?" 1080P ":" 900P ")+"算圖（設定可改回）"));}
       }
       benchLog.sample(this,status);
       if(reports.enabled()){
@@ -345,7 +364,7 @@ static native void leave(boolean on);
       // The display overlay covers the whole screen. Thirty updates a second
       // are enough for its numbers and halve that work at 60 frames.
       if(now-lastHud>=28000000L){lastHud=now;hud.postInvalidateOnAnimation();}
-      if(paused||status[ST_RESULT]>0||status[14]==2||status[8]!=0)cap=30;
+      if(!behind&&(paused||status[ST_RESULT]>0||status[14]==2||status[8]!=0))cap=30;
       if(cap>0){
        // Keep a steady schedule. Counting from each frame's own start would add
        // its scheduling delay every time and drift below the cap.
@@ -357,7 +376,6 @@ static native void leave(boolean on);
       }
      }
     }finally{measuring=false;destroy(p);}
-    if(resize)continue;
     if(++failures>=3&&running){error="畫面初始化失敗";hud.postInvalidate();break;}
    }
    boost.end();
@@ -1420,7 +1438,7 @@ static native void leave(boolean on);
     case T_HOUR:openClock();return;
     case T_RATE:capIndex=(capIndex+1)%CAPS.length;getSharedPreferences("drive",0).edit().putInt("fpsCap",capIndex).apply();
      message(capIndex==0?"不限幀率，最耗電、最容易發熱":capIndex==1?"60 FPS，建議設定":"僅調整幀率上限，畫質與光追維持原設定");return;
-    case T_SHARP:qualityIndex=(sceneSize()+1)%RENDER_HEIGHTS.length;eased=0;easing=false;
+    case T_SHARP:qualityIndex=(sceneSize()+1)%RENDER_HEIGHTS.length;eased=0;easing=false;keep("easing",false);keepSize();
      getSharedPreferences("drive",0).edit().putInt("quality",qualityIndex).apply();
      message(qualityIndex==0?"原生解析度，最清晰、最吃效能":qualityIndex==3?"最順、最省電，遠處會比較糊":"場景以較低解析度算圖再放大，介面維持原生");return;
     case T_RAYS:if(s[10]>0)command.set(4);else message("裝置或驅動程式未提供所需的 Vulkan 光追擴充功能");return;

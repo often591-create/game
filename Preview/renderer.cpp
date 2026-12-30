@@ -148,6 +148,9 @@ static_assert(sizeof(Frame)==128);
 static std::atomic<bool> leaving{false};
 // For the opening: thousandths of the start, and whether the map is in memory.
 static std::atomic<int> startDone{0};static std::atomic<bool> mapRead{false};
+// Behind the opening the drive already runs, standing still, until its streets
+// are in place and the clock has spoken.
+static std::atomic<bool> warming{false};static std::atomic<int> warmDone{0};
 struct Renderer {
  VkInstance instance{};VkSurfaceKHR surface{};ANativeWindow* window{};AAssetManager* files{};
  VkPhysicalDevice gpu{};VkDevice dev{};VkQueue queue{};uint32_t family{};
@@ -533,6 +536,7 @@ struct Renderer {
   for(int k=0;k<2;k++){auto& d=pictures[city][k];if(!d.ray||!d.road||!d.solid){clear(d.ray);clear(d.road);clear(d.solid);clear(d.water);}}
   if(!pictures[city][1].ray)clear(pictures[city][2].solid);
   choices[city].limit(pictures[city][2].solid?4:3);
+  if(known.way[city]>=0&&known.way[city]<(pictures[city][2].solid?4:pictures[city][1].ray?3:1))choices[city].recall(known.way[city],known.cost[city]);
  }
  void cutCity(){
   cuts.push_back({&spare.pipe,Pass::Surface,0,true,false});cuts.push_back({&spare.sky,Pass::Sky,0,true,false});
@@ -709,15 +713,8 @@ struct Renderer {
    if(i){
     for(int j=0;j<2;j++){
      CK(vkAllocateDescriptorSets(dev,&alloc,&texSet[j]));
-     VkDescriptorImageInfo info[3]{};VkWriteDescriptorSet write[3]{};
-     for(int k=0;k<3;k++){
-      info[k]={sampler,k==2?glowPass.view:target[j^k].view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-      write[k].sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;write[k].dstSet=texSet[j];
-      write[k].dstBinding=k;write[k].descriptorCount=1;write[k].descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-      write[k].pImageInfo=&info[k];
-     }
-     vkUpdateDescriptorSets(dev,3,write,0,nullptr);
     }
+    bindTargets();
    }else{
    CK(vkAllocateDescriptorSets(dev,&alloc,&rtSet));
    VkDescriptorImageInfo imageInfo{cloudSampler,clouds.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
@@ -760,7 +757,14 @@ struct Renderer {
 #ifdef __ANDROID__
    setpriority(PRIO_PROCESS,0,2);
 #endif
-   try{if(readCity()&&!leaving)Real::warm(Real::city());}catch(const std::exception&){}
+   try{
+    if(readCity()&&!leaving){
+     Real::warm(Real::city());if(!leaving)Real::skyline().build(Real::city(),130000);
+     // The streets where the last visit began, ready to be handed over.
+     const auto& p=Real::Places[known.spot];
+     for(const auto& t:Stream::layout(Stream::grid(p[0]),Stream::grid(p[1]),{},Real::Region,0).chunks){if(leaving)break;Real::foresee(t);}
+    }
+   }catch(const std::exception&){}
    mapRead=true;});
  }
  bool openCity(){if(reader.joinable())reader.join();return readCity();}
@@ -776,8 +780,75 @@ struct Renderer {
   }
   return ok&&Real::city().load(bytes.data(),bytes.size());
  }
+ VkExtent2D sceneExtent(int height)const{
+  if(height<=0||size.height<=uint32_t(height))return size;
+  return {uint32_t((uint64_t(size.width)*height/size.height+1)&~1ull),uint32_t(height)};
+ }
+ void makeTargets(){
+  depth=image(VK_FORMAT_D32_SFLOAT,true);
+  for(int i=0;i<2;i++){
+   target[i]=image(VK_FORMAT_R8G8B8A8_UNORM,false);
+   VkImageView tv[]={target[i].view,depth.view};
+   fb[i]=framebuf(pass,tv,2,internal);
+  }
+ }
+ void makeSky(){
+  skyImage=image(VK_FORMAT_R8G8B8A8_UNORM,false);
+  VkImageView sv[]={skyImage.view,depth.view};
+  skyFb=framebuf(pass,sv,2,internal);
+ }
+ void bindTargets(){
+  for(int j=0;j<2;j++){
+   VkDescriptorImageInfo info[3]{};VkWriteDescriptorSet write[3]{};
+   for(int k=0;k<3;k++){
+    info[k]={sampler,k==2?glowPass.view:target[j^k].view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    write[k].sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;write[k].dstSet=texSet[j];
+    write[k].dstBinding=k;write[k].descriptorCount=1;write[k].descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    write[k].pImageInfo=&info[k];
+   }
+   vkUpdateDescriptorSets(dev,3,write,0,nullptr);
+  }
+ }
+ // Another size for the scene: only the pictures it is drawn into are made
+ // anew. Shaders, city and drive stay, so nobody notices but the clock.
+ void resizeScene(int height){
+  renderHeight=height;const VkExtent2D want=sceneExtent(height);
+  if(want.width==internal.width&&want.height==internal.height)return;
+  CK(vkDeviceWaitIdle(dev));
+  auto lose=[&](Img& i){vkDestroyImageView(dev,i.view,nullptr);vkDestroyImage(dev,i.im,nullptr);vkFreeMemory(dev,i.mem,nullptr);i={};};
+  for(auto& f:fb){vkDestroyFramebuffer(dev,f,nullptr);f=VK_NULL_HANDLE;}
+  vkDestroyFramebuffer(dev,skyFb,nullptr);skyFb=VK_NULL_HANDLE;const bool sky=skyImage.im!=VK_NULL_HANDLE;
+  lose(target[0]);lose(target[1]);lose(depth);if(sky)lose(skyImage);
+  auto& g=glowPass;vkDestroyFramebuffer(dev,g.target,nullptr);g.target=VK_NULL_HANDLE;vkDestroyImageView(dev,g.view,nullptr);vkDestroyImage(dev,g.image,nullptr);vkFreeMemory(dev,g.memory,nullptr);
+  internal=want;makeTargets();if(sky)makeSky();initGlowImage();if(g.pass)g.target=framebuf(g.pass,&g.view,1,g.extent);
+  bindTargets();
+  if(sky&&rt){VkDescriptorImageInfo info{sampler,skyImage.view,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};w.dstSet=rtSet;w.dstBinding=6;w.descriptorCount=1;w.descriptorType=VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;w.pImageInfo=&info;vkUpdateDescriptorSets(dev,1,&w,0,nullptr);}
+  // Both are named by descriptors before they are first drawn.
+  VkCommandBuffer kept=cb;cb=flight[0].commands;CK(vkResetCommandBuffer(cb,0));
+  VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};bi.flags=VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;CK(vkBeginCommandBuffer(cb,&bi));
+  VkImageMemoryBarrier change{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};change.srcQueueFamilyIndex=change.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;change.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
+  change.oldLayout=VK_IMAGE_LAYOUT_UNDEFINED;change.newLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;change.dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
+  for(VkImage im:{target[0].im,target[1].im,skyImage.im})if(im){change.image=im;vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,0,0,nullptr,0,nullptr,1,&change);}
+  CK(vkEndCommandBuffer(cb));VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};submit.commandBufferCount=1;submit.pCommandBuffers=&cb;
+  CK(vkQueueSubmit(queue,1,&submit,VK_NULL_HANDLE));CK(vkQueueWaitIdle(queue));cb=kept;
+  __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Scene now %ux%u",internal.width,internal.height);
+ }
+ // What the clock of this phone has said about the ways to draw, and where in
+ // Chongqing the last visit began. Kept for the next start.
+ struct Known {uint32_t magic=0,build=0,vendor=0,device=0;int way[2]{-1,-1};float cost[2][4]{};int spot=0;} known;
+ bool learnt[2]{};
+ void recall(uint32_t vendor,uint32_t device){
+  Known k;if(!cachePath.empty())if(FILE* f=fopen((cachePath+".way").c_str(),"rb")){if(fread(&k,sizeof(k),1,f)!=1)k={};fclose(f);}
+  const bool mine=k.magic==0x4e445759&&k.build==PipelineStore::build&&k.vendor==vendor&&k.device==device;
+  known=mine?k:Known{};known.magic=0x4e445759;known.build=PipelineStore::build;known.vendor=vendor;known.device=device;
+  known.spot=std::clamp(k.magic==0x4e445759?k.spot:0,0,int(std::size(Real::Places))-1);
+ }
+ void note(){
+  for(int c=0;c<2;c++){auto& q=choices[c];if(learnt[c]||!q.settled())continue;learnt[c]=true;known.way[c]=q.now();for(int i=0;i<4;i++)known.cost[c][i]=q.cost(i);writeKnown();}
+ }
+ void writeKnown()const{if(cachePath.empty())return;if(FILE* f=fopen((cachePath+".way").c_str(),"wb")){fwrite(&known,sizeof(known),1,f);fclose(f);}}
  void init(ANativeWindow* w,AAssetManager* am,bool tryRT){
-  window=w;files=am;sim.reset();startDone=mapRead?100:20;readAhead();
+  window=w;files=am;sim.reset();startDone=mapRead?100:20;warmDone=0;
   VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};app.pApplicationName="NeonDrive";
   uint32_t ver=0;CK(vkEnumerateInstanceVersion(&ver));app.apiVersion=std::min(ver,VK_API_VERSION_1_2);
   const char* ie[]={"VK_KHR_surface","VK_KHR_android_surface"};
@@ -820,6 +891,7 @@ struct Renderer {
   if(rt)di.pNext=&ba;
   if(rt&&pairs)rq.pNext=&fsr;
   CK(vkCreateDevice(gpu,&di,nullptr,&dev));vkGetDeviceQueue(dev,family,0,&queue);
+  recall(prop.vendorID,prop.deviceID);readAhead();
   const auto stored=PipelineStore::load(cachePath,{prop.vendorID,prop.deviceID,prop.pipelineCacheUUID});
   VkPipelineCacheCreateInfo pc{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};pc.initialDataSize=stored.size();pc.pInitialData=stored.data();
   if(vkCreatePipelineCache(dev,&pc,nullptr,&pipelineCache)!=VK_SUCCESS)pipelineCache=VK_NULL_HANDLE;
@@ -836,9 +908,7 @@ struct Renderer {
   sf=formats.at(0);for(auto f:formats)if(f.format==VK_FORMAT_R8G8B8A8_UNORM||f.format==VK_FORMAT_B8G8R8A8_UNORM){sf=f;break;}
   size={(uint32_t)ANativeWindow_getWidth(w),(uint32_t)ANativeWindow_getHeight(w)};
   if(caps.currentExtent.width!=UINT32_MAX){size=caps.currentExtent;if(size.height>size.width&&ANativeWindow_getWidth(w)>ANativeWindow_getHeight(w))std::swap(size.width,size.height);}
-  internal=size;
-  if(renderHeight>0&&size.height>uint32_t(renderHeight))
-   internal={uint32_t((uint64_t(size.width)*renderHeight/size.height+1)&~1ull),uint32_t(renderHeight)};
+  internal=sceneExtent(renderHeight);
   VkSwapchainCreateInfoKHR sc{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};sc.surface=surface;sc.minImageCount=std::max(3u,caps.minImageCount);
   if(caps.maxImageCount)sc.minImageCount=std::min(sc.minImageCount,caps.maxImageCount);
   sc.imageFormat=sf.format;sc.imageColorSpace=sf.colorSpace;sc.imageExtent=size;sc.imageArrayLayers=1;sc.imageUsage=VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
@@ -857,18 +927,11 @@ struct Renderer {
    __android_log_print(ANDROID_LOG_WARN,"NeonDrive","Optional sky timing unavailable");
   }
   sent.resize(n);for(uint32_t i=0;i<n;i++){views.push_back(view(imgs[i],sf.format));fbs.push_back(framebuf(present,&views.back(),1,size));CK(vkCreateSemaphore(dev,&sem,nullptr,&sent[i]));}
-  depth=image(VK_FORMAT_D32_SFLOAT,true);
-  for(int i=0;i<2;i++){
-   target[i]=image(VK_FORMAT_R8G8B8A8_UNORM,false);
-   VkImageView tv[]={target[i].view,depth.view};
-   fb[i]=framebuf(pass,tv,2,internal);
-  }
+  makeTargets();
   if(rt){
    skyFirstPass=renderpass(false,Boundary::SkyFirst);skyLastPass=renderpass(false,Boundary::SkyLast);
    shadePass=renderpass(false,Boundary::Shade);shadeStorePass=renderpass(false,Boundary::ShadeStore);
-   skyImage=image(VK_FORMAT_R8G8B8A8_UNORM,false);
-   VkImageView sv[]={skyImage.view,depth.view};
-   skyFb=framebuf(pass,sv,2,internal);
+   makeSky();
   }
   VkCommandPoolCreateInfo cp{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};cp.queueFamilyIndex=family;cp.flags=VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;CK(vkCreateCommandPool(dev,&cp,nullptr,&pool));
   VkCommandBufferAllocateInfo ca{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};ca.commandPool=pool;ca.commandBufferCount=1;ca.level=VK_COMMAND_BUFFER_LEVEL_PRIMARY;for(auto& f0:flight)CK(vkAllocateCommandBuffers(dev,&ca,&f0.commands));
@@ -1131,6 +1194,7 @@ struct Renderer {
 #ifdef HOST_VIEW
    const char* at=getenv("AT");if(at)sscanf(at,"%f,%f,%f",&px,&pz,&pa);
 #endif
+   if(downtown&&known.spot!=spot){known.spot=spot;writeKnown();}
    if(gateway!=6||city)sim.teleport(px,pz,pa,city?Real::Region:0,0);
 #ifdef HOST_VIEW
    if(at&&getenv("RAW")){sim.sx=sim.x=px;sim.sz=sim.z=pz;sim.heading=sim.angle=sim.track=pa;sim.alt=Real::city().terrain(px,pz)+.2f;}
@@ -1834,7 +1898,9 @@ struct Renderer {
   if(!preview&&!reference)refreshLight(constants.sunlight,constants.cycle[1]);
   auto& choice=choices[real];const auto& others=pictures[real];
   const bool able=rt&&rays&&others[0].ray&&others[1].ray&&!preview&&!touring&&!reference;
-  const int looked=choice.turn(able,!paused&&!photo);
+  const int looked=choice.turn(able,(!paused||warming)&&!photo);
+  if(warming){const int need=able&&!choice.settled()?choice.whole():24;warmDone=!able||choice.settled()?std::min(1000,int(frameNo)*1000/24):std::min(990,choice.gone()*1000/need);}
+  note();
   const bool contest=able&&(choice.counts()||choice.watches())&&!recorded[slot];
   auto duelStamp=[&](unsigned i){if(contest)vkCmdWriteTimestamp(cb,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,duelClock,slot*3+i);};
   if(contest){vkCmdResetQueryPool(cb,duelClock,slot*3,3);duelSide[slot]=int(real)*4+looked;}
@@ -2230,7 +2296,17 @@ extern "C" JNIEXPORT jlong JNICALL Java_tw_neondrive_Main_create(JNIEnv* e,jclas
  }
  return 0;
 }
-extern "C" JNIEXPORT jfloat JNICALL Java_tw_neondrive_Main_loading(JNIEnv*,jclass){return std::min(startDone.load(),mapRead?1000:960)*.001f;}
+extern "C" JNIEXPORT jfloat JNICALL Java_tw_neondrive_Main_loading(JNIEnv*,jclass){
+ // The start itself, then the first frames behind the opening.
+ return std::min(startDone.load(),mapRead?1000:960)*.00072f+(startDone>=1000?warmDone.load():0)*.00028f;}
+extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_warm(JNIEnv*,jclass,jboolean on){warming=on;}
+// Another size for the scene, without a new renderer.
+extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_size(JNIEnv*,jclass,jlong p,jint height){
+ try{if(p)((Renderer*)p)->resizeScene(height);}catch(const std::exception& e){__android_log_print(ANDROID_LOG_ERROR,"NeonDrive","%s",e.what());}
+}
+// What a frame costs the graphics chip the way it is drawn now, or 0.
+extern "C" JNIEXPORT jfloat JNICALL Java_tw_neondrive_Main_cost(JNIEnv*,jclass,jlong p){
+ if(!p)return 0;const auto& c=Renderer::choices[((Renderer*)p)->dressedCity];return c.settled()?std::max(0.f,c.cost(c.now())):0.f;}
 extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_leave(JNIEnv*,jclass,jboolean on){leaving=on;}
 extern "C" JNIEXPORT jstring JNICALL Java_tw_neondrive_Main_model(JNIEnv* e,jclass,jlong p){return e->NewStringUTF(((Renderer*)p)->model.c_str());}
 extern "C" JNIEXPORT jboolean JNICALL Java_tw_neondrive_Main_step(JNIEnv* e,jclass,jlong p,jfloat steer,jint buttons,jint cmd,jfloatArray arr,jlong targetRX,jlong targetRZ,jlongArray region,jfloat yaw,jfloat lift,jfloat zoom){
