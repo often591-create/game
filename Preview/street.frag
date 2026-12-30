@@ -45,6 +45,16 @@ vec2 slope(vec2 p){
  float a=noise(p),b=noise(p+vec2(1,0)),c=noise(p+vec2(0,1)),e=noise(p+1.);
  return du*vec2(b-a+(a-b-c+e)*u.y,c-a+(a-b-c+e)*u.x);
 }
+// Relief of bare rock: gullies that run down the face, broken by smaller and
+// smaller cracks. xy is its slope along the face and upwards, z the height.
+vec3 crag(vec2 p,float fine){
+ p+=vec2(9.,7.)*(vec2(fb(p*.13),fb(p*.11+5.))-.5)+vec2(2.6,2.)*(vec2(fb(p*.47+2.),fb(p*.43+9.))-.5);
+ vec2 a=p*vec2(.071,.030),b=p*vec2(.21,.12)+7.,c=p*vec2(.74,.58)+3.;
+ float ha=fb(a),hb=fb(b),hc=fine>0.?fb(c):.5,ra=1.-abs(2.*ha-1.),rb=1.-abs(2.*hb-1.);
+ vec2 g=-sign(2.*ha-1.)*2.*slope(a)*vec2(1.,.42)*.40-sign(2.*hb-1.)*2.*slope(b)*vec2(1.,.57)*.40;
+ if(fine>0.)g+=slope(c)*.30*fine;
+ return vec3(g,.40*ra+.36*rb+.24*hc);
+}
 // Which spots dry first: crests and wheel tracks early, the gutter last.
 float dampness(vec2 p,float track,float gutter){
  float order=.12+.52*fb(p*.23+4.)+.24*fb(p*1.7)+.20*track-.30*gutter;
@@ -791,10 +801,12 @@ void main(){
  // Resolve each reflection once. Share one inlined ray traversal and one sky
  // integrator across road, bodywork and water. Keep every material's origin bias.
 #if defined(ROAD_ONLY) || defined(SOLID_ONLY)
- const bool paint=false,water=false;
+ const bool paint=false,water=false,sea=false;
 #else
  bool paint=mat==4u||mat==5u||mat==7u;
  bool water=mat==12u;
+ // Open water has waves. Paddies and canals between the streets lie still.
+ bool sea=water&&(wide||pos.y<-.30);
 #endif
  float wet=0.,grain=0.,chop=0.,pool=0.,bend=0.,damp=0.;vec3 drip=vec3(0.);
  if(road){
@@ -841,8 +853,7 @@ void main(){
   bend=smoothstep(.010,.055,length(fwidth(ray)));
  }else if(water){
   vec2 uv=world.xz*vec2(.53,1.63);
-  chop=fb(uv+pc.lens.z*.59)+.58*fb(uv*2.87-pc.lens.z*.89)-.79;
-  if(wide){
+  if(sea){
    // Swell, wind waves and ripples, each fading once it is finer than a pixel.
    float px=d*.0011/max(.05,-v.y),t=pc.lens.z;vec2 q=world.xz,g=vec2(0.);
    g+=.050*slope(q/11.+vec2(t*.11,t*.07))*exp(-px*.05);
@@ -853,8 +864,10 @@ void main(){
    g*=.45+.9*fb(q/47.+t*.02);
    N=normalize(vec3(-g.x,1.,-g.y));chop=(g.x+g.y)*2.2;
    ray=reflect(v,N);ray.y=abs(ray.y)+.012;ray=normalize(ray);
-  }else
-  ray=normalize(ray+vec3(chop*.1,chop*.21,chop*.077));
+  }else{
+   chop=(fb(uv+pc.lens.z*.59)+.58*fb(uv*2.87-pc.lens.z*.89)-.79)*exp(-d*.012);
+   ray=normalize(ray+vec3(chop*.1,chop*.21,chop*.077));
+  }
  }
 #ifdef RAYS
  if(THRIFT){
@@ -1076,6 +1089,13 @@ void main(){
   float f=.03+.97*pow(1.-min(1.,abs(v.y)),4.);
   alb=col*col*.55;
   spec=reflected*reflected*min(1.,f+.05)*(1.+.35*chop);
+  if(sea&&!wide){
+   // Deep blue looking down, the sky at a glance, and a little light that
+   // comes back out of the crests.
+   f=.02+.98*pow(1.-max(0.,-dot(v,N)),5.);
+   alb=mix(col*col*.42,col*col*.16,clamp(-v.y*1.6,0.,1.))*(1.+.5*max(chop,0.));
+   spec=reflected*reflected*f;
+  }
   if(wide){
    // The Jialing is jade green, deeper where one looks straight down.
    f=.02+.98*pow(1.-max(0.,-dot(v,N)),5.);
@@ -1085,23 +1105,48 @@ void main(){
   spec+=sunE*pow(max(dot(ray,sunDir),0.),180.)*3.*max(.05,chop+.35);
  }else if(mat==9u||(mat>=13u&&mat<=18u)){
   vec2 uv=world.xz+pos.y*vec2(.6,.31);
-  if(mat==18u){
-   float rock=fb(uv*.22)*.6+fb(uv*1.76)*.4;
-   alb*=.55+.9*rock;
-   float snow=smoothstep(84.,118.,pos.y+rock*42.+N.y*23.-12.*fb(uv*.1));
-   alb=mix(alb,vec3(.72,.77,.84),snow);
+  if(mat==18u||mat==13u||mat==15u){
+   // Seen from both sides at once, so that nothing is drawn out into streaks.
+   vec3 w4=N*N;w4*=w4;float east_=w4.x/(w4.x+w4.z+1e-4),size=mat==18u?1.:3.2;
+   float fine_=1.-smoothstep(70.,260.,d*size);
+   vec3 h=vec3(0.),turn_=vec3(0.);
+   if(east_>.02){vec3 q=crag(vec2(world.z,world.y+.45*world.x)*size,fine_);h+=east_*q;turn_+=east_*vec3(0.,q.y,q.x);}
+   if(east_<.98){vec3 q=crag(vec2(world.x,world.y+.45*world.z)*size,fine_);h+=(1.-east_)*q;turn_+=(1.-east_)*vec3(q.x,q.y,0.);}
+   float before=dot(N,sunDir),far_=mix(1.,.45,smoothstep(150.,700.,d));
+   N=normalize(N-turn_*far_*(mat==18u?.62:.40));
+   facing*=clamp(1.+1.5*(dot(N,sunDir)-before)/max(.25,before),.12,1.9);
+   // Beds of harder and softer stone, tilted a little, and dark cracks.
+   float bed=fb(vec2(world.y*.23*size+.03*world.x*size+2.2*h.z,(world.x+world.z)*.012));
+   alb*=mix(.50,1.32,smoothstep(.22,.92,h.z))*(.84+.34*bed);
+   alb*=mix(vec3(1.),vec3(1.12,1.02,.88),smoothstep(.45,.75,bed));
+   ao=mix(.52,1.,smoothstep(.15,.70,h.z));
+   if(mat==18u){
+    // Grass holds on where it is not too steep, snow where it can lie.
+    float ledge=smoothstep(.34,.62,N.y+.25*(h.z-.5));
+    if(c.g<c.r*1.4)alb=mix(alb,vec3(.060,.105,.048)*(.7+.6*bed),ledge*(1.-smoothstep(34.,66.,world.y+18.*bed))*.85);
+    float snow=smoothstep(70.,112.,pos.y+h.z*30.+N.y*34.-14.*bed)*smoothstep(.10,.34,N.y+.30*(h.z-.4));
+    alb=mix(alb,vec3(.72,.77,.84),snow);ao=mix(ao,1.,.6*snow);
+   }
   }else if(mat==9u){
    // Leaves: clumps with dark gaps, light through the thin outer ones.
    vec3 cell=world*1.9;
    float clump=fb(cell.xz+cell.y*.73),leaf=fb(vec2(world.x+world.z*.62,world.y*1.17+world.z*.55)*5.9);
    float shade=.30+.95*clump*clump+.55*(leaf-.35)*close;
    alb*=max(.10,shade)*mix(vec3(1.),vec3(1.24,1.10,.62),smoothstep(.5,.95,clump)*.7);
+   if(c.g>c.r*1.3)alb*=mix(vec3(1.),vec3(1.55,1.,.52),smoothstep(.62,.82,c.b/max(c.g,.01)));
    ao=.50+.50*smoothstep(-.7,.75,N.y);
    float through=pow(max(dot(v,sunDir),0.),3.);
    facing=facing*.78+(.16+.55*through)*cloudSun*smoothstep(-.25,.35,dot(N,sunDir)+through);
   }else{
    float rock=fb(uv*.42)*.55+fb(uv*2.76)*.45;
    alb*=.62+.68*rock;
+   if(mat==16u&&c.g>c.r*1.02&&c.g>c.b*1.1){
+    // Turf: worn and lush areas, tufts nearby; olive in the mountains.
+    float worn=fb(uv*.055)*.6+fb(uv*.31)*.4,nearby=1.-smoothstep(18.,75.,d),tuft=fb(uv*3.7),blade=fb(uv*vec2(17.,13.));
+    float teal=smoothstep(.62,.80,c.b/c.g);
+    alb*=mix(vec3(1.22,1.10,.80),vec3(.80,.90,.84),worn)*mix(vec3(1.),vec3(1.75,1.0,.50),teal);
+    alb*=1.+.42*(tuft-.5)+nearby*(.85*(blade-.5)+.25*(tuft-.5));
+   }
   }
  }
  if(!real&&mat==17u&&c.r>.9&&c.b<.45){
@@ -1144,7 +1189,8 @@ void main(){
     float nearby=1.-smoothstep(18.,75.,d);
     alb*=mix(vec3(1.34,1.16,.72),vec3(.72,.86,.80),patchy);
     alb*=.88+.42*(tuft-.5)+nearby*(.95*(blade-.5)+.25*(tuft-.5));
-    alb*=.92;
+    alb*=.92; // Mountain turf is olive, not teal.
+    float teal=smoothstep(.62,.80,c.b/max(c.g,.01));alb*=mix(vec3(1.),vec3(1.75,1.06,.50),teal);
    }else{
     // Paving slabs with darker joints; dirt gathers in the joints.
     vec2 pave=world.xz/(wide?vec2(.6,.3):vec2(.9,.6));
