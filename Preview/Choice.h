@@ -46,7 +46,9 @@ public:
   odd=std::abs(seen/result[best]-1.f)>.30f?odd+8:0;
  }
  // Tests and pictures: no measurement, this one.
- void limit(int n){count=n;}
+ // Where pixels can be shaded in pairs, that is also the best first guess, so
+ // the first seconds before the clock has spoken are not the slowest ones.
+ void limit(int n){count=n;if(n>3&&!tries&&!fixed)best=3;}
  void force(int way){done=fixed=true;best=way;}
  bool settled()const{return tries>0||fixed;}
  float cost(int way)const{return result[way];}
@@ -60,7 +62,9 @@ private:
   // stays unless another is clearly better, so that it does not flicker.
   const float needs[ways]={1.f,.96f,.97f,.96f};int pick=0;
   for(int i=1;i<ways;i++)if(result[i]>0&&result[i]<result[pick]*needs[i])pick=i;
-  if(pick!=best&&result[best]>0&&result[pick]>result[best]*.98f)pick=best;
+  // On an empty road the ways cost the same, in traffic they do not: go back
+  // to a dearer one only where it is clearly the faster.
+  if(tries>1&&pick!=best&&result[best]>0&&result[pick]>result[best]*(pick<best?.90f:.98f))pick=best;
   best=pick;
   // Asked for nothing: wait longer before the next time.
   pause=best==before&&tries>1?std::min(pause*2,3600):soon;

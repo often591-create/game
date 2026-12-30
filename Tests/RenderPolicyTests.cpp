@@ -18,6 +18,8 @@ int main(){
   drive(c,900,field);CHECK(c.now()==2&&c.wanted());
   CHECK(drive(c,400,field)==2);
   drive(c,900,town);drive(c,4700,rain);CHECK(c.now()==3);
+  const float empty[4]={11.3f,11.5f,11.4f,11.8f};drive(c,9000,empty);CHECK(c.now()==3);
+  ND::Choice guess;guess.limit(4);CHECK(guess.turn(true,true)==3&&guess.wanted());drive(guess,600,town);CHECK(guess.now()==0);
   ND::Choice none;drive(none,4000,odd);CHECK(none.now()==0&&!(none.cost(0)>0));
   ND::Choice three;three.limit(3);drive(three,900,rain);CHECK(three.now()==2);
   ND::Choice fixed;fixed.force(1);CHECK(drive(fixed,500,field)==1&&fixed.settled());
