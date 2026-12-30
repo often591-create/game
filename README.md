@@ -2,7 +2,11 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.71（開發中，尚未發布）
+## 原生 Vulkan 0.72（開發中，尚未發布）
+
+- 真實重慶：車開進江裡不再被傳送回馬路，會浮在水面繼續開，可自行上岸。
+
+## 原生 Vulkan 0.71
 
 - 修正：更新後第一次開啟、繪圖程式還在編譯時切到別的 app，可能因「沒有回應」被系統關閉。現在編完手上那一個就停，已完成的先存檔，下次接續。
 

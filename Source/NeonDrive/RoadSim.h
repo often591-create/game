@@ -746,7 +746,7 @@ struct Game {
   const auto o=Bends::sample(X,Z,regionX,regionZ);return std::max(-.12f,Wild::ground(X+o.x,Z+o.z,regionX,regionZ,wet));
  }
  // The river carries the car for a moment before it is fished out.
- float afloat(float bed)const{return std::max(bed,-.38f-.38f*std::min(1.6f,sinking));}
+ float afloat(float bed)const{return std::max(bed,-.38f-.10f*std::min(1.f,sinking));}
  // Height of the ground under a point of the straightened world.
  float height(float X,float Z,bool* wet=nullptr)const{
   if(wet)*wet=false;

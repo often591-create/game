@@ -56,7 +56,7 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
    float h[4];bool onRoad=false;soaked=false;
    for(int k=0;k<4;k++){
     const float i=k<2?1.32f:-1.32f,j=k&1?.80f:-.80f;
-    const auto q=c.ground(float(X)+f*i+g*j,float(Z)+g*i-f*j,alt+.25f);h[k]=q.wet?afloat(q.y):q.y;onRoad|=q.edge>=0;soaked|=q.wet;
+    const auto q=c.ground(float(X)+f*i+g*j,float(Z)+g*i-f*j,alt+.25f);h[k]=q.edge<0?std::max(q.y,afloat(q.y)):q.y;onRoad|=q.edge>=0;soaked|=q.wet;
    }
    mean=.25f*(h[0]+h[1]+h[2]+h[3]);grade=(h[0]+h[1]-h[2]-h[3])/5.28f;tilt=(h[1]+h[3]-h[0]-h[2])/3.2f;return onRoad;
   };
@@ -141,7 +141,9 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
   raised=mean;gradeNow=airborne?gradeNow:grade;tiltNow=airborne?0.f:tilt;
   dirt+=((onRoad||airborne||c.covered(float(X),float(Z))!=1?0.f:1.f)-dirt)*std::min(1.f,dt*6.f);
   if(dirt>.01f)body.u-=std::copysign(std::min(std::abs(body.u),std::min(8.5f,.0021f*body.u*body.u)*dirt*dt),body.u);
-  if(soaked&&alt<.2f){sinking+=dt;body.u*=std::exp(-2.2f*dt);}else sinking=0;
+  if(soaked&&alt<.2f){// It floats and drives on like a boat, until the driver finds a way ashore.
+   sinking+=dt;if(frame%5==0&&body.pace()>3.f)burst(x-f*2.f,.05f,z-g*2.f,0xdfeef2,std::min(5,2+int(body.pace()*.2f)));
+   body.u*=std::exp(-(.42f+.018f*std::abs(body.u))*dt);body.w*=std::exp(-1.5f*dt);}else sinking=0;
   sx=X;sz=Z;x=float(sx);z=float(sz);angle=heading;
   // Held against something with the throttle: back out, as elsewhere.
   if(gas&&!brake&&backing<=0){
@@ -153,7 +155,6 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
     if(attempts>=3)realRescue();
    }
   }
-  if(sinking>1.6f)realRescue();
   speed=body.u;(void)touching;(void)steer;
   if(frame%4==0||roadEdge<0){
    int e=-1,k=0;float t=0;
