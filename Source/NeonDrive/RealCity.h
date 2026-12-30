@@ -45,7 +45,7 @@ struct City {
  std::vector<std::vector<Arm>> arms;   // By point; only junctions have any.
  // Buckets of 25 m for driving, tiles of 250 m for drawing.
  static constexpr float Bucket=25.f;int bx=0,bz=0;
- std::vector<std::vector<Seg>> segs;std::vector<std::vector<Wall>> walls;
+ std::vector<std::vector<Seg>> segs;std::vector<std::vector<Wall>> walls;std::vector<std::vector<int>> roofs;
 
  const P3& at(const Edge& e,int k)const{return points[ids[e.first+k]];}
  float X1()const{return x0+(nx-1)*cell;}float Z1()const{return z0+(nz-1)*cell;}
@@ -124,7 +124,7 @@ struct City {
  }
  void index(){
   bx=int((X1()-x0)/Bucket)+1;bz=int((Z1()-z0)/Bucket)+1;
-  segs.assign(size_t(bx)*bz,{});walls.assign(size_t(bx)*bz,{});
+  segs.assign(size_t(bx)*bz,{});walls.assign(size_t(bx)*bz,{});roofs.assign(size_t(bx)*bz,{});
   // The Liberation Monument stands on steps 8.6 m around its middle. The outline
   // in the data is that of the whole place, and nothing visible is there.
   for(const auto& b:buildings)if(b.style()==5&&b.corners>0){
@@ -135,6 +135,12 @@ struct City {
   for(size_t i=0;i<edges.size();i++)for(int k=0;k+1<edges[i].count;k++){
    const auto& a=at(edges[i],k);const auto& b=at(edges[i],k+1);
    spread(segs,Seg{int(i),k},a.x,a.z,b.x,b.z,edges[i].width*.5f+verge(edges[i])+1.f);
+  }
+  for(size_t n=0;n<buildings.size();n++){
+   const auto& b=buildings[n];if(b.corners<3)continue;float x=1e9f,z=1e9f,X=-1e9f,Z=-1e9f;
+   for(int k=0;k<b.corners;k++){const auto& p=corners[b.corner+k];x=std::min(x,p[0]);X=std::max(X,p[0]);z=std::min(z,p[1]);Z=std::max(Z,p[1]);}
+   const int i0=std::clamp(int((x-x0)/Bucket),0,bx-1),i1=std::clamp(int((X-x0)/Bucket),0,bx-1),j0=std::clamp(int((z-z0)/Bucket),0,bz-1),j1=std::clamp(int((Z-z0)/Bucket),0,bz-1);
+   for(int j=j0;j<=j1;j++)for(int i=i0;i<=i1;i++)roofs[size_t(j)*bx+i].push_back(int(n));
   }
   for(const auto& b:buildings)for(int k=0;k<b.corners;k++){
    const auto& p=corners[b.corner+k];const auto& q=corners[b.corner+(k+1)%b.corners];
@@ -175,6 +181,26 @@ struct City {
   return y;
  }
  uint8_t covered(float x,float z)const{return cover[size_t(std::clamp(int((z-z0)/cell+.5f),0,nz-1))*nx+std::clamp(int((x-x0)/cell+.5f),0,nx-1)];}
+ // The highest roof under a wheel at height y, or far down if there is none.
+ float roof(float x,float z,float y)const{
+  float best=-1e9f;
+  for(int n:roofs[bucket(x,z)]){
+   const auto& b=buildings[n];if(b.top>y||b.top<=best)continue;
+   bool in=false;for(int k=0,j=b.corners-1;k<b.corners;j=k++){const auto& p=corners[b.corner+k];const auto& q=corners[b.corner+j];
+    if((p[1]>z)!=(q[1]>z)&&x<(q[0]-p[0])*(z-p[1])/(q[1]-p[1])+p[0])in=!in;}
+   if(in)best=b.top;
+  }
+  return best;
+ }
+ // The underside of the lowest street over a point at height y.
+ float overhead(float x,float z,float y)const{
+  float low=1e9f;
+  for(const auto& s:segs[bucket(x,z)]){
+   const auto& e=edges[s.edge];const auto& a=at(e,s.k);const auto& b=at(e,s.k+1);const float vx=b.x-a.x,vz=b.z-a.z,t=sat(((x-a.x)*vx+(z-a.z)*vz)/std::max(1e-4f,vx*vx+vz*vz)),h=a.y+t*(b.y-a.y);
+   if(h>y+.8f&&h<low&&std::hypot(x-a.x-t*vx,z-a.z-t*vz)<e.width*.5f+verge(e)+1.2f)low=h;
+  }
+  return low-DeckDepth;
+ }
  // What a wheel at height y stands on: the highest surface that is not over
  // the car. That decides between a street and the bridge above it.
  Ground ground(float x,float z,float y,float climb=1.3f)const{
@@ -216,6 +242,9 @@ struct City {
    if(inside>0&&!edges[g.edge].link()&&edges[g.edge].kind<5&&!edges[g.edge].tunnel())g.y+=KerbRise;
    if(!under&&earth>g.y&&earth<=y+climb&&inside>.5f){g.y=earth;terrain(x,z,&gx,&gz);}
   }
+  // The roof of a house carries a car that came from above.
+  const float house=roof(x,z,y+.35f);
+  if(house>g.y+(road?2.5f:.02f)){g.y=house;g.wet=false;g.edge=-1;gx=gz=0;}
   const float n=1.f/std::sqrt(1.f+gx*gx+gz*gz);g.nx=-gx*n;g.ny=n;g.nz=-gz*n;
   return g;
  }

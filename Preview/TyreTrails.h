@@ -32,7 +32,7 @@ struct TyreTrails {
   }
   const auto& b=g.body;
   float bite=0;laid[0]=laid[1]=false;
-  if(g.loose&&g.rolling){
+  if(g.loose&&g.rolling&&!g.airborne){
    bite=ND::sat((b.slipRear-1.15f)*.75f,0.f,1.f)*ND::sat((b.pace()-4.f)/7.f,0.f,1.f);
    if(b.u<13.f)bite=std::max(bite,b.spinning*ND::sat((13.f-b.u)/8.f,0.f,1.f)*.8f*(b.u>.3f));
   }

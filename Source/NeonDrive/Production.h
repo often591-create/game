@@ -870,8 +870,8 @@ inline void pose(const ND::Game& g,const Geometry& car,Emit emit){
   float t=g.meters/wheel.r,ca=std::cos(t),sa=std::sin(t);
   // Front wheels also turn about their own upright axis.
   const float lock=wheel.z>0?g.wheels:0.f,cl=std::cos(lock),sl=std::sin(lock);
-  float hub=0;
-  if(lock!=0){
+  float hub=0;const float fold=g.fold();
+  if(lock!=0||fold>0){
    for(size_t i=wheel.first;i<wheel.last;i++)hub+=car.mesh[i].x;
    hub/=float(std::max<size_t>(1,wheel.last-wheel.first));
   }
@@ -885,6 +885,7 @@ inline void pose(const ND::Game& g,const Geometry& car,Emit emit){
     p.x=hub+a*cl+b*sl;p.z=wheel.z+b*cl-a*sl;
     p.nx=m*cl+p.nz*sl;p.nz=p.nz*cl-m*sl;
    }
+   ND::Game::tuck(fold,hub,wheel.r,p.x,p.y,p.nx,p.ny);
    push(p,false);
   }
  }

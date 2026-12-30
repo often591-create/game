@@ -97,6 +97,36 @@ struct Spray {
    wheel(t.wheel[k],wet,x+side*.80f*c+along*s,z-side*.80f*s+along*c,s,c,side,k<2,across==0?0.f:across+side*.80f,vX,vZ,dt,detail,mine);
   }
  }
+ // Afloat: the bows of the floats part the water, the jet throws it up behind,
+ // and three strips of foam stay on the river.
+ float wakeRun=0,wakeAt=0;struct Tail{float x=0,z=0,a=0;bool on=false;}tail[3];
+ void wake(const ND::Game& g,float x,float z,float a,float dt,float vX,float vZ){
+  const float s=std::sin(a),c=std::cos(a),v=std::hypot(vX,vZ),go=ND::sat((v-1.f)/14.f,0.f,1.f),jet=g.throttle?1.f:.25f;
+  auto put=[&](float r,float f,float y,float out,float up,float on,float life,float size,float dense,Kind kind){add({x+r*c+f*s,y,z-r*s+f*c,vX*on+out*c,up,vZ*on-out*s,0,life,size,dense,kind,0});};
+  wakeAt+=dt*(go*70.f+jet*18.f);
+  for(int k=0;k<12&&wakeAt>=1.f;k++){
+   wakeAt-=1.f;const float side=rng.next()<.5f?-1.f:1.f;
+   if(rng.next()<.55f*go){
+    const float out=side*(.6f+v*roll(.05f,.16f)),up=.4f+v*roll(.03f,.085f),f=roll(-.6f,1.5f);
+    if(rng.next()<.45f)put(side*1.72f,f,.05f,out,up,roll(.45f,.75f),roll(.35f,.6f),roll(.09f,.17f),go*roll(.35f,.7f),Sheet);
+    else put(side*1.70f,f,.05f,out,up*1.3f,roll(.4f,.8f),2.f,roll(.006f,.015f),roll(.5f,1.f),Drop);
+   }else{
+    // The rooster tail.
+    const float r=roll(-.16f,.16f),up=(1.1f+v*roll(.05f,.13f))*jet,back=roll(-.12f,.30f);
+    const float pick=rng.next();
+    if(pick<.35f)put(r,-2.7f,.12f,roll(-.7f,.7f),up,back,roll(.45f,.8f),roll(.12f,.22f),(.25f+.6f*go)*jet,Sheet);
+    else if(pick<.75f)put(r,-2.7f,.14f,roll(-1.1f,1.1f),up*1.25f,back,2.f,roll(.007f,.018f),roll(.5f,1.f)*jet,Drop);
+    else put(r,-3.f,.3f,roll(-.5f,.5f),up*.6f,back,roll(.6f,1.2f),roll(.24f,.42f),go*jet*.55f,Mist);
+   }
+  }
+  for(int k=0;k<3;k++){
+   auto& t=tail[k];const float r=k==2?0.f:k?1.48f:-1.48f,f=k==2?-2.8f:-2.f,X=x+r*c+f*s,Z=z-r*s+f*c,l=std::hypot(X-t.x,Z-t.z);
+   if(!t.on||l>7.f){t={X,Z,0,true};continue;}
+   if(l<.5f)continue;
+   const float now=(k==2?.45f+.55f*jet:.75f)*go;
+   lay({t.x,t.z,X,Z,-(Z-t.z)/l,(X-t.x)/l,t.a,now,0,k==2?4.2f:3.2f,true});t={X,Z,now,true};
+  }
+ }
  // g: the drive, for places on the road. view: the same as drawn.
  void tick(const ND::Game& g,const ND::Game& view,const ND::Wetness& wet,float dt,bool touring){
   if(g.regionX!=rx||g.regionZ!=rz){clear();rx=g.regionX;rz=g.regionZ;}
@@ -124,8 +154,15 @@ struct Spray {
   force*=std::exp(-7.f*dt);
   const float grid=ND::WorldDetail::district(g.x,g.z,g.regionX,g.regionZ)>=0?250.f:1250.f;
   auto crossing=[&](float x,float z){return std::abs(std::remainder(x,grid))<11.f&&std::abs(std::remainder(z,grid))<11.f;};
-  car(own,wet,view.x,view.z,view.angle,crossing(g.x,g.z)||touring?0.f:g.offset,dt,1.f,true);
-  hiss=wet.soak*ND::sat(std::hypot(camX,camZ)/30.f,0.f,1.4f);
+  const bool afloat=g.boat()&&!touring,off=afloat||(g.airborne&&!touring);
+  if(off){
+   // No tyre touches anything.
+   camX=camZ=0;if(own.known&&dt>0&&std::hypot(view.x-own.x,view.z-own.z)<12.f){camX=(view.x-own.x)/dt;camZ=(view.z-own.z)/dt;}
+   for(auto& w:own.wheel)w.on=false;own.x=view.x;own.z=view.z;own.known=true;
+   if(afloat)wake(g,view.x,view.z,view.angle,dt,camX,camZ);
+  }else car(own,wet,view.x,view.z,view.angle,crossing(g.x,g.z)||touring?0.f:g.offset,dt,1.f,true);
+  if(!afloat)for(auto& t:tail)t.on=false;
+  hiss=afloat?ND::sat(std::hypot(camX,camZ)/16.f,0.f,1.f):off?0.f:wet.soak*ND::sat(std::hypot(camX,camZ)/30.f,0.f,1.4f);
   if(wet.soak<.02f&&wet.fill<.02f){for(auto& t:others)t.known=false;return;}
   const float dx=std::sin(g.track),dz=std::cos(g.track);
   for(int i=0;i<view.activeCount();i++){

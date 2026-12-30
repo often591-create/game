@@ -912,10 +912,12 @@ void main(){
  const float street=(wide?2.3:1.)*fract(pc.base.y)/.9*lamps*(1.-(wide?smoothstep(420.,900.,d):smoothstep(160.,320.,d)));
  // Lamp light on whatever stands beside the road: from above, warm, fading
  // above the lantern. Cars pass one pool of light after another.
+ // The flat roof of a house, far above the street lamps.
+ bool crown=REAL&&mat==0u&&N.y>.99&&abs(col.b-1.075*col.r)<.008&&abs(col.g-1.032*col.r)<.008;
  if(!road&&street>0.&&(mat<20u||mat>30u)&&mat!=3u){
   float along=soil||water?11.:abs(mod(world.z+world.x,31.25)-15.625);
   float below=wide&&!real?.9:1.-smoothstep(7.2,9.,world.y);
-  extra+=(REAL?vec3(1.,.82,.63):vec3(1.,.71,.45))*street*((water?0.:soil?1.1-.85*smoothstep(.1,.9,n.x):1.)*below*(.42+.58*max(N.y,0.))*(.24+.95/(1.+.028*along*along))+.05*exp(-max(0.,world.y-8.)*.07));
+  extra+=(REAL?vec3(1.,.82,.63):vec3(1.,.71,.45))*street*((water||crown?0.:soil?1.1-.85*smoothstep(.1,.9,n.x):1.)*below*(.42+.58*max(N.y,0.))*(.24+.95/(1.+.028*along*along))+.05*exp(-max(0.,world.y-8.)*.07));
  }
  if(road){
   float x=n.x,z=n.y;
@@ -1182,6 +1184,16 @@ void main(){
    alb*=1.+.34*(stain-.5)+close*(.16*(fb(facade*2.3)-.5)+.10*(noise(floor(facade*31.))-.5));
    ao=mix(.50,1.,smoothstep(-.05,2.4,world.y));
    if(distance(col,vec3(.204,.282,.333))<.047)alb*=1.+.35*step(.78,fract(world.y*6.))*close;
+  }else if(crown){
+   // A flat roof: sheets of bitumen with lapped seams, worn, patched and
+   // stained where the rain stands.
+   float seen=1.-smoothstep(16.,70.,d),far_=1.-smoothstep(120.,320.,d);
+   vec2 sheet=world.xz/vec2(1.05,7.3);sheet.y+=.37*floor(sheet.x);
+   vec2 j=abs(fract(sheet)-.5);float w=.02+d*.0016;
+   float seam=max(smoothstep(.485-w,.495,j.x),smoothstep(.496-w*.14,.499,j.y)*.8)*seen;
+   float pool=fb(world.xz*.21)*.65+fb(world.xz*.83)*.35,grit=fb(world.xz*21.);
+   alb*=mix(1.,.62+.66*pool,.35+.65*far_)*(1.+seen*(.22*(noise(floor(sheet)+9.)-.5)+.38*(grit-.5)))*(1.-.38*seam);
+   alb*=mix(vec3(1.),vec3(1.10,1.03,.90),smoothstep(.52,.72,pool)*far_);
   }else if(N.y>.9&&world.y<1.8||real&&N.y>.55){
    float patchy=fb(world.xz*.055)*.6+fb(world.xz*.31)*.4;
    if(plant){

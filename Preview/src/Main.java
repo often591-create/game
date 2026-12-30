@@ -35,7 +35,7 @@ static native void leave(boolean on);
   ST_NEXT=64,ST_LANE=65,ST_OFFSET=66,ST_GHOST=67,BENCH_MS=68,BEAM=69,WAIT_MS=70,
   CHAIN=WAIT_MS+26,POWERING=CHAIN+8,
   GEAR=CHAIN+9,GEAR_REFUSED=GEAR+4,GEAR_LIMIT=GEAR+5,GEAR_MANUAL=GEAR+6,
-  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,FAULTS=LOOSE+11,MARKS=LOOSE+12,STRIKES=LOOSE+13,STRIKE_FAR=LOOSE+14,HOPS=LOOSE+15,HOP=LOOSE+16,EVENT=LOOSE+17,STREET=EVENT+20,WAR=STREET+4,METRICS=WAR+4,DAYLIGHT=26,RAINING=27;
+  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,FAULTS=LOOSE+11,MARKS=LOOSE+12,STRIKES=LOOSE+13,STRIKE_FAR=LOOSE+14,HOPS=LOOSE+15,HOP=LOOSE+16,EVENT=LOOSE+17,STREET=EVENT+20,WAR=STREET+4,MODE=WAR+4,METRICS=WAR+5,DAYLIGHT=26,RAINING=27;
  // From GEAR: gear, rpm, upshifts, downshifts, refused requests, limiter, manual.
  // From CHAIN: pending score, multiplier, time left, passes, grade, gain, ended chains, settled score.
  static final int HIDE_GHOST=1<<17,LAMP_SHIFT=18,PANORAMA=1<<20,REFERENCE_TEST=1<<21;
@@ -653,7 +653,11 @@ static native void leave(boolean on);
   // In the real Chongqing the streets have their own names.
   boolean real(){return rx==RealMap.REGION;}
   String zone(){return real()?paper.street((int)s[STREET]).isEmpty()?"渝中半島":paper.street((int)s[STREET]):current.zone(s[21],s[22]);}
+  // The car changes for water and air by itself: 1 afloat, from 2 on in the
+  // air, with the height over the ground added.
   String layers(){
+   if(s[MODE]>=2)return "飛行模式  ·  離地 "+Math.round(s[MODE]-2)+" m  ·  油門爬升，放開滑翔，煞車下降";
+   if(s[MODE]>=1)return "水上模式  ·  噴水推進，開上岸自動收起";
    int under=(int)s[STREET+2],over=(int)s[STREET+3];
    return "海拔 "+Math.round(paper.level+s[STREET+1]/RealMap.TALL)+" m"+(under+over==0?"":"  ·  "+(under>0?"腳下還有 "+under+" 層路":"")+(under>0&&over>0?"，":"")+(over>0?"頭頂還有 "+over+" 層":""));
   }

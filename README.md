@@ -2,7 +2,17 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.72（開發中，尚未發布）
+## 原生 Vulkan 0.73（開發中，尚未發布）
+
+真實重慶裡，車會自己變形。
+
+- **水上模式**：開進江裡，輪子放平收到車底，兩側伸出浮筒，車尾換成會跟著方向盤轉的噴水推進。車身抬高、會隨浪輕晃，轉彎像船一樣先轉頭再改變方向，後面留下三道白浪。開上岸就自動收起。
+- **飛行模式**：從高處衝出去，離地超過 1.5 公尺而且還在往下掉，就展開機翼、尾翼和兩具引擎。油門爬升，放開滑翔，煞車下降，方向盤傾斜轉彎。最高離地約 45 公尺，前方地形升高會先拉起，頭頂有橋會從下面過，快落地時自動放慢下降並收翼放輪。一般的小跳躍不會變形。
+- **屋頂可以降落**：從上方落下的車會停在屋頂上，可以在上面開，再飛出去。
+- 落水時飛行模式會直接接成水上模式。
+- 騰空時不再留下胎痕和水花。
+
+## 原生 Vulkan 0.72
 
 - 真實重慶：車開進江裡不再被傳送回馬路，會浮在水面繼續開，可自行上岸。
 

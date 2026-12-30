@@ -110,6 +110,29 @@ int main(){
   put(3.1f);const int before=g->nearMiss.passes;for(int i=0;i<60;i++)g->step(H,0,false,false,false);CHECK(g->nearMiss.passes>before&&g->nearMiss.pending>0);
   put(0.f);const float held=g->nearMiss.pending;for(int i=0;i<60;i++)g->step(H,0,true,false,false);std::printf("smash %.0f to %.0f, grade %d\n",held,g->nearMiss.pending,g->nearMiss.grade);CHECK(g->nearMiss.grade==NearMiss::Smash&&g->nearMiss.pending>held);
  }
+ // On the river the car becomes a boat, over a drop a glider, and on a roof a car again.
+ {
+  auto fresh=[&](float X,float Z,float a,float u){auto g=std::make_unique<Game>();g->reset();g->cruise=g->loose=true;g->trafficLevel=0;g->regionX=Real::Region;g->regionZ=0;g->realStand(X,Z,a);g->body.u=u;return g;};
+  auto g=fresh(-1400,-1700,.6f,4);CHECK(c.terrain(-1400,-1700)<-1.5f);
+  for(int i=0;i<150;i++)g->step(H,0,true,false,false);
+  CHECK(g->boat()&&g->hull>.99f&&g->fold()>.99f&&g->alt>-.3f&&g->alt<.1f&&g->body.pace()>8);
+  const float way=g->heading;for(int i=0;i<90;i++)g->step(H,1,true,false,false);CHECK(rad(g->heading-way)>.5f&&g->bank>.02f&&g->boat());
+  float top=0;bool ashore=false;for(int i=0;i<60*60&&!ashore;i++){const float d=rad(.6f-g->heading);g->step(H,sat(d*2,-1.f,1.f),true,false,false);top=std::max(top,g->body.pace());ashore=!g->soaked&&g->alt>.5f;}
+  CHECK(ashore&&top<40);for(int i=0;i<90&&!g->airborne;i++)g->step(H,0,false,true,false);CHECK(g->airborne||g->hull==0);
+  // Off a height: wings, a climb with the throttle, a glide without it.
+  g=fresh(-1240,3224,-2.99f,30);g->alt+=25;g->airborne=true;const float from=g->alt;
+  for(int i=0;i<40;i++)g->step(H,0,true,false,false);CHECK(g->gliding&&g->wing>.8f&&g->flights==1&&from-g->alt<6);
+  for(int i=0;i<30;i++)g->step(H,.6f,true,false,false);CHECK(g->bank>.08f&&g->gliding&&g->fall>0);
+  float worst=0;const int hits=g->impacts;int n=0;for(;n<60*40&&g->airborne;n++){worst=std::min(worst,g->fall);g->step(H,0,false,false,false);}
+  CHECK(n<60*40&&worst>-8&&g->impacts-hits<3);for(int i=0;i<90;i++)g->step(H,0,false,true,false);CHECK(g->airborne||(g->wing==0&&(g->soaked||g->fold()==0)));
+  // A small hop leaves the wheels where they are.
+  float px=0,pz=0;for(int i=0;i<40000&&px==0;i++){const float X=-5000.f+i%200*45.f,Z=-2500.f+i/200*28.f;bool flat=c.terrain(X,Z)>1;for(int k=0;k<9&&flat;k++)flat=std::abs(c.ground(X,Z+k*4.f,c.terrain(X,Z)+1).y-c.terrain(X,Z))<.25f;if(flat){px=X;pz=Z;}}
+  CHECK(px!=0);g=fresh(px,pz,0,15);g->alt+=.6f;g->airborne=true;for(int i=0;i<60&&g->airborne;i++)g->step(H,0,true,false,false);CHECK(g->flights==0&&g->wing==0);
+  // Roofs carry it.
+  int on=0,held=0;for(size_t i=0;i<c.buildings.size()&&on<60;i+=97){const auto& b=c.buildings[i];if(b.corners!=4)continue;float X=0,Z=0;for(int k=0;k<4;k++){X+=c.corners[b.corner+k][0]*.25f;Z+=c.corners[b.corner+k][1]*.25f;}
+   if(c.roof(X,Z,b.top+.1f)!=b.top)continue;const auto q=c.ground(X,Z,b.top+.1f);if(q.edge>=0)continue;on++;held+=q.y==b.top;CHECK(c.ground(X,Z,b.top-3).y<b.top-1);}
+  std::printf("roofs: %d of %d carry, flight ended after %.1f s\n",held,on,n*H);CHECK(on>20&&held==on);
+ }
  // Two minutes each with drivers who keep to the road and some who do not.
  double metres=0;int help=0,careful=0,jolts=0;
  for(int seed=0;seed<12;seed++){

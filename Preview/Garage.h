@@ -363,7 +363,7 @@ inline void garageCar(const ND::Game& g,int id,std::vector<ND::V>& out){
  };
  for(size_t i=0;i<m.wheels[0].start;i++)push(m.mesh[i],true);
  const float phase=g.meters/m.b.tyre;
- const float cw=std::cos(phase),sw=std::sin(phase);
+ const float cw=std::cos(phase),sw=std::sin(phase),fold=g.fold();
  for(auto& w:m.wheels){
  const float lock=w.z>0?g.wheels:0.f,cl=std::cos(lock),sl=std::sin(lock);
  float hub=0;for(size_t i=w.start;i<w.end;i++)hub+=m.mesh[i].x;
@@ -376,6 +376,7 @@ inline void garageCar(const ND::Game& g,int id,std::vector<ND::V>& out){
   const float a=p.x-hub,b=p.z-w.z,side=p.nx;
   p.x=hub+a*cl+b*sl;p.z=w.z+b*cl-a*sl;
   p.nx=side*cl+p.nz*sl;p.nz=p.nz*cl-side*sl;
+  ND::Game::tuck(fold,hub,m.b.tyre,p.x,p.y,p.nx,p.ny);
   push(p,false);
  }}
  if(!g.boosting)return;

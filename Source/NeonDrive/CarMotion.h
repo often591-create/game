@@ -56,7 +56,7 @@ struct CarMotion {
   // Springs give a hand's breadth on landing and then the stops hold.
   if(!g.airborne&&lift<up-.11f){lift=up-.11f;liftRate=std::max(liftRate,climb);}
   g.lift=lift;
-  g.slip=0;g.look=view;g.lean=lean+rock;g.dive=dive-nod;g.wheels=b.lock;
+  g.slip=0;g.look=view;g.lean=(lean+rock)*(1.f-g.fold());g.dive=(dive-nod)*(1.f-g.fold());g.wheels=b.lock*(1.f-g.fold());
  }
  void tick(Game& g,float dt,float steer){
   if(g.loose&&g.rolling){freely(g,dt);return;}

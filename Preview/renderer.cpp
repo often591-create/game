@@ -38,6 +38,7 @@ using namespace ND;
 #include "RoadMemory.h"
 #include "Walkers.h"
 #include "WarPaint.h"
+#include "CraftGear.h"
 #include "Toppled.h"
 #include "Storm.h"
 #include "Felled.h"
@@ -104,7 +105,7 @@ static void sportsCar(const Game& g,std::vector<V>& out){
    const float lock=wheel>0?g.wheels:0.f,cl=cosf(lock),sl=sinf(lock);
    auto rim=[&](float x,int i,float r=.398f){
     const float a=s*(x-.965f),b=r*sinf(i*.392699f);
-    return P3{s*.965f+a*cl+b*sl,.398f+r*cosf(i*.392699f),wheel+b*cl-a*sl};
+    P3 p{s*.965f+a*cl+b*sl,.398f+r*cosf(i*.392699f),wheel+b*cl-a*sl};float nx=0,ny=0;ND::Game::tuck(g.fold(),s*.965f,.398f,p.x,p.y,nx,ny);return p;
    };
    for(int i=0;i<16;i++){
     q(rim(.825f,i),rim(1.106f,i),rim(1.106f,i+1),rim(.825f,i+1),0x0d1018);
@@ -199,7 +200,7 @@ struct Renderer {
  Tour tour;
  bool touring=false,restoreCity=false,lastPreview=false;
  std::array<unsigned,Stream::base[3]> slotDrawn{};std::array<std::vector<uint8_t>,Stream::base[1]> levelTags; // Last frame of each tile's memory; levels of its triangles.
- uint32_t lastCast=0;int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;Toppled toppled;std::vector<V> extras;WarPaint::Mount mount;WarPaint::Pressed ownPress;std::array<WarPaint::Pressed,Game::Count> pressed;float barrels=0,barrelRate=0;float realPitch=0,zoomSpeed=0,surge=0,rush=0,punch=0,punchRate=0;int zoomShifts=-1,zoomUps=0;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
+ uint32_t lastCast=0;int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;Toppled toppled;std::vector<V> extras;WarPaint::Mount mount;CraftGear::Fit fit;float burn=0;WarPaint::Pressed ownPress;std::array<WarPaint::Pressed,Game::Count> pressed;float barrels=0,barrelRate=0;float realPitch=0,zoomSpeed=0,surge=0,rush=0,punch=0,punchRate=0;int zoomShifts=-1,zoomUps=0;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
  // The look of the player's car: parts, paint and the lights below it.
  uint32_t paint=0,underglow=0;uint32_t stockPaint[16]{};
  float sinceSaved=0;bool wasMeasured=false;
@@ -1490,6 +1491,14 @@ struct Renderer {
    barrelRate+=((sim.trigger?34.f:0.f)-barrelRate)*std::min(1.f,elapsed*(sim.trigger?9.f:1.6f));barrels=std::fmod(barrels+barrelRate*std::min(elapsed,.05f),6.2831853f);
    WarPaint::arms(view,mount,vertices,view.lift,barrels);
   }
+  if(!preview&&sim.fold()>0){
+   const WarPaint::Frame3 car{view.x,view.lift,view.z,std::sin(view.angle+view.slip),std::cos(view.angle+view.slip)};
+   CraftGear::measure(fit,view.model,vertices,bodyAt,car);
+   burn+=((sim.gliding&&sim.throttle?1.f:sim.wing>0?.22f:0.f)-burn)*std::min(1.f,elapsed*6.f);
+   if(sim.hull>0)CraftGear::floats(vertices,car,fit,sim.hull,sim.coat,sim.body.input);
+   if(sim.wing>0)CraftGear::wings(vertices,car,fit,sim.wing,sim.coat,sim.body.input,burn*sim.wing,view.clock);
+   CraftGear::lean(vertices,bodyAt,car,sim.bank,sim.nose);
+  }else burn=0;
   // Seen, but not part of the traced scene: see Game::flying.
   extras.clear();
   if(!preview){
@@ -1536,7 +1545,7 @@ struct Renderer {
    const auto& c=Real::city();float y=0;
    for(size_t i=from;i<glows.size();i++){
     auto& v=glows[i];const bool flat=v.kind==93||v.kind==85||v.kind==19;
-    if(flat||(i-from)%3==0){y=c.ground(v.x,v.z,view.lift+.6f,2.5f).y;if(std::abs(y-view.lift)>9.f)y=view.lift;}
+    if(flat||(i-from)%3==0){{const auto q=c.ground(v.x,v.z,view.lift+.6f,2.5f);y=q.wet?0.f:q.y;}if(std::abs(y-view.lift)>9.f)y=view.lift;}
     v.y+=y;
    }
   };
@@ -1724,7 +1733,7 @@ struct Renderer {
   }else if(camera==2){
    follow=-1.04f;eyeY=carId==8||carId==9?1.68f:1.24f;shift=-.073f;focal=1.77f-.2f*pace;
   }
-  if(!orbit&&!preview){const float open=(camera==2?.10f:.13f)*rush;focal*=(1.f-open)*(1.f+punch);if(camera!=2)follow+=.55f*rush-2.2f*punch;}
+  if(!orbit&&!preview){const float open=(camera==2?.10f:.13f)*rush;focal*=(1.f-open)*(1.f+punch);if(camera!=2){follow+=.55f*rush-2.2f*punch+2.6f*sim.wing+.9f*sim.hull;eyeY+=.55f*sim.wing;}}
 #ifdef HOST_VIEW
   if(getenv("ZOOMS"))printf("v %.1f gear %d rush %.3f punch %.3f focal %.3f follow %.2f\n",view.speed,view.gearbox.gear,rush,punch,focal,follow);
 #endif
@@ -2047,7 +2056,8 @@ struct Renderer {
    float(race.place),float(race.rivals+1),race.cargo,float(race.medal),race.length>0?race.progress/race.length:0.f,
    race.bronze,race.silver,race.gold,race.finish,
    real?float(sim.around.street):-1.f,sim.alt,float(sim.around.under),float(sim.around.over),
-   float(sim.shots),float(sim.blasts),std::max(0.f,sim.tube),std::max(0.f,sim.stall)};
+   float(sim.shots),float(sim.blasts),std::max(0.f,sim.tube),std::max(0.f,sim.stall),
+   !real?0.f:sim.gliding?2.f+std::max(0.f,sim.clear):sim.hull>.4f?1.f:0.f};
   static_assert(sizeof(data)==tw_neondrive_Main_METRICS*sizeof(float));
   memcpy(stats,data,sizeof(data));
  }

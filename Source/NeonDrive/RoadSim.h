@@ -746,7 +746,7 @@ struct Game {
   const auto o=Bends::sample(X,Z,regionX,regionZ);return std::max(-.12f,Wild::ground(X+o.x,Z+o.z,regionX,regionZ,wet));
  }
  // The river carries the car for a moment before it is fished out.
- float afloat(float bed)const{return std::max(bed,-.38f-.10f*std::min(1.f,sinking));}
+ float afloat(float bed)const{return std::max(bed,-.38f-.10f*std::min(1.f,sinking)+.44f*hull);}
  // Height of the ground under a point of the straightened world.
  float height(float X,float Z,bool* wet=nullptr)const{
   if(wet)*wet=false;
@@ -958,11 +958,12 @@ struct Game {
    if(steer*kerbSide>0)steer*=body.pace()<14.f?0.f:.35f;
    if(body.input*kerbSide>0)body.input*=std::exp(-14.f*dt);
   }
-  body.tick(dt,steer,thrust,stop,hand);
+  const bool lifted=boat()||(real()&&airborne&&gliding);
+  if(lifted)craft(dt,steer,thrust,stop,hand,gas,brake);else body.tick(dt,steer,thrust,stop,hand);
   if(body.pace()<.12f&&!gas&&(thrust==0)){body.u=body.w=body.r=0;}
   parked=std::abs(body.u)<.12f&&!gas;
   // With the wheel let go, a nearly straight car settles onto the road.
-  if(std::abs(steer)<.07f&&body.u>8.f&&std::abs(body.angle())<.08f&&std::abs(offset)<10.f){
+  if(!lifted&&std::abs(steer)<.07f&&body.u>8.f&&std::abs(body.angle())<.08f&&std::abs(offset)<10.f){
    const float astray=rad(track-angle);
    if(std::abs(astray)<.24f)heading+=sat(astray*1.5f,-.16f,.16f)*dt;
   }
