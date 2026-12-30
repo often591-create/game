@@ -94,6 +94,17 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
      }
     }
    }
+   // The flank of a street that lies higher: as solid as a wall.
+   for(int i=-1;i<=1;i++){
+    float nx,nz,deep;if(!c.ledge(float(X)+mx+f*1.22f*i,float(Z)+mz+g*1.22f*i,alt,.98f,nx,nz,deep))continue;
+    mx+=nx*deep;mz+=nz*deep;touching=true;
+    const float into=-((body.u*f+body.w*g)*nx+(body.u*g-body.w*f)*nz);if(into<=0)continue;
+    const float ax=body.u*f+body.w*g+nx*into*1.06f,az=body.u*g-body.w*f+nz*into*1.06f,rub=1.f-.10f*std::min(1.f,into/8.f),side=nx*g-nz*f;
+    body.u=(ax*f+az*g)*rub;body.w=(ax*g-az*f)*rub*.7f;body.r=body.r*.5f+sat(side*1.22f*i*into*.10f,-1.1f,1.1f);
+    if(std::abs(side)>.55f&&body.pace()>1.f)heading=rad(heading+sat((nx*f+nz*g)*side*2.2f,-1.6f,1.6f)*dt);
+    escape=side<0?-1.f:side>0?1.f:escape;
+    if(into>1.8f)knock(into,-nx,-nz,true,false,std::abs(side)>.55f?Corner:Thing{});else if(body.pace()>4.f)scraping=true;
+   }
    X+=mx;Z+=mz;if(mx==0&&mz==0)break;
   }
   f=std::sin(heading);g=std::cos(heading);

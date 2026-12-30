@@ -4,6 +4,9 @@
 #include <android/native_window_jni.h>
 #include <android/log.h>
 #include <chrono>
+#include <atomic>
+#include <mutex>
+#include <thread>
 #include <string>
 #include <array>
 #include <stdexcept>
@@ -485,34 +488,63 @@ struct Renderer {
  }
  // The surfaces, sky and clouds of the real city, made on the first visit.
  struct Dress {VkPipeline pipe{},ray{},road{},solid{},control{},sky{},skyBase{},march{};} spare,pictures[2][3];
- int withMap=0;bool forCity=false,dressedCity=false,cityMade=false;
+ static inline thread_local int withMap=0;static inline thread_local bool forCity=false;bool dressedCity=false,cityMade=false;
  // Two pixels side by side may share one shading result, where the chip can do
  // that. Depth and outlines stay as fine as ever. Zero: it cannot.
  bool pairs=false;
- // The same three, with the town's distant shadows looked up. See Choice.h.
- void pictured(int city){
+ enum class Pass { Surface, RaySurface, Road, Solid, Control, Depth, Glow, Post, PostFast, Sky, SkyBase, SkyCopy, Probe, RayProbe };
+ // Compiling one of these takes the driver up to a second on a phone, and the
+ // real city needs fifteen. They are made by threads of their own: the town's
+ // while the game starts, the real city's behind the first minutes of play, and
+ // kept on disk at once. Whoever drives there earlier waits for the rest only.
+ struct Cut {VkPipeline* out;Pass kind;int map;bool city,march;};
+ std::vector<Cut> cuts;std::vector<std::thread> tailors;
+ std::atomic<size_t> nextCut{0};std::atomic<int> sewing{0};std::atomic<bool> dropCuts{false};
+ void sew(){
+#ifdef __ANDROID__
+  setpriority(PRIO_PROCESS,0,4);
+#endif
+  for(size_t i;!dropCuts&&(i=nextCut++)<cuts.size();){
+   const Cut& c=cuts[i];withMap=c.map;forCity=c.city;
+   try{*c.out=c.march?screenPipeline("cloud.vert.spv","cloud_march.spv",layout,cloudPass.pass):pipeline(c.kind);}
+   catch(const std::exception& e){*c.out=VK_NULL_HANDLE;__android_log_print(ANDROID_LOG_WARN,"NeonDrive","Pipeline unavailable: %s",e.what());}
+  }
+  withMap=0;forCity=false;
+  if(--sewing==0&&!dropCuts)savePipelines();
+ }
+ void startCuts(int hands){nextCut=0;sewing=hands;for(int i=0;i<hands;i++)tailors.emplace_back([this]{sew();});}
+ void endCuts(){for(auto& t:tailors)t.join();tailors.clear();cuts.clear();}
+ void cutPictured(int city){
   if(!sunMap.ready||!rayPipe||!roadPipe||!solidPipe||!duelClock)return;
-  for(withMap=1;withMap<3;withMap++){auto& d=pictures[city][withMap-1];
-  try{d.ray=pipeline(Pass::RaySurface);d.road=pipeline(Pass::Road);d.solid=pipeline(Pass::Solid);}catch(const std::exception& e){
-   __android_log_print(ANDROID_LOG_WARN,"NeonDrive","Sun map pipelines unavailable: %s",e.what());
-   for(auto q:{&d.ray,&d.road,&d.solid}){vkDestroyPipeline(dev,*q,nullptr);*q=VK_NULL_HANDLE;}
-  }}
+  for(int map=1;map<3;map++){auto& d=pictures[city][map-1];
+   cuts.push_back({&d.road,Pass::Road,map,city>0,false});cuts.push_back({&d.solid,Pass::Solid,map,city>0,false});cuts.push_back({&d.ray,Pass::RaySurface,map,city>0,false});}
   // Way 3 differs from way 2 in the walls and pavements only.
-  if(pairs&&pictures[city][1].ray)try{pictures[city][2].solid=pipeline(Pass::Solid);}catch(const std::exception&){pictures[city][2].solid=VK_NULL_HANDLE;}
+  if(pairs)cuts.push_back({&pictures[city][2].solid,Pass::Solid,3,city>0,false});
+ }
+ // A way is drawn with all its parts or not at all.
+ void checkPictured(int city){
+  auto clear=[&](VkPipeline& q){vkDestroyPipeline(dev,q,nullptr);q=VK_NULL_HANDLE;};
+  for(int k=0;k<2;k++){auto& d=pictures[city][k];if(!d.ray||!d.road||!d.solid){clear(d.ray);clear(d.road);clear(d.solid);}}
+  if(!pictures[city][1].ray)clear(pictures[city][2].solid);
   choices[city].limit(pictures[city][2].solid?4:3);
-  withMap=0;
+ }
+ void cutCity(){
+  cuts.push_back({&spare.pipe,Pass::Surface,0,true,false});cuts.push_back({&spare.sky,Pass::Sky,0,true,false});
+  if(rayPipe)cuts.push_back({&spare.ray,Pass::RaySurface,0,true,false});
+  if(roadPipe)cuts.push_back({&spare.road,Pass::Road,0,true,false});
+  if(solidPipe)cuts.push_back({&spare.solid,Pass::Solid,0,true,false});
+  if(cloudPass.march)cuts.push_back({&spare.march,Pass::Sky,0,true,true});
+  cutPictured(1);
  }
  void wearCity(bool city){
   if(city==dressedCity)return;
   if(!cityMade){
+   if(tailors.empty()){cutCity();startCuts(2);}
+   endCuts();checkPictured(1);
+   if(!spare.pipe||!spare.sky||(rayPipe&&!spare.ray)||(roadPipe&&!spare.road)||(solidPipe&&!spare.solid)||(cloudPass.march&&!spare.march))throw std::runtime_error("City pipelines");
+   // Only there when performance is being recorded.
    forCity=true;
-   try{
-    spare.pipe=pipeline(Pass::Surface);spare.sky=pipeline(Pass::Sky);
-    if(rayPipe)spare.ray=pipeline(Pass::RaySurface);if(roadPipe)spare.road=pipeline(Pass::Road);if(solidPipe)spare.solid=pipeline(Pass::Solid);
-    if(controlPipe)spare.control=pipeline(Pass::Control);if(baseSkyPipe)spare.skyBase=pipeline(Pass::SkyBase);
-    if(cloudPass.march)spare.march=screenPipeline("cloud.vert.spv","cloud_march.spv",layout,cloudPass.pass);
-   }catch(...){forCity=false;throw;}
-   pictured(1);
+   try{if(controlPipe)spare.control=pipeline(Pass::Control);if(baseSkyPipe)spare.skyBase=pipeline(Pass::SkyBase);}catch(...){forCity=false;throw;}
    forCity=false;cityMade=true;
    // The characters on the shop signs lie behind the clouds' own numbers.
    static_assert(sizeof(Signs::Glyph)==396*16&&sizeof(CloudPass::View)==48);
@@ -526,7 +558,6 @@ struct Renderer {
   std::swap(spare.sky,skyPipe);std::swap(spare.skyBase,baseSkyPipe);std::swap(spare.march,cloudPass.march);
   dressedCity=city;
  }
- enum class Pass { Surface, RaySurface, Road, Solid, Control, Depth, Glow, Post, PostFast, Sky, SkyBase, SkyCopy, Probe, RayProbe };
  VkPipeline pipeline(Pass kind,bool direct=false){
   const bool post=kind==Pass::Post||kind==Pass::PostFast, glow=kind==Pass::Glow, depthPass=kind==Pass::Depth;
   VkShaderModule vs=shader(post?"post.vert.spv":"street.vert.spv"),fs=depthPass?VK_NULL_HANDLE:shader(kind==Pass::PostFast?"post_fast.spv":post?"post.frag.spv":glow?"traffic.frag.spv":
@@ -839,12 +870,13 @@ struct Renderer {
     __android_log_print(ANDROID_LOG_WARN,"NeonDrive","Optional RT specialization unavailable: %s",e.what());
    }
   }
-  if(rt)pictured(0);
+  if(rt){cutPictured(0);startCuts(3);endCuts();checkPictured(0);}
   skyPipe=pipeline(Pass::Sky);
   // Depth-only rasterization uses the identical vertex shader, viewport, sample count
   // and draw order. No fragment shader, ray query, extra depth image or render pass.
   if(rt){depthOnly=pipeline(Pass::Depth);skyCopy=pipeline(Pass::SkyCopy);}
   savePipelines();
+  cutCity();startCuts(2);
   __android_log_print(ANDROID_LOG_INFO,"NeonDrive","%s RayQuery=%d",model.c_str(),int(rt));
  }
  // Survives a lost surface or a rebuilt renderer while the process lives. A race
@@ -965,7 +997,9 @@ struct Renderer {
    break;
   }
  }
+ std::mutex saving;
  void savePipelines(){
+  std::lock_guard<std::mutex> one(saving);
   size_t n=0;
   if(!pipelineCache||cachePath.empty()||vkGetPipelineCacheData(dev,pipelineCache,&n,nullptr)!=VK_SUCCESS||!n)return;
   std::vector<uint8_t> data(n);
@@ -2043,6 +2077,8 @@ struct Renderer {
   CK(result);
  }
  ~Renderer(){
+  // Not in the middle of one, but without starting another. Keep what is done.
+  dropCuts=true;const bool half=nextCut<cuts.size();endCuts();if(dev&&half)savePipelines();
   if(dev){
    // Work still running may not be destroyed under the GPU. Give it one more
    // wait, then leave the objects behind rather than hang here.

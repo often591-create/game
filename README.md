@@ -2,7 +2,13 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.69（開發中，尚未發布）
+## 原生 Vulkan 0.70（開發中，尚未發布）
+
+- 進入真實重慶不再久等：約十五個繪圖程式改在背景執行緒預先編譯，編完立刻存檔，之後開啟直接讀取。先前是進入時才逐一編譯，而且沒有立即存檔。
+- 首次啟動時的編譯改用多執行緒。
+- 真實重慶穿模：擋土牆不再封住底下的隧道口與穿越的街道；陡坡地形不再戳進隧道；高低並排的道路之間改為實體牆面，車子不會鑽進牆內或沉到路面下。
+
+## 原生 Vulkan 0.69
 
 - 幀數：支援可變著色率的手機一開局就用最省的畫法，不必先慢十秒；之後除非另一種明顯較快，否則不換回。
 - 幀數：最省的畫法中，四十多公尺外的櫥窗倒影與遠車車漆倒影提早淡出。

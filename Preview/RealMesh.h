@@ -77,7 +77,7 @@ inline void house(Painter& p,const City& c,const Building& b,int lod){
   float x=0,z=0;for(int i=0;i<b.corners;i++){x+=at(i,0).x/b.corners;z+=at(i,0).z/b.corners;}
   auto ring=[&](float r0,float y0,float r1,float y1,uint32_t rgb,uint32_t kind=0){for(int i=0;i<8;i++){const float u=.7853982f*(i+.5f),v=u+.7853982f;
    p.quad({x+std::sin(u)*r0,y0,z-std::cos(u)*r0},{x+std::sin(u)*r1,y1,z-std::cos(u)*r1},{x+std::sin(v)*r1,y1,z-std::cos(v)*r1},{x+std::sin(v)*r0,y0,z-std::cos(v)*r0},rgb,kind);}};
-  const float g=b.front;for(int i=0;i<4;i++){const float r=8.6f-i*1.1f;ring(r,g-1.f,r,g+.35f*(i+1),0x9a9a96);ring(r,g+.35f*(i+1),r-1.1f,g+.35f*(i+1),0xa8a8a2);}
+  const float g=b.front;for(int i=0;i<4;i++){const float r=8.6f-i*1.1f;ring(r,g-(i?1.f:6.f),r,g+.35f*(i+1),0x9a9a96);ring(r,g+.35f*(i+1),r-1.1f,g+.35f*(i+1),0xa8a8a2);}
   ring(3.6f,g+1.4f,3.4f,g+4.2f,0xb9b5aa);ring(2.75f,g+4.2f,2.45f,g+21.5f,0xc9c4b6);ring(3.4f,g+4.2f,2.75f,g+4.2f,0xb0aca0);
   ring(2.45f,g+21.5f,3.3f,g+22.4f,0xb9b5aa);ring(3.3f,g+22.4f,3.3f,g+23.2f,0xffc878,3);ring(3.3f,g+23.2f,2.2f,g+23.2f,0xb9b5aa);ring(2.2f,g+23.2f,2.0f,g+26.f,0xc9c4b6);ring(2.0f,g+26.f,.1f,g+27.5f,0x9a968a);
   for(int i=0;i<4;i++){const float u=1.5707963f*i,sx=std::sin(u),sz=-std::cos(u),r=2.52f,h=1.05f;const P3 c0{x+sx*r,g+19.8f,z+sz*r};
@@ -358,8 +358,10 @@ inline void road(Painter& p,const City& c,const Seg& s,int lod){
    if(lod==0&&lifted){if(side>0)p.quad(L(w0,0),R(w0,0),i1,i0,0x8c8e90);else p.quad(i0,i1,R(w0,0),L(w0,0),0x8c8e90);}
    if(lod==0&&!e.bridge()&&!e.tunnel()){// Where the slope falls away, or a lower street was cut into it, a
     // retaining wall reaches down to the ground.
-    auto foot=[&](const P3& q){return -std::clamp(q.y-c.terrain(q.x,q.z)+.4f,.5f,14.f);};
-    const P3 d0=L(w1,foot(L(w1,0))),d1=R(w1,foot(R(w1,0)));if(side>0)p.quad(o0,o1,d1,d0,0x77797a);else p.quad(d0,d1,o1,o0,0x77797a);}
+    const float dx=(b.x-a.x)/std::max(.01f,len),dz=(b.z-a.z)/std::max(.01f,len);const P3 u=L(w1,0),v=R(w1,0);
+    float f0=c.skirt(s.edge,u.x,u.y,u.z,dx,dz),f1=c.skirt(s.edge,v.x,v.y,v.z,dx,dz);
+    for(int i=1,n=int(len/3.f)+1;i<n;i++){const float t=float(i)/n,lim=c.skirt(s.edge,u.x+t*(v.x-u.x),u.y+t*(v.y-u.y),u.z+t*(v.z-u.z),dx,dz),here=f0+t*(f1-f0);if(lim<here-.6f){f0=std::min(f0,lim);f1=std::min(f1,lim);}}
+    const P3 d0=L(w1,-f0),d1=R(w1,-f1);if(side>0)p.quad(o0,o1,d1,d0,0x77797a);else p.quad(d0,d1,o1,o0,0x77797a);}
   }
   P3 r0,r1;
   if((e.bridge()||e.tunnel())&&c.parapet(s.edge,s.k,side,r0,r1)){
@@ -429,6 +431,19 @@ inline void earth(Painter& p,const City& c,int ix,int iz,int lod){
    }
    if(hole)continue;
   }
+  // A steep triangle may still reach down into a tunnel with one corner.
+  auto pokes=[&](const P3& A,const P3& B,const P3& C){
+   if(lod)return false;
+   for(const auto& s:c.segs[c.bucket(x+w*.5f,z+w*.5f)]){
+    const auto& r=c.edges[s.edge];if(!r.tunnel())continue;const P3& q=c.at(r,s.k);const P3& t=c.at(r,s.k+1);const float vx=t.x-q.x,vz=t.z-q.z,l2=std::max(1e-4f,vx*vx+vz*vz);
+    for(int i=0;i<=4;i++)for(int j=0;i+j<=4;j++){
+     const float u=i*.25f,v=j*.25f,o=1-u-v,X=o*A.x+u*B.x+v*C.x,Y=o*A.y+u*B.y+v*C.y,Z=o*A.z+u*B.z+v*C.z,k=((X-q.x)*vx+(Z-q.z)*vz)/l2;
+     if(k<-.15f||k>1.15f)continue;const float y=q.y+sat(k)*(t.y-q.y);
+     if(std::hypot(X-q.x-k*vx,Z-q.z-k*vz)<r.width*.5f+.8f&&Y>y-.1f&&Y<y+5.f)return true;
+    }
+   }
+   return false;
+  };
   // Whatever is neither street nor yard is overgrown in this climate.
   auto lay=[&](const P3& q){
    const float r=roadside(c,q.x,q.z,q.y),h=houseAt(c,q.x,q.z);const bool park=c.covered(q.x,q.z)==1;
@@ -437,7 +452,8 @@ inline void earth(Painter& p,const City& c,int ix,int iz,int lod){
    const float g=sat((std::min(r-(park?1.5f:5.5f),(h-(park?1.f:3.f))*1.6f))/4.f)*(park?1.f:std::max(steep,.75f*far));
    p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,0x525355,g,q.y<2.5f?1.f:0.f,0,36});
   };
-  for(const P3& q:{a,d,e,a,e,b})lay(q);
+  if(!pokes(a,d,e))for(const P3& q:{a,d,e})lay(q);
+  if(!pokes(a,e,b))for(const P3& q:{a,e,b})lay(q);
   if(cover==2||a.y<1||e.y<1)p.quad({a.x,0,a.z},{d.x,0,d.z},{e.x,0,e.z},{b.x,0,b.z},0x3f6b62,12);
  }
 }

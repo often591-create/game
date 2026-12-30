@@ -219,6 +219,43 @@ struct City {
   const float n=1.f/std::sqrt(1.f+gx*gx+gz*gz);g.nx=-gx*n;g.ny=n;g.nz=-gz*n;
   return g;
  }
+ // How far a retaining wall below the edge of a street may reach down at this
+ // point: not into a tunnel, and not across a street that passes beneath.
+ float skirt(int self,float x,float y,float z,float dx,float dz)const{
+  float deep=std::clamp(y-terrain(x,z)+.4f,.5f,14.f);
+  for(const auto& s:segs[bucket(x,z)]){
+   if(s.edge==self)continue;const auto& e=edges[s.edge];const auto& a=at(e,s.k);const auto& b=at(e,s.k+1);
+   const float vx=b.x-a.x,vz=b.z-a.z,l=std::max(.01f,std::hypot(vx,vz)),t=sat(((x-a.x)*vx+(z-a.z)*vz)/(l*l)),h=a.y+t*(b.y-a.y);
+   if(h>y-1.8f)continue;const float out=std::hypot(x-a.x-t*vx,z-a.z-t*vz)-e.width*.5f;
+   if(e.tunnel()){if(out<verge(e)+3.5f)deep=std::min(deep,std::max(.5f,y-h-5.2f));}
+   else if(out<verge(e)+.3f&&std::abs(vx*dx+vz*dz)<.85f*l)deep=.5f;
+  }
+  return deep;
+ }
+ // The flank of a street that lies higher than a car beside it: the way out and
+ // how deep a disc of radius r is in it. Whoever fits below may pass, and so may
+ // everything on a street that crosses underneath.
+ bool ledge(float x,float z,float y,float r,float& nx,float& nz,float& deep)const{
+  deep=0;struct Own {float dx,dz;};Own own[8];int n=0;bool inTunnel=false;float home=0;const auto& list=segs[bucket(x,z)];
+  for(const auto& s:list){
+   const auto& e=edges[s.edge];const auto& a=at(e,s.k);const auto& b=at(e,s.k+1);
+   const float vx=b.x-a.x,vz=b.z-a.z,l=std::max(.01f,std::hypot(vx,vz)),t=sat(((x-a.x)*vx+(z-a.z)*vz)/(l*l)),h=a.y+t*(b.y-a.y);
+   const float off=std::hypot(x-a.x-t*vx,z-a.z-t*vz);if(std::abs(h-y)>1.3f||off>e.width*.5f+verge(e)+.3f)continue;home=std::max(home,e.width*.5f-off);
+   inTunnel|=e.tunnel();if(n<8)own[n++]={vx/l,vz/l};
+  }
+  if(inTunnel)return false;
+  for(const auto& s:list){
+   const auto& e=edges[s.edge];if(e.tunnel())continue;const auto& a=at(e,s.k);const auto& b=at(e,s.k+1);
+   const float vx=b.x-a.x,vz=b.z-a.z,l=std::max(.01f,std::hypot(vx,vz)),t=((x-a.x)*vx+(z-a.z)*vz)/(l*l);if(t<0||t>1)continue;
+   const float h=a.y+t*(b.y-a.y);if(h<y+1.3f||h>y+(e.bridge()?DeckDepth+1.4f:14.f))continue;
+   const float lat=((x-a.x)*vz-(z-a.z)*vx)/l,in=r-(std::abs(lat)-e.width*.5f-verge(e));
+   if(in<=deep||in>2.4f||in<home)continue; // Never off the middle of one's own street.
+   bool below=false;if(h>y+2.2f)for(int i=0;i<n;i++)below|=std::abs(own[i].dx*vx+own[i].dz*vz)<.85f*l;
+   if(below)continue;
+   const float side=lat<0?-1.f:1.f;deep=in;nx=side*vz/l;nz=-side*vx/l;
+  }
+  return deep>0;
+ }
  // The road nearest to a point, preferring the level it is on.
  bool nearest(float x,float y,float z,int& edge,int& k,float& t,float reach=60.f,float steep=2.2f)const{
   float best=1e9f;const int r=int(std::ceil(reach/Bucket));
