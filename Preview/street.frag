@@ -872,7 +872,7 @@ void main(){
 #ifdef RAYS
  if(THRIFT){
   float still=(1.-smoothstep(.0,.02,pool))*(1.-smoothstep(.02,.30,damp))*day;
-  if(road)bend=max(bend,still*smoothstep(16.,30.,d));else if(paint)bend=max(bend,smoothstep(48.,75.,d));
+  if(road)bend=max(bend,still*smoothstep(16.,30.,d));else if(paint)bend=max(bend,smoothstep(36.,60.,d));
  }
 #endif
  vec3 reflected=vec3(0.);
@@ -1020,10 +1020,12 @@ void main(){
   vec3 lit=ambientLight(N,up,sunE)*ao+sunE*facing+vec3(1.,.72,.46)*(.030+.17*exp(-max(world.y,0.)*.16))*lamps;
 #if defined(RAYS) && !defined(REFLECTION_CONTROL)
   // The street, its cars and its neon in the glass across the pavement.
-  if(pc.params.x>.5&&d<72.&&world.y<17.){
+  // With few rays to spare the far panes keep only the sky.
+  const float panes=THRIFT?44.:72.;
+  if(pc.params.x>.5&&d<panes&&world.y<17.){
    vec3 seen;bool glass;
    vec3 tilted=paneTilt(world,N,col,glass);
-   if(glass&&bounce(pos+N*.09,reflect(v,tilted),1u,.045,280.,seen))facedBy=vec4(seen,(1.-smoothstep(48.,72.,d))*(1.-smoothstep(12.,17.,world.y)));
+   if(glass&&bounce(pos+N*.09,reflect(v,tilted),1u,.045,280.,seen))facedBy=vec4(seen,(1.-smoothstep(panes*.62,panes,d))*(1.-smoothstep(12.,17.,world.y)));
   }
 #endif
   spec=pane(world,N,col,v,lit,d);
