@@ -806,7 +806,7 @@ void main(){
  bool paint=mat==4u||mat==5u||mat==7u;
  bool water=mat==12u;
  // Open water has waves. Paddies and canals between the streets lie still.
- bool sea=water&&(wide||pos.y<-.30);
+ bool sea=water&&(wide||pos.y<-.0245);
 #endif
  float wet=0.,grain=0.,chop=0.,pool=0.,bend=0.,damp=0.;vec3 drip=vec3(0.);
  if(road){
@@ -1232,7 +1232,8 @@ void main(){
   // each side and shows the verge, the kerb and the fence.
   float flood=(1.-smoothstep(.30,1.,abs(car.x)/(1.7+.66*range)))*cutoff*smoothstep(.9,6.5,range)*.62;
   float cone=low/(1.+.00062*range*range)+flood/(1.+.0021*range*range)+spot/(1.+.00038*range*range);
-  cone*=lamps*(1.-smoothstep(114.,142.,range));
+  // Under a grey sky they are seen, but do not outshine the day.
+  cone*=lamps*(1.-.62*day)*(1.-smoothstep(114.,142.,range));
   vec3 led=mix(vec3(.80,.90,1.),vec3(1.,.97,.92),min(1.,range*.03));
   extra+=led*cone*(road?4.6+1.8*wet:mix(2.3*(.25+.75*abs(dot(N,vec3(dir.x,0.,dir.y)))),4.4,smoothstep(.6,.95,N.y)));
   mist=led*(cone-flood*.8/(1.+.0021*range*range)*lamps)*(.012+.11*rain)*smoothstep(3.,13.,range);
