@@ -21,8 +21,8 @@ final class Motor {
  private static final float[] BANG={1,.62f,.85f,.60f,.80f,.70f,.80f,1,.45f,.40f,1,.95f,.42f,.80f,1,1};
  private static final float[] TONE={1.08f,1.1f,1.02f,1.12f,1,.92f,1,.82f,.86f,.84f,1.12f,1.06f,1.16f,.94f,1.12f,1.08f};
  // Water is recorded, not generated. See docs/THIRD-PARTY.md.
- private static final String[] WATER={"wetroad","rainfall","splash0","splash1","splash2","splash3","thunder0","thunder1"};
- private static final int WET=ShiftSounds.COUNT,RAIN=WET+1,SPLASH=WET+2,SPLASHES=4,THUNDER=WET+6;
+ private static final String[] WATER={"wetroad","rainfall","splash0","splash1","splash2","splash3","thunder0","thunder1","jetroar","jetwhine"};
+ private static final int WET=ShiftSounds.COUNT,RAIN=WET+1,SPLASH=WET+2,SPLASHES=4,THUNDER=WET+6,JET=WET+8,WHINE=WET+9;
  private boolean requested,closed,preview;
  private volatile boolean allowed=true;
  private long previous,shift,rev,lift;
@@ -32,10 +32,12 @@ final class Motor {
  private int seenUp=-1,seenDown,pull;
  private boolean wasThrottle;
  // Tyre squeal, road noise and scraping run all the time at their own level.
- private static final int[] BEDS={ShiftSounds.SQUEAL,ShiftSounds.ROAD,ShiftSounds.SCRAPE,WET,RAIN};
- private final int[] beds=new int[5];
- private final float[] bedGain=new float[5];
+ private static final int[] BEDS={ShiftSounds.SQUEAL,ShiftSounds.ROAD,ShiftSounds.SCRAPE,WET,RAIN,JET,WHINE};
+ private final int[] beds=new int[7];
+ private final float[] bedGain=new float[7];
  private int seenHits=-1;
+ // In the air: how much of the sound is the jet's, and how far its turbine has run up.
+ private float jet,spool;
  private float splashAgo=9,deepest;
  private boolean in;
  private int seenHops=-1;
@@ -59,15 +61,22 @@ final class Motor {
   if(beds[k]==0)beds[k]=pool.play(shots[BEDS[k]],bedGain[k],bedGain[k],2,-1,pitch);
   else{pool.setRate(beds[k],Math.max(.5f,Math.min(2,pitch)));pool.setVolume(beds[k],bedGain[k],bedGain[k]);}
  }
- private void surroundings(float[] s,boolean showing,float dt){
+ private void surroundings(float[] s,boolean showing,boolean throttle,boolean brake,float dt){
   boolean loose=!showing&&s[Main.LOOSE]>0;
   float kmh=showing?0:Math.abs(s[2]),fast=Math.min(1.6f,kmh/150),squeal=loose?s[Main.TYRES]:0;
+  boolean flying=!showing&&s[Main.MODE]>=2;
+  jet+=((flying?1:0)-jet)*Math.min(1,dt*(flying?3.2f:4.5f));if(jet<.004f&&!flying)jet=0;
+  // A turbine takes its time: up in a second or two, down more slowly.
+  float push=flying?throttle?1:brake?.18f:.46f:0;spool+=(push-spool)*Math.min(1,dt*(push>spool?1.7f:.9f));
+  float rush=Math.min(1,kmh/900),ground=1-jet;
+  bed(5,jet*(.20f+.48f*spool+.16f*rush),.74f+.34f*spool+.16f*rush,dt);
+  bed(6,jet*(.07f+.13f*spool),.66f+.52f*spool+.10f*rush,dt);
   bed(0,squeal*.52f,.88f+.20f*Math.min(1,kmh/130)+.10f*squeal,dt);
-  bed(1,kmh<4?0:.05f*Math.min(1,kmh/40)+.15f*fast*fast,.62f+.62f*fast,dt);
+  bed(1,kmh<4?0:ground*(.05f*Math.min(1,kmh/40)+.15f*fast*fast),.62f+.62f*fast,dt);
   bed(2,loose?s[Main.SCRAPING]*.42f*Math.min(1,kmh/60):0,.85f+.3f*Math.min(1,kmh/120),dt);
   float film=showing?0:s[Main.WET_ROAD],water=showing?0:s[Main.SPLASH];
   // The tread on a wet road, a touch fuller while the wheels are in a puddle.
-  bed(3,film*.34f+water*.12f,.86f+.24f*Math.min(1,kmh/150),dt);
+  bed(3,ground*film*.34f+water*.12f,.86f+.24f*Math.min(1,kmh/150),dt);
   bed(4,showing?0:s[Main.RAINING]*.42f,1,dt);
   // One puddle is one splash. The second axle and the next small dip belong
   // to it, unless the water there is clearly deeper.
@@ -198,15 +207,17 @@ final class Motor {
    requested=true;allowed=audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
   }
   if(!allowed)return;
-  surroundings(state,showing,dt);weapons(state,showing,dt);
+  surroundings(state,showing,throttle,brake,dt);weapons(state,showing,dt);
   float desired=Math.max(.5f,Math.min(2,(.55f+1.30f*fraction)*PITCH[car]));
   float volume=showing?.15f+load*.38f:.13f+load*.21f+(throttle?.24f:0);
   if(brake&&!showing)volume*=.66f;
+  volume*=1-jet; // Off the ground the car's own engine falls silent, and so do its gears.
+  if(jet>.3f){up=down=false;wasThrottle=false;}
   long after=now-shift;
   if(!showing&&up)changeUp(car,load,throttle);
   if(!showing&&down)changeDown(car,load);
   // Lifting off at high revs crackles, but not again and again.
-  if(!showing&&wasThrottle&&!throttle&&load>.62f&&after>400&&now-lift>2500){
+  if(!showing&&wasThrottle&&!throttle&&jet==0&&load>.62f&&after>400&&now-lift>2500){
    lift=now;shot(ShiftSounds.BURBLE+random.nextInt(3),BANG[car]*load*.55f,TONE[car]);
    if(STYLE[car]==1)shot(ShiftSounds.VALVE,.22f+.25f*load,1);
   }
@@ -215,7 +226,7 @@ final class Motor {
   int cut=STYLE[car]==2?170:STYLE[car]==1?110:80;
   boolean changing=!showing&&after<260;
   if(!showing&&pull>0&&after<cut)volume*=.22f;
-  else if(!showing&&pull<0&&after<190)volume=Math.max(volume,.20f+.30f*load);
+  else if(!showing&&pull<0&&after<190)volume=Math.max(volume,(.20f+.30f*load)*(1-jet));
   if(!showing&&state[at+5]>0&&now/42%2==0)volume*=.35f;
   rate+=(desired-rate)*Math.min(1,dt*(showing?12:34));
   gain+=(volume-gain)*Math.min(1,dt*(changing||!showing&&state[at+5]>0?55:14));

@@ -128,12 +128,20 @@ int main(){
   if(g->gliding){g->climb=0;for(int i=0;i<60;i++)g->step(H,0,true,false,false);const float hold=g->alt;for(int i=0;i<180;i++)g->step(H,0,i<90,false,false);CHECK(!g->gliding||(std::abs(g->alt-hold)<4&&g->body.pace()>20));}
   g->climb=-1;
   float worst=0;const int hits=g->impacts;int n=0;for(;n<60*40&&g->airborne;n++){worst=std::min(worst,g->fall);g->step(H,0,false,false,false);}
-  // High up it may come down three times as fast, near the ground no faster than ever.
-  CHECK(n<60*40&&worst>-46&&g->impacts-hits<3);for(int i=0;i<90;i++)g->step(H,0,false,true,false);CHECK(g->airborne||(g->wing==0&&(g->soaked||g->fold()==0)));
+  // High up it comes down fast, near the ground gently.
+  CHECK(n<60*40&&worst>-170&&g->impacts-hits<3);for(int i=0;i<90;i++)g->step(H,0,false,true,false);CHECK(g->airborne||(g->wing==0&&(g->soaked||g->fold()==0)));
   // There is no ceiling, and from up there it still lands in one piece.
   {auto h=fresh(-1240,3224,-2.99f,40);h->alt+=60;h->airborne=true;h->climb=1;float deep=0,last=0;for(int i=0;i<60*70;i++){h->step(H,.25f,true,false,false);h->climb=1;}CHECK(h->gliding&&h->high>1000);
    const float peak=h->high;const int was=h->impacts;int k=0;for(;k<60*150&&h->airborne;k++){h->climb=-1;h->step(H,.15f,k%2==0,false,false);deep=std::min(deep,h->fall);last=h->airborne?h->fall:last;}
-   std::printf("from %.0f m down in %.0f s, fastest %.0f, at the ground %.1f, hits %d\n",peak,k*H,deep,last,h->impacts-was);CHECK(k<60*150&&last>-8&&h->impacts-was<3);}
+   std::printf("from %.0f m down in %.0f s, fastest %.0f, at the ground %.1f, hits %d\n",peak,k*H,deep,last,h->impacts-was);CHECK(k<60*150&&last>-18&& /* down a slope it sinks with the slope */h->impacts-was<3);}
+  // Down stays down: after the touch nothing but the key for up lifts it again.
+  {int landed=0,again=0;for(int s=0;s<40;s++){Rng r{uint32_t(s*7919+13)};auto h=fresh(c.x0+(c.X1()-c.x0)*(.2f+.6f*r.next()),c.z0+(c.Z1()-c.z0)*(.2f+.6f*r.next()),r.next()*6.28f,90);h->alt+=90;h->airborne=true;for(int i=0;i<60*30&&(i<30||h->airborne);i++){h->climb=i<30?0:-1;h->step(H,0,false,false,false);}
+    if(h->airborne)continue;landed++;bool up=false;for(int i=0;i<60*4;i++){h->climb=0;h->step(H,0,false,false,false);up|=h->gliding;}again+=up;}
+   std::printf("landed %d of 40, took off by itself %d\n",landed,again);CHECK(landed>30&&again<=2);}
+  // The autopilot finds its way between places, and lets go when it is there.
+  {int there=0,hits=0;for(int s=0;s<5;s++){const auto& a=c.places[s*4];auto h=std::make_unique<Game>();h->reset();h->cruise=h->loose=true;h->trafficLevel=0;h->regionX=Real::Region;h->regionZ=0;h->realPlace(a[0],a[1],a[2]);h->pilotStart((s*4+7)%int(c.places.size()));
+    for(int i=0;i<60*60*30&&h->automatic;i++)h->pilot(H,false,false);there+=h->arrivals;hits+=h->impacts;}
+   std::printf("autopilot: %d of 5 there, %d touches\n",there,hits);CHECK(there==5&&hits<20);}
   // A small hop leaves the wheels where they are.
   float px=0,pz=0;for(int i=0;i<40000&&px==0;i++){const float X=-5000.f+i%200*45.f,Z=-2500.f+i/200*28.f;bool flat=c.terrain(X,Z)>1;for(int k=0;k<9&&flat;k++)flat=std::abs(c.ground(X,Z+k*4.f,c.terrain(X,Z)+1).y-c.terrain(X,Z))<.25f;if(flat){px=X;pz=Z;}}
   CHECK(px!=0);g=fresh(px,pz,0,15);g->alt+=.6f;g->airborne=true;for(int i=0;i<60&&g->airborne;i++)g->step(H,0,true,false,false);CHECK(g->flights==0&&g->wing==0);
@@ -179,7 +187,7 @@ int main(){
    const float x=g->x,z=g->z,y=g->alt;const int was=g->rescued;const float body=g->lift;g->step(H,s,gas,br,false);m.tick(*g,H,s);
    {const float v=(g->lift-body)/H;if(road&&i>30&&g->rescued==was)jolts+=std::abs(v-rise)>.9f;rise=v;}
    CHECK(std::isfinite(g->x+g->z+g->alt+g->body.u+g->lift+g->lean+g->dive));CHECK(g->real());
-   if(g->rescued==was){const float q=std::hypot(g->x-x,g->z-z);metres+=q;CHECK(q<4&&std::abs(g->alt-y)<4);}
+   if(g->rescued==was){const float q=std::hypot(g->x-x,g->z-z);metres+=q;CHECK(q<5&&std::abs(g->alt-y)<5);}
   }
   (road?careful:help)+=g->rescued;
  }

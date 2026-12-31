@@ -78,3 +78,5 @@ and `thunder0.wav`, `thunder1.wav` were cut, filtered, layered and looped for th
 | [Boat](https://freesound.org/people/Falcet/sounds/439365/) (edited) | Falcet | CC0 |
 | [Storm](https://freesound.org/people/digifishmusic/sounds/41739/) (edited) | Digifish music | [CC BY](https://creativecommons.org/licenses/by/4.0/) |
 | [Stream](https://freesound.org/people/gluckose/sounds/333987/) | gluckose | CC0 |
+
+`jetroar.wav` and `jetwhine.wav` are not recordings; `Tests/Tools/jet_sounds.py` makes them.

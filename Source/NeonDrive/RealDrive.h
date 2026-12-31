@@ -16,6 +16,10 @@
  }
  bool boat()const{return real()&&hull>.35f&&soaked&&!airborne;}
  void stow(){hull=wing=airTime=clear=bank=nose=0;gliding=false;}
+ float settled=9; // Seconds since the wheels came down from a flight.
+ float hurdle=0,hurdles[3]={};
+ float soar()const{const auto c=profile();return sat(1.75f*parts.reach()*std::max(c.top,c.boostedTop),236.f,278.f);}
+ static constexpr float BackHold=.22f,BackTop=13.3f; // Reverse: seconds on the brake before it engages, and its top, just under 50 km/h.
  // Without tyres on the ground the nose turns first and the path follows.
  void craft(float dt,float steer,float thrust,float stop,bool hand,bool gas,bool brake){
   auto& b=body;const bool air=airborne;b.sliding=false;b.side=b.depth=b.swing=b.held=b.calm=0;
@@ -25,13 +29,17 @@
   if(air){
    rate=.80f-.28f*sat((v-20.f)/40.f);
    // The engine pulls towards a cruising speed. Going down gains some of it.
-   if(brake)b.u-=(v>15.f?6.5f:0.f)*dt;
-   else if(gas)b.u+=(v<50.f?7.5f*(1.f-v/58.f):-.0035f*v*v)*dt;
-   else b.u+=sat((29.f-v)*.30f,-3.5f,5.f)*dt; // Left alone the engines keep it going.
+   // In the air every car is faster than any is on the road: 800 to 1000 km/h.
+   const float top=soar(),q=v/top;
+   if(brake)b.u-=(v>15.f?7.f+.0009f*v*v:0.f)*dt;
+   else if(gas)b.u+=(q<1.f?30.f*(1.f-q*q*q):(top-v)*.5f)*dt;
+   else b.u+=(v>45.f?-std::min((v-45.f)*.5f,2.5f+.0005f*v*v):std::min(5.f,(45.f-v)*.3f))*dt; // Left alone the engines keep it going.
+   // On the way down it slows by itself, so that it can be set on a street.
+   if(climb<0){const float calm=26.f+1.9f*std::max(0.f,clear);if(v>calm)b.u-=std::min((v-calm)*1.4f,48.f)*dt;}
    if(fall<0)b.u-=fall*.16f*dt;
   }else{
    rate=(hand?1.35f:1.f)*sat(v/6.f)*(1.f-.38f*sat((v-8.f)/22.f))*(b.u<-.3f?-1.f:1.f);
-   b.u+=sat(thrust,-4.f,8.5f)*dt;
+   b.u+=sat(thrust,-6.f,8.5f)*dt;
    if(stop>0)b.u-=std::copysign(std::min(v,std::min(stop,5.f)*dt),b.u);
   }
   b.r+=(b.input*rate-b.r)*std::min(1.f,(air?3.2f:2.5f)*dt);
@@ -102,7 +110,7 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
    // The hill pulls. A car standing on its brakes stays,
    const float pull=9.81f*gradeNow/std::sqrt(1.f+gradeNow*gradeNow);
    // unless the pedal is held long enough to have selected reverse.
-   if(!(body.pace()<.5f&&!gas&&!(brake&&brakeTime>=.35f)))body.u-=sat(pull,-4.5f,4.5f)*dt;
+   if(!(body.pace()<.5f&&!gas&&!(brake&&brakeTime>=BackHold)))body.u-=sat(pull,-4.5f,4.5f)*dt;
    else body.u=body.w=0;
    if(body.pace()>1.f)body.w-=sat(9.81f*tiltNow,-2.5f,2.5f)*dt;
   }
@@ -167,23 +175,35 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
   if(airborne){
    airTime+=dt;clear=alt-mean;
    // A hop is a hop. With room under the car and time to fall, it flies.
-   if(!gliding&&airTime>.22f&&clear>1.5f&&body.pace()>7.f){gliding=true;flights++;airTime=.22f;}
+   if(!gliding&&airTime>.22f&&clear>(climb<0?6.f:settled<4.f&&climb<=0?4.f:1.5f)&&body.pace()>7.f){gliding=true;flights++;airTime=.22f;}
    if(gliding){
     const float v=std::abs(body.u),carry=sat((v-8.f)/12.f)*sat((airTime-.22f)/.45f);
     high=alt-std::max(c.terrain(float(X),float(Z)),-.38f);
     // It holds its height. Up and down have keys of their own.
     // There is no ceiling. The higher it is, the faster it climbs and comes down.
-    const float eager=1.f+2.f*sat((high-120.f)/500.f);
-    float want=climb>0?15.f*eager*sat((v-9.f)/9.f):climb<0?-15.f*eager:brake?-5.f:0.f;
+    const float swift=std::min(32.f*(1.f+1.2f*sat((high-120.f)/500.f)+.012f*std::max(0.f,v-55.f)),14.f+.72f*v);
+    // How steeply it has to rise to clear the ground on the way, by this much.
+    auto rise=[&](float room){float most=0;for(float t:{.2f,.4f,.7f,1.1f,1.6f,2.2f}){if(v<70.f&&t>1.2f)break;const float over=c.terrain(float(X)+f*v*t,float(Z)+g*v*t)+room-alt;most=std::max(most,over*1.4f/std::max(.35f,t));}// Too fast to steer around a tower one sees late: it goes over instead.
+     if(v>100.f){if(frame%4==0||hurdle<0){hurdle=0;const float side=float(frame/4%3-1)*3.f;for(float d=8;d<v*2.3f;d+=13.f){const float px=float(X)+f*d+g*side,pz=float(Z)+g*d-f*side;for(int b:c.roofs[c.bucket(px,pz)]){const auto& h=c.buildings[b];if(h.top>alt-3.f&&h.base<alt+8.f&&c.inside(h,px,pz))hurdle=std::max(hurdle,(h.top+5.f-alt)*1.35f/std::max(.3f,d/v-.25f));}}hurdles[frame/4%3]=hurdle;}most=std::max({most,hurdles[0],hurdles[1],hurdles[2]});}
+     else hurdles[0]=hurdles[1]=hurdles[2]=0;
+     return std::min(most,std::max(13.f,(v>100.f?.95f:.7f)*v));};
+    float need=0;
+    float want=climb>0?swift*sat((v-9.f)/9.f):climb<0?-swift:brake?-5.f:0.f;
     // Going down it flares: slower the nearer the ground, and never into a slope.
-    if(climb<0){want=std::max(want,-2.6f-1.5f*std::max(0.f,clear));const float t=.8f*v,over=std::max(c.terrain(float(X)+f*t,float(Z)+g*t),c.terrain(float(X)+f*t*.5f,float(Z)+g*t*.5f))+.8f-alt;if(over>0)want=std::max(want,std::min(13.f,over*1.6f));}
+    if(climb<0){want=std::max(want,-2.6f-1.5f*std::max(0.f,clear));
+     // Close to the ground it comes down along it, up hill and down, instead of
+     // being pushed up by every rise ahead. Higher up it looks further.
+     if(clear<30.f){
+      const auto below=[&](float t){return std::max(-.38f,c.ground(float(X)+f*v*t,float(Z)+g*v*t,alt+.25f).y);};
+      const float slope=sat((below(.30f)-below(.0f))/.30f,-.45f*v,.45f*v);want=slope-(1.6f+1.15f*std::max(0.f,clear));need=slope>0?slope:0.f;
+     }else{need=rise(.8f);if(need>0)want=std::max(want,need);}}
     // Rising ground ahead: up in time, as long as the engine pulls.
-    if(climb>=0){const float t=1.1f*v,over=std::max(c.terrain(float(X)+f*t,float(Z)+g*t),c.terrain(float(X)+f*t*.5f,float(Z)+g*t*.5f))+5.f-alt;if(over>0)want=std::max(want,std::min(13.f,over*1.3f));}
+    if(climb>=0){need=rise(5.f);if(need>0)want=std::max(want,need);}
     // A street overhead: it passes below.
-    const float lid=std::min(c.overhead(float(X),float(Z),alt),c.overhead(float(X)+f*v*.35f,float(Z)+g*v*.35f,alt))-2.1f-alt;
+    float lid=c.overhead(float(X),float(Z),alt);for(float t:{.15f,.35f,.6f})lid=std::min(lid,c.overhead(float(X)+f*v*t,float(Z)+g*v*t,alt));lid-=2.1f+alt;
     if(lid<8.f)want=std::min(want,lid*1.6f);if(lid<.3f&&fall>0)fall*=std::exp(-14.f*dt);
-    want=std::max(want,-(1.3f+clear*.85f)); // It rounds out above the ground.
-    fall+=(want-fall)*std::min(1.f,2.6f*carry*dt)-9.81f*(1.f-carry)*dt;
+    if(!(climb<0&&clear<30.f))want=std::max(want,-(1.3f+clear*.85f)); // It rounds out above the ground.
+    fall+=(want-fall)*std::min(1.f,(need>8.f?v>100.f?9.f:5.5f:climb?3.8f:2.6f)*carry*dt)-9.81f*(1.f-carry)*dt;
    }else fall-=9.81f*dt;
    alt+=fall*dt;
    if(alt<=mean){
@@ -193,11 +213,17 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
     if(meet>2.f){hops++;hop=std::min(1.f,meet/9.f);}
     if(soaked&&fall<-(gliding?6.f:2.f)){body.u*=.45f;}
     else if(meet>(gliding?17.f:9.f))knock(std::min(12.f,meet*.6f),0,0);
+    if(gliding)settled=0;
     alt=mean;airborne=gliding=false;airTime=clear=0;fall=along;
    }
   }else{
    airTime=clear=0;
-   const float free_=alt+fall*dt-4.905f*dt*dt;
+   const float free_=alt+fall*dt-4.905f*dt*dt;settled+=dt;
+   // Just landed, it stays down: the wheels keep to every crest and dip until
+   // the speed is off, or the player asks for height.
+   const bool stick=settled<4.f&&climb<=0&&alt-mean<1.1f&&alt-mean>-.6f;if(climb>0)settled=9;
+   if(stick&&!gas)body.u-=std::copysign(std::min(std::abs(body.u),(brake?6.f:11.f)*sat((std::abs(body.u)-14.f)/8.f)*dt),body.u);
+   if(stick){fall=sat((mean-alt)/dt,-24.f,24.f)*.25f+.75f*fall;alt=mean;}else
    // Over a crest the road can fall away faster than the car does.
    if(mean<free_-.012f&&body.pace()>7.f&&alt-mean>.004f&&fall>-20.f&&fall-(mean-alt)/dt>1.5f){airborne=true;fall-=9.81f*dt;alt+=fall*dt;}
    else if(alt-mean>.30f){airborne=true;fall=std::min(0.f,fall);}
@@ -333,6 +359,8 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
     };
     for(int j=0;j<slots;j++)if(j!=i&&!cars[j].type)see(cars[j].x,cars[j].y,cars[j].z,cars[j].speed,cars[j].dir,false);
     if(!ghost)see(x,alt,z,body.pace(),heading,true);
+    // To the autopilot the others give way where the streets cross.
+    if(!ghost&&automatic&&std::abs(alt-e.y)<3.f&&std::abs(std::cos(heading-e.dir))<.92f){const float rx=x-e.x,rz=z-e.z,on=rx*u+rz*v;if(on>1.f&&on<26.f&&std::abs(rx*v-rz*u)<4.f+.55f*body.pace())limit=std::min(limit,std::max(0.f,on-8.5f)*.6f);}
     // Slow down for the bend that comes.
     Entity probe=e;probe.along+=4.f+e.speed*.9f;probe.hp=0;realPut(probe);
     limit=std::min(limit,16.f/(1.f+7.f*std::abs(rad(probe.dir-e.dir))));

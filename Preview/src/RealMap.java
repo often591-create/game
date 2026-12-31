@@ -14,15 +14,16 @@ import java.nio.charset.StandardCharsets;
 
 // The real cities as paper maps: streets, rivers and the places to start.
 final class RealMap extends Board {
- static final long REGION=7000000;
+ static final long REGION=7000000;static final int DRIVE=1000; // Added to a choice that is to be driven to.
+ private boolean onIt;
  static final String CREDIT="© OpenStreetMap contributors · Overture · Copernicus DEM";
  // Same order as Real::Places in RealCity.h.
  static final String[] PLACE={"洪崖洞","千廝門大橋","解放碑","朝天門","東水門大橋","重慶大劇院","人民大禮堂","長江濱江路","黃花園大橋","解放碑地下環道","菜園壩大橋下層","輕軌高架","長江索道",
-  "觀音橋","朝天門大橋","菜園壩長江大橋","鵝公岩大橋","南濱路","南坪","李子壩","楊家坪","鴻恩寺","南山","紅岩村大橋"};
+  "觀音橋","朝天門大橋","菜園壩長江大橋","鵝公岩大橋","南濱路","南坪","李子壩","楊家坪","鴻恩寺","南山","紅岩村大橋","螺旋匝道"};
  static final String[] NOTE={"懸崖上的十二層燈火","開上橋，回頭看洪崖洞","鐘樓就在前面的廣場","兩條江在這裡會合","從南岸看渝中半島","江北嘴，對岸是朝天門","三層圓頂的老禮堂","沿著長江的夜路","嘉陵江上的老橋","地底下還有一圈路","輕軌 3 號線就在旁邊跑","2 號線從頭頂開過去","抬頭看紅色纜車過江",
-  "江北最熱鬧的商圈","長江上的大拱橋","紅色拱橋，橋下跑輕軌","通往南岸的懸索橋","沿著南岸江邊一路開","南岸的高樓群","貼著嘉陵江的山路","西南邊的老商圈","江北的山坡路","盤山公路，起飛的好地方","嘉陵江上游的新橋"};
+  "江北最熱鬧的商圈","長江上的大拱橋","紅色拱橋，橋下跑輕軌","通往南岸的懸索橋","沿著南岸江邊一路開","南岸的高樓群","貼著嘉陵江的山路","西南邊的老商圈","江北的山坡路","盤山公路，起飛的好地方","嘉陵江上游的新橋","一圈一圈繞下山，接南濱路"};
  private static final float[][] AT={{-237,810},{-171,1110},{-372,288},{700,1250},{1000,347},{31,1688},{-2617,761},{763,742},{-1363,1427},{-854,114},{-2895,-940},{-2073,1230},{700,63},
-  {-4704,2126},{165,3447},{-2887,-757},{-4870,-3820},{-4354,-2763},{-1286,-2882},{-5778,-686},{-5945,-5763},{-6526,2108},{5452,401},{-8450,276}};
+  {-4704,2126},{165,3447},{-2887,-757},{-4870,-3820},{-4354,-2763},{-1286,-2882},{-5778,-686},{-5945,-5763},{-6526,2108},{5452,401},{-8450,276},{814,-1123}};
  // The drive is stretched, see Wide and Tall in RealCity.h.
  static final float WIDE=2,TALL=1.3f;
  private static final float M=4; // Metres in one pixel of the drawn map.
@@ -122,7 +123,7 @@ final class RealMap extends Board {
  private float tabY(int i){return 8+i/per*30;}
  private String tab(Towns.Town t){return t.percent>=0?t.name+" "+t.percent+"%":towns.here(t)?t.name:t.name+"  ↓"+Math.max(1,t.size>>20)+"MB";}
  void page(Canvas c,float W,float H,boolean here,float x,float z,float turn){
-  c.drawColor(0xee060d19);place(W,H);Sheet s=show;
+  c.drawColor(0xee060d19);place(W,H);Sheet s=show;onIt=here&&drive!=null&&s!=null&&drive.id==s.id;
   int n=0;boolean home=s==null||s.id==0;button(c,"重慶",tabX(0),tabY(0),TAB-6,27,home?PICK:CARD,home?GOLD:WHITE);
   for(Towns.Town t:towns.list){n++;boolean on=s!=null&&s.id==t.id;float a=tabX(n),b=tabY(n);
    box(c,a,b,TAB-6,27,on?PICK:CARD,9);if(t.percent>=0)box(c,a,b+23,(TAB-6)*t.percent/100f,4,MINT,2);
@@ -146,7 +147,8 @@ final class RealMap extends Board {
    word(c,(i+1)+"  "+s.place[i],r+9,y+row()/2+3,11.5f,on?GOLD:WHITE,true,L);}
   if(s.place.length>PAGE)button(c,"更多地點  "+(first/PAGE+1)+" / "+((s.place.length+PAGE-1)/PAGE),r,side+PAGE*row(),184,22,LINE,WHITE);
   word(c,s.note[picked],r,side+tall-38,10.5f,MUTED,false,L);
-  button(c,"從這裡出發",r,side+tall-30,184,32,MINT,DARK);
+  if(onIt){button(c,"自動開過去",r,side+tall-30,90,32,PICK,GOLD);button(c,"從這裡出發",r+94,side+tall-30,90,32,MINT,DARK);}
+  else button(c,"從這裡出發",r,side+tall-30,184,32,MINT,DARK);
  }
  private void pin(Canvas c,Sheet s,int i){
   float a=px(s.at[i][0]),b=pz(s.at[i][1]);boolean on=i==picked;float h=on?8:whole?5:7;
@@ -165,7 +167,7 @@ final class RealMap extends Board {
    return -2;
   }
   if(s==null)return -2;
-  if(in(tx,ty,r,side+tall-34,184,40))return picked;
+  if(in(tx,ty,r,side+tall-34,184,40))return onIt&&tx<r+92?DRIVE+picked:picked;
   if(in(tx,ty,left,top+high-38,63,38)){whole=!whole;return -2;}
   if(removable()&&in(tx,ty,left+63,top+high-38,90,38)){Towns.Town t=towns.get(s.id);if(t!=null)towns.remove(t);show=null;load(0,false);return -2;}
   if(s.place.length>PAGE&&in(tx,ty,r,side+PAGE*row(),184,24)){first=first+PAGE>=s.place.length?0:first+PAGE;return -2;}

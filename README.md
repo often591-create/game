@@ -2,7 +2,17 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.81（開發中，尚未發布）
+## 原生 Vulkan 0.82（開發中，尚未發布）
+
+- 飛行極速 850 到 1000 km/h；升降快很多，越高越快，接近地面自動放緩。
+- 飛得快時會自動拉高，越過前方的山和高樓；煞車也更有力。
+- 飛行時換成噴射引擎聲，轉速隨油門慢慢拉升；加速和換檔的鏡頭縮放只在陸地上出現。
+- 倒車從 32 提到 48 km/h，反應更快。
+- 自動駕駛：路上照路線開到選好的地點或一直沿路開，空中定高飛行並避開山和高樓；打方向或踩煞車就交還。
+- 降落貼著地面起伏下降，輪子碰地後不會自己彈起再飛。
+- 重慶地點清單多了螺旋匝道。
+
+## 原生 Vulkan 0.81
 
 全圖穿模檢查：十一張地圖的每一段路、每一棵樹、每一盞路燈和每一段高架鐵路都用 `Tests/Tools/AuditCity.cpp` 查過。
 

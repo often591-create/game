@@ -128,7 +128,7 @@ template<typename Vertex> struct Cache {
    pending=std::make_unique<Update>(prepare(live,grid(x),grid(z),builder,rx,rz));
   }else{
    if(!pending&&!work.valid()){
-    const float lead=std::clamp(speed*.81f,-65.f,124.f);
+    const float lead=std::clamp(speed*.81f,-65.f,235.f);
     int tx=nextGrid(x+std::sin(yaw)*lead,lx),tz=nextGrid(z+std::cos(yaw)*lead,lz);
     if(tx!=lx||tz!=lz)work=std::async(std::launch::async,&Cache::ahead,live,tx,tz,builder,rx,rz);
    }

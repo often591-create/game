@@ -47,7 +47,7 @@ static native void leave(boolean on);
   ST_NEXT=64,ST_LANE=65,ST_OFFSET=66,ST_GHOST=67,BENCH_MS=68,BEAM=69,WAIT_MS=70,
   CHAIN=WAIT_MS+26,POWERING=CHAIN+8,
   GEAR=CHAIN+9,GEAR_REFUSED=GEAR+4,GEAR_LIMIT=GEAR+5,GEAR_MANUAL=GEAR+6,
-  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,FAULTS=LOOSE+11,MARKS=LOOSE+12,STRIKES=LOOSE+13,STRIKE_FAR=LOOSE+14,HOPS=LOOSE+15,HOP=LOOSE+16,EVENT=LOOSE+17,STREET=EVENT+20,WAR=STREET+4,MODE=WAR+4,CLIMB=WAR+5,EDGE=WAR+6,METRICS=WAR+7,DAYLIGHT=26,RAINING=27;
+  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,FAULTS=LOOSE+11,MARKS=LOOSE+12,STRIKES=LOOSE+13,STRIKE_FAR=LOOSE+14,HOPS=LOOSE+15,HOP=LOOSE+16,EVENT=LOOSE+17,STREET=EVENT+20,WAR=STREET+4,MODE=WAR+4,CLIMB=WAR+5,EDGE=WAR+6,AUTO=WAR+7,AUTO_LEFT=WAR+8,AUTO_DONE=WAR+9,AUTO_GOAL=WAR+10,AUTO_NO=WAR+11,METRICS=WAR+12,DAYLIGHT=26,RAINING=27;
  // From GEAR: gear, rpm, upshifts, downshifts, refused requests, limiter, manual.
  // From CHAIN: pending score, multiplier, time left, passes, grade, gain, ended chains, settled score.
  static final int HIDE_GHOST=1<<17,LAMP_SHIFT=18,PANORAMA=1<<20,REFERENCE_TEST=1<<21;
@@ -63,7 +63,7 @@ static native void leave(boolean on);
  final CoDriver passenger=new CoDriver();final CityMemory city=new CityMemory();final Diary diary=new Diary();
  long lookedAt,savedAt,leftAt;final CoDriver.Sight sight=new CoDriver.Sight();
  volatile int lampMode;
- static final int NEXT_LIGHT=43,STAGE_START=44,DESTINATION=47,VISIT=64,CHONGQING=98,PLAN_SITES=425,PLAN_SIZE=PLAN_SITES+16;
+ static final int NEXT_LIGHT=43,STAGE_START=44,DESTINATION=47,VISIT=64,CHONGQING=98,AUTO_DRIVE=500,PLAN_SITES=425,PLAN_SIZE=PLAN_SITES+16;
  static final int[] CAPS={0,60,45,40,30,90,120};
  volatile int capIndex;
  // Scene height before upscaling to the screen; 0 renders natively. The HUD is always native.
@@ -370,7 +370,7 @@ static native void leave(boolean on);
        if(active&&hud!=null)try{reports.place(hud.zone(),status[STREET]<0,status[21],status[22]);}catch(RuntimeException ignored){/* The map is still loading. */}
        reports.frame(active?mode+(status[STREET]>=0?10:0)+(armed?20:0):0,(int)status[11],(int)status[12],(int)status[9],(int)status[33],cap,status,WAIT_MS);
       }
-      motor.tick(chosen,status,GEAR,(controls&1)!=0||(status[14]==1),(controls&2)!=0,preview,
+      motor.tick(chosen,status,GEAR,(controls&1)!=0||status[AUTO]>0||(status[14]==1),(controls&2)!=0,preview,
         visible&&soundOn&&(preview||!paused&&status[8]==0&&status[14]!=2&&status[FINISH]<=0&&status[ST_RESULT]<=0));
       synchronized(values){
        System.arraycopy(status,0,values,0,METRICS);
@@ -726,12 +726,23 @@ static native void leave(boolean on);
   }
   void paperTap(float x,float y){
    int pick=paper.touch(x,y,W,H);if(pick==-2)return;
+   if(pick>=RealMap.DRIVE){paper.open=false;consumed=true;fromDrive=pickingStop=false;buttons=0;steering=0;autoPressed=true;command.set(AUTO_DRIVE+1+pick-RealMap.DRIVE);paused=false;message("自動駕駛  ·  前往 "+paper.show.place[pick-RealMap.DRIVE]);return;}
    paper.open=false;consumed=true;if(pick<0){if(fromDrive)paused=false;fromDrive=false;return;}
    pickingStop=intro=navigating=fromDrive=false;buttons=0;steering=0;hintEnd=0;camera=camera==3?0:camera;noticeEnd=0;
    if(!freeDrive){freeDrive=true;getSharedPreferences("drive",0).edit().putBoolean("steerFree",true).apply();}
    RealMap.Sheet to=paper.show;enter(to.id,pick,to.place[pick]+"    ·    "+to.note[pick]);
   }
-  boolean navigating,atEdge;
+  boolean navigating,atEdge,autoPressed;int autoSeen,autoDone=-1,autoNo=-1;String autoPlace="";
+  // What the autopilot has to say: that it arrived, or that the wheel is yours again.
+  void watchAuto(){
+   int now=(int)s[AUTO],done=(int)s[AUTO_DONE];RealMap.Sheet on=paper.drive;int g=(int)s[AUTO_GOAL];
+   if(now>0&&on!=null)autoPlace=g>=0&&g<on.place.length?on.place[g]:"";
+   if(autoDone>=0&&done>autoDone)message(now==2?"到"+autoPlace+"上空了  ·  按下降就能降落":"到"+autoPlace+"了  ·  方向盤還給你");
+   else if(autoNo>=0&&(int)s[AUTO_NO]>autoNo)message("從這裡沒有路可以開過去  ·  用飛的試試");
+   else if(autoSeen>0&&now==0&&!autoPressed)message("自動駕駛關閉  ·  換你開");
+   if(now>0||autoSeen==0)autoPressed=false;autoSeen=now;autoDone=done;autoNo=(int)s[AUTO_NO];
+  }
+  String autoLine(){float left=s[AUTO_LEFT];return "自動駕駛"+(left>=0&&!autoPlace.isEmpty()?"  ·  "+autoPlace+"  "+distance(left/RealMap.WIDE):s[AUTO]==2?"  ·  定高直飛":"  ·  沿路開");}
   int selected=0,pinned=-1;
   final float[] routeX=new float[24],routeZ=new float[24];
   boolean eventPage;int seenEvent,lastLight;
@@ -1724,7 +1735,7 @@ static native void leave(boolean on);
     text(c,green?"綠燈":"紅燈",207,148,10,white,false,false);
    }
    boolean fight=war(),hurt=fragile&&free;rect(c,141,14,103,!free?96:hurt?95:fight?84:71,glass,11);
-   text(c,Integer.toString(Math.round(Math.abs(s[2]))),150,44,27,white,true,false);
+   text(c,Integer.toString(Math.round(Math.abs(s[2]))),150,44,Math.abs(s[2])>=999.5f?24:27,white,true,false);
    boolean stopped=Math.abs(s[2])<.36f;
    gearReadout(c,stopped);
    text(c,"km/h",218,44,10,gray,false,true);
@@ -1766,11 +1777,12 @@ static native void leave(boolean on);
      text(c,s[41]>0?"已抵達  ·  暫停可重跑":"剩餘  "+distance(Math.max(0,s[40]-s[5])),W/2,48,11,gold,true,true);
      rect(c,bx+12,55,144,2,slate,1);rect(c,bx+12,55,144*clamp(s[5]/s[40],0,1),2,cyan,1);
     }else if(inEvent())events.hud(c,W,H,s,EVENT,SystemClock.elapsedRealtime());
-    else if(!panorama||s[28]!=0||parked||s[2]<0){
+    else if(!panorama||s[28]!=0||parked||s[2]<0||s[AUTO]>0){
     rect(c,bx,14,168,navigating?47:29,glass,10);
-    type(c,navigating?nextStep():turn,W/2,33,12,navigating?gold:white,strong,Paint.Align.CENTER);
+    type(c,navigating?nextStep():s[AUTO]>0?autoLine():turn,W/2,33,12,navigating?gold:s[AUTO]>0?cyan:white,strong,Paint.Align.CENTER);
     if(navigating)text(c,place(pinned)+"    "+distance(routeMeters),W/2,51,11,white,false,true);
     }
+    if(real()&&s[LOOSE]>0&&!inEvent()){boolean on=s[AUTO]>0;rect(c,W/2+88,14,50,29,on?cyan:glass,10);type(c,"自動",W/2+113,33,12.5f,on?ink:white,strong,Paint.Align.CENTER);}
     float wx=free?pads.x(Pads.WHEEL,W):106,wy=free?pads.y(Pads.WHEEL,H):H-60,wr=free?pads.r(Pads.WHEEL):36,wide=wr*42/36;
     pad(c,"",wx-wide,wy,wr,white,steering<-.2f,-1);
     pad(c,"",wx+wide,wy,wr,white,steering>.2f,1);
@@ -1818,7 +1830,7 @@ static native void leave(boolean on);
     rx=currentRegionX;rz=currentRegionZ;
    }
    if(real()&&s[EDGE]>0&&!atEdge)message("離開地圖了  ·  前面是自由山野，想回城就開地圖選地點");
-   atEdge=real()&&s[EDGE]>0;
+   atEdge=real()&&s[EDGE]>0;watchAuto();
    if(oldX!=rx||oldZ!=rz){
     current=layoutFor(real()?0:rx,real()?0:rz);if(real())paper.load(Math.max(0,townNow),true);
     district=regionLabel(rx,rz);
@@ -2027,6 +2039,9 @@ static native void leave(boolean on);
      return true;
     }
     else if(clockOpen){pickHour(x,y);return true;}
+    else if(!paused&&s[8]==0&&s[14]==0&&real()&&s[LOOSE]>0&&!inEvent()&&y<=55&&x>=W/2+86&&x<Math.min(W/2+142,W-250)){
+     boolean on=s[AUTO]>0;autoPressed=true;buttons=0;steering=0;command.set(AUTO_DRIVE);message(on?"自動駕駛關閉":"自動駕駛開啟  ·  打方向或踩煞車就換你開");return true;
+    }
     else if(s[14]==0&&y<=55&&x>=W-254&&x<W-157){openClock();return true;}
     else if(y<=55&&x>=W-157&&x<W-67){showStats=!showStats;invalidate();return true;}
     else if(showStats&&x>=W-213&&x<=W-25&&y>=263&&y<=300){

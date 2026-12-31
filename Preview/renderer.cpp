@@ -205,7 +205,7 @@ struct Renderer {
  Tour tour;
  bool touring=false,restoreCity=false,lastPreview=false;
  std::array<unsigned,Stream::base[3]> slotDrawn{};std::array<std::vector<uint8_t>,Stream::base[1]> levelTags; // Last frame of each tile's memory; levels of its triangles.
- uint32_t lastCast=0;int roadPart=-1,theme=0;float streetGlow=1,shelter=0,airbrake=0,slowing=0,lastPace=0,landing=0;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;Toppled toppled;std::vector<V> extras;WarPaint::Mount mount;CraftGear::Fit fit;float burn=0;WarPaint::Pressed ownPress;std::array<WarPaint::Pressed,Game::Count> pressed;float barrels=0,barrelRate=0;float realPitch=0,zoomSpeed=0,surge=0,rush=0,punch=0,punchRate=0;int zoomShifts=-1,zoomUps=0;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
+ uint32_t lastCast=0;int roadPart=-1,theme=0;float streetGlow=1,shelter=0,airbrake=0,slowing=0,lastPace=0,afloat=0,landing=0;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;Toppled toppled;std::vector<V> extras;WarPaint::Mount mount;CraftGear::Fit fit;float burn=0;WarPaint::Pressed ownPress;std::array<WarPaint::Pressed,Game::Count> pressed;float barrels=0,barrelRate=0;float realPitch=0,zoomSpeed=0,surge=0,rush=0,punch=0,punchRate=0;int zoomShifts=-1,zoomUps=0;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
  // The look of the player's car: parts, paint and the lights below it.
  uint32_t paint=0,underglow=0;uint32_t stockPaint[16]{};
  float sinceSaved=0;bool wasMeasured=false;
@@ -1235,7 +1235,7 @@ struct Renderer {
   const bool exploring=gateway>=0&&(gateway<6||downtown);
   if(touring&&(exploring||visiting||command==34||travel||command==5||command==2||command==6))leaveRoute();
   if(exploring){
-   bench=0;sim.cruise=true;
+   bench=0;sim.cruise=true;if(sim.automatic)sim.pilotEnd();
    const bool city=gateway==6&&openCity();
    const auto& there=Real::city().places;const std::array<float,5> place=downtown&&!there.empty()?there[size_t(spot)<there.size()?spot:0]:std::array<float,5>{};
    const Gateway dest=downtown?Gateway{place[0],place[1],place[2],place[3]}:stops[gateway];
@@ -1436,6 +1436,9 @@ struct Renderer {
    sim.trigger=war&&(keys&tw_neondrive_Main_GUN);sim.launch=war&&(keys&tw_neondrive_Main_ROCKET);}
   sim.stands=nullptr;if(sim.real()&&!touring){toppled.gather(cache.live);sim.stands=&toppled.stands;}
   sim.climb=int((keys&tw_neondrive_Main_RISE)!=0)-int((keys&tw_neondrive_Main_SINK)!=0);
+  if(command>=tw_neondrive_Main_AUTO_DRIVE&&command<tw_neondrive_Main_AUTO_DRIVE+200&&sim.real()&&sim.loose){const int to=command-tw_neondrive_Main_AUTO_DRIVE-1;if(to<0&&sim.automatic)sim.pilotEnd();else sim.pilotStart(to);}
+  // The wheel or the brake takes over at once.
+  if(sim.automatic&&(!sim.real()||!sim.loose||std::abs(steering)>.28f||(keys&6)||race.state!=Race::Idle))sim.pilotEnd();
   if(!paused&&!bench){
    peopleClock+=std::min(elapsed,.12f);
    storm.tick(std::min(elapsed,.12f),touring||powerRun?0.f:Wetness::rainfall(weather,skyTime));
@@ -1456,6 +1459,7 @@ struct Renderer {
     }else if(touring)tour.tick(sim,dt,steering,keys&1,keys&2);
     else if(powerRun)sim.handsFree(dt);
     else if(race.held())sim.step(dt,0,false,false,false);
+    else if(sim.automatic)sim.pilot(dt,keys&tw_neondrive_Main_RISE,keys&tw_neondrive_Main_SINK);
     else sim.step(dt,steering,keys&1,keys&2,keys&4);
     if(race.state!=Race::Idle&&!touring&&!powerRun)race.tick(sim,dt);
    }
@@ -1853,6 +1857,7 @@ struct Renderer {
   if(rt&&rays&&!preview)commitVehicles(slot,dynamicStart,tracedCount,changed||command!=0||reference||recast);
   gpuStamp(1);
   float pace=sat((std::abs(view.speed)-26.f)/62.f);
+  if(real){afloat+=((sim.gliding||sim.boat()?1.f:0.f)-afloat)*std::min(1.f,elapsed*1.6f);pace+=(.6f-pace)*afloat;}else afloat=0;
   float follow=7.7f+.44f*pace;
   // The view opens up as the car surges, never when it brakes. Every
   // gear change is a short jolt: with the clutch down everything shrinks away,
@@ -1860,13 +1865,15 @@ struct Renderer {
   if(!preview&&!paused&&elapsed>0){
    const float dt=std::min(elapsed,.05f),now=std::abs(view.speed),gain=std::abs(now-zoomSpeed)>12.f?0.f:(now-zoomSpeed)/std::max(elapsed,.004f);zoomSpeed=now;
    surge+=(gain-surge)*std::min(1.f,dt*7.f);
-   const float want=sat(surge/6.5f)*sat(now/5.f);rush+=(want-rush)*std::min(1.f,dt*(want>rush?3.4f:2.4f));
+   // Only on the road: in the air and on the water the view keeps still.
+   const float grip=real?1.f-sat(3.f*std::max(sim.gliding?1.f:sim.wing,sim.boat()?1.f:sim.hull)):1.f;
+   const float want=grip*sat(surge/6.5f)*sat(now/5.f);rush+=(want-rush)*std::min(1.f,dt*(want>rush?3.4f:2.4f));
    const int shifts=view.gearbox.ups+view.gearbox.downs;
-   if(shifts!=zoomShifts){if(zoomShifts>=0)punchRate-=(view.gearbox.ups>zoomUps?1.f:.75f)*(.65f+.35f*std::abs(view.gearbox.kick))*2.1f;zoomShifts=shifts;zoomUps=view.gearbox.ups;}
+   if(shifts!=zoomShifts){if(zoomShifts>=0&&grip>.5f)punchRate-=(view.gearbox.ups>zoomUps?1.f:.75f)*(.65f+.35f*std::abs(view.gearbox.kick))*2.1f;zoomShifts=shifts;zoomUps=view.gearbox.ups;}
    for(int i=0;i<4;i++){const float h=dt*.25f;punchRate+=h*(-170.f*punch-7.5f*punchRate);punch+=h*punchRate;}
-   punch=sat(punch,-.12f,.12f);
+   punch=sat(punch,-.12f,.12f)*(grip<.5f?std::exp(-9.f*dt):1.f);
   }
-  float eyeY=3.23f, focal=view.boosting?1.44f:1.69f-.17f*pace,shift=0.f;
+  float eyeY=3.23f, focal=1.69f-.17f*pace+(view.boosting?(.17f*pace-.25f)*(1.f-afloat):0.f),shift=0.f;
   if(orbit){
    follow=preview?8.f:8.9f;
    eyeY=sat(lift,1.18f,3.8f);
@@ -2212,7 +2219,8 @@ struct Renderer {
    race.bronze,race.silver,race.gold,race.finish,
    real?float(sim.around.street):-1.f,sim.alt,float(sim.around.under),float(sim.around.over),
    float(sim.shots),float(sim.blasts),std::max(0.f,sim.tube),std::max(0.f,sim.stall),
-   !real?0.f:sim.gliding?2.f+std::max(0.f,sim.high):sim.hull>.4f?1.f:0.f,real&&sim.gliding?sim.fall:0.f,real&&sim.outOfTown?1.f:0.f};
+   !real?0.f:sim.gliding?2.f+std::max(0.f,sim.high):sim.hull>.4f?1.f:0.f,real&&sim.gliding?sim.fall:0.f,real&&sim.outOfTown?1.f:0.f,
+   real&&sim.automatic?sim.gliding?2.f:1.f:0.f,real&&sim.automatic?sim.toGoal:-1.f,float(sim.arrivals),float(sim.automatic?sim.goal:-1),float(sim.refusals)};
   static_assert(sizeof(data)==tw_neondrive_Main_METRICS*sizeof(float));
   memcpy(stats,data,sizeof(data));
  }

@@ -2,6 +2,8 @@
 #include "NearMiss.h"
 #include "World.h"
 #include <vector>
+#include <queue>
+#include <functional>
 #include <array>
 #include "Bends.h"
 #include "Wild.h"
@@ -475,7 +477,7 @@ struct Game {
    if(speed>0)speed=advance(speed,0,dt*car.braking);
    if(speed<=0){
     brakeTime+=dt;parked=true;
-    if(!launchTest&&brakeTime>.70f)speed=advance(speed,-11.f,dt*9.f);
+    if(!launchTest&&brakeTime>.70f)speed=advance(speed,-13.7f,dt*9.f);
    }
   }else{
    brakeTime=0;
@@ -907,6 +909,7 @@ struct Game {
  float kerbTime=0,kerbSide=0,quiet=0,pushing=0,pinned=0;
 #include "Combat.h"
 #include "RealDrive.h"
+#include "Pilot.h"
  void freeStep(float dt,float steer,bool gas,bool brake,bool hand){
   const float asked=steer;const bool pedal=gas;
   const auto& car=profile();
@@ -930,8 +933,8 @@ struct Game {
   if(brake&&body.u<=.4f&&!gas){
    // Held at a standstill, the pedal selects reverse.
    brakeTime+=dt;
-   if(body.u>-.05f&&brakeTime<.35f)body.u=0;
-   else thrust=body.u>-9.f?-5.5f:0.f;
+   if(body.u>-.05f&&brakeTime<BackHold)body.u=0;
+   else thrust=-8.f*sat((BackTop+body.u)*.7f,-1.f,1.f);
   }else{
    if(!brake)brakeTime=0;
    if(brake)stop=stopping;
