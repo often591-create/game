@@ -960,7 +960,7 @@ void main(){
    frag=vec4(mix(galleryFloor(floorP),wall,smoothstep(10.,27.,t)),1.);return;
   }
 #endif
-  frag=vec4(sky(dir),246./255.);return;
+  frag=vec4(skySeen(dir),246./255.);return;
  }
  if(pc.cycle.y<0.){
   if(mat>=100u){
@@ -1006,6 +1006,7 @@ void main(){
  float aux=.36+.56*min(1.,(REAL?3.2:pc.eye.y)*pc.lens.x*gl_FragCoord.w);
  if(d>=(wide?6200.:862.)&&d>=pc.params.y&&code<1.){
   vec3 air=haze(sun*.81)*(1.-.13*day)+vec3(.26,.104,.051)*sun*(1.-exp(-d*.025))*dusk;
+  float over=aloftShare();if(over>0.)air=mix(air,cloudsOver(air,v,d*.001,14.),over);
   frag=vec4(air,road?1.:aux);
   return;
  }
@@ -1648,5 +1649,7 @@ void main(){
   fog=max(fog,end);
  }
  c=mix(c,haze(sun*.81)*(1.-.13*day*smoothstep(200.,700.,d)*(road?0.:1.)),fog)+vec3(.26,.104,.051)*sun*(1.-exp(-d*.025))*dusk;
+ // Seen from high up, the clouds pass between the eye and the ground.
+ float over=aloftShare();if(over>0.)c=mix(c,cloudsOver(c,v,d*.001,14.),over);
  frag=vec4(c,aux);
 }
