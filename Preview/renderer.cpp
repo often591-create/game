@@ -614,9 +614,9 @@ struct Renderer {
   VkPipelineViewportStateCreateInfo vp{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};vp.viewportCount=vp.scissorCount=1;
   VkPipelineRasterizationStateCreateInfo rs{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};rs.lineWidth=1;rs.polygonMode=VK_POLYGON_MODE_FILL;
   VkPipelineMultisampleStateCreateInfo ms{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};ms.rasterizationSamples=VK_SAMPLE_COUNT_1_BIT;
-  VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};ds.depthTestEnable=ds.depthWriteEnable=!post;ds.depthCompareOp=VK_COMPARE_OP_LESS_OR_EQUAL;
+  VkPipelineDepthStencilStateCreateInfo ds{VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};ds.depthTestEnable=ds.depthWriteEnable=!post;ds.depthCompareOp=VK_COMPARE_OP_GREATER_OR_EQUAL; // Depth runs from 1 near to 0 far: ground and water stay apart from any height.
   // Reuse prepass depth without rewriting it. Retain the original
-  // LESS_OR_EQUAL test to avoid holes at near-equal depths.
+  // GREATER_OR_EQUAL test to avoid holes at near-equal depths.
   if(kind==Pass::Road||kind==Pass::Solid||kind==Pass::Control||
      kind==Pass::Sky||kind==Pass::SkyBase||kind==Pass::SkyCopy)ds.depthWriteEnable=false;
   VkPipelineColorBlendAttachmentState blend{};blend.colorWriteMask=depthPass?0:15;
@@ -1988,7 +1988,7 @@ struct Renderer {
   const bool fastPost=glowPass.ready&&!photo&&!reference;
   Frame probeFrame{};
   for(int post=0;post<=1;post++){
-   VkExtent2D ext=post?size:scaled;VkClearValue clears[2]{};clears[1].depthStencil={1,0};
+   VkExtent2D ext=post?size:scaled;VkClearValue clears[2]{};clears[1].depthStencil={0,0};
    VkRenderPassBeginInfo bi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};bi.renderPass=post?present:early?split&&splitSky?storeScene:skyFirstPass:split?storeScene:pass;bi.framebuffer=post?fbs[idx]:early?skyFb:fb[slot];
    bi.renderArea.extent=ext;bi.clearValueCount=post?1:2;bi.pClearValues=clears;
    auto open=[&]{
@@ -2146,7 +2146,7 @@ struct Renderer {
      gpuStamp(5);
      if(splitSky){
       // The reference is overwritten by the real sky before post or history.
-      // Both draws use z=1 and LESS_OR_EQUAL, so the opaque depth mask is
+      // Both draws use z=0 and GREATER_OR_EQUAL, so the opaque depth mask is
       // unchanged. Glows are composited only after the second draw.
       resume(measureSky);fullScreen(controlSky);
       vkCmdEndRenderPass(cb);
@@ -2175,7 +2175,7 @@ struct Renderer {
     const int effect=rays&&rayProbe&&(nextEffect++&1)?2:0;
     sample[slot].effect=effect;
     probeFrame.params[3]=float(effect);
-    VkClearValue clear[2]{};clear[1].depthStencil={1,0};
+    VkClearValue clear[2]{};clear[1].depthStencil={0,0};
     VkRenderPassBeginInfo test{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     test.renderPass=pass;test.framebuffer=testFb;test.renderArea.extent={64,64};
     test.clearValueCount=2;test.pClearValues=clear;

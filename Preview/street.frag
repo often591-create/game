@@ -64,11 +64,23 @@ vec3 natural(float code,float up,vec2 p){
  float kind=floor(code),snow=(code-kind-.02)/.93,a=fb(p*.021),b_=fb(p*.13+5.),steep=smoothstep(.90,.72,up+.10*(b_-.5));
  vec3 g;
  if(kind>7.5)return vec3(.255,.262,.272)*(.9+.2*b_);
- if(kind>6.5)return vec3(.235,.345,.365);
+ if(kind>6.5)return mix(vec3(.235,.345,.365),vec3(.175,.285,.280),smoothstep(300.,1600.,pc.eye.y));
  if(kind>5.5){
-  // A town from many miles off: roofs, yards and what grows between them.
-  vec2 q=floor(p/26.);float r=noise(q),t=noise(q.yx*1.7+3.);vec3 roof=mix(mix(vec3(.36,.365,.37),vec3(.42,.395,.36),t),vec3(.33,.29,.265),step(.8,t));
-  return mix(roof*(.70+.45*r),vec3(.205,.255,.150),smoothstep(.42,.78,.60*fb(p*.006)+.40*r));
+  // Land from many miles off: fields and woods, and where a town lies (the
+  // fraction says how much of one) roofs, yards and what grows between them.
+  float town=clamp((code-6.01)/.9,0.,1.);
+  vec2 q=floor(p/26.);float r=noise(q),t=noise(q.yx*1.7+3.);
+  // From very high a roof is smaller than a pixel and would only flicker.
+  r=mix(r,.5,.6*smoothstep(2500.,9000.,pc.eye.y));vec3 roof=mix(mix(vec3(.36,.365,.37),vec3(.42,.395,.36),t),vec3(.33,.29,.265),step(.8,t));
+  vec3 built=mix(roof*(.70+.45*r),vec3(.205,.255,.150),smoothstep(.42,.78,.60*fb(p*.006)+.40*r));
+  if(town>=1.)return built;
+  // Fields in long strips, each village's turned its own way.
+  vec2 s=p+90.*vec2(fb(p*.004),fb(p*.004+7.));float turn=noise(floor(s/900.))*1.6;
+  vec2 f=floor(mat2(cos(turn),sin(turn),-sin(turn),cos(turn))*s/vec2(150.,90.));float crop=noise(f),ripe=noise(f.yx+11.);
+  vec3 field=mix(vec3(.185,.250,.135),vec3(.300,.330,.165),crop);field=mix(field,vec3(.415,.360,.225),step(.72,ripe));
+  field=mix(field,vec3(.130,.190,.120),smoothstep(.52,.70,fb(p*.0017+2.)));
+  field=mix(field,roof*(.8+.3*r),step(.93,noise(floor(p/130.)+5.))*.8); // A village.
+  return mix(field,built,smoothstep(.25,.75,town+.9*(fb(p*.0031)-.5)*(1.-town)));
  }
  if(kind<1.5)g=mix(vec3(.70,.560,.380),vec3(.60,.455,.295),.6*a+.4*b_);
  else if(kind<2.5)g=mix(vec3(.430,.405,.225),vec3(.310,.355,.175),smoothstep(.25,.75,.65*a+.35*b_));
@@ -999,12 +1011,18 @@ void main(){
   mat=0u;float edge=n.x+.55*(fb(world.xz*.42)-.5)+.22*(fb(world.xz*2.3)-.5);
   tint_=mix(col*(.92+.16*fb(world.xz*.09)),vec3(.185,.250,.135)*(.72+.6*fb(world.xz*.035)),smoothstep(.36,.52,edge));
   if(n.y>.01)tint_=mix(tint_,vec3(.42,.39,.34),n.y*.8);
+  // From high up the ground is the same patchwork as the land around it.
+  float high=smoothstep(300.,1600.,pc.eye.y-pos.y);
+  if(high>0.&&code<1.)tint_=mix(tint_,natural(6.01+.9*(1.-smoothstep(.36,.52,edge)),1.,world.xz),high);
  }
  // Beyond the end of the fog ramp the entire material term has zero
  // weight. Keep the original reflection mask and every in-range ray.
  // In the real city the eye may be 300 m up; what counts is its height over the street.
  float aux=.36+.56*min(1.,(REAL?3.2:pc.eye.y)*pc.lens.x*gl_FragCoord.w);
- if(d>=(wide?6200.:862.)&&d>=pc.params.y&&code<1.){
+ // How high the eye stands above what it looks at. From up there one looks
+ // across the haze, which lies on the ground, instead of along it.
+ float lift=REAL?smoothstep(300.,1600.,pc.eye.y-pos.y):0.;
+ if(d>=(wide?6200.:862.)&&d>=pc.params.y&&code<1.&&lift<=0.){
   vec3 air=haze(sun*.81)*(1.-.13*day)+vec3(.26,.104,.051)*sun*(1.-exp(-d*.025))*dusk;
   float over=aloftShare();if(over>0.)air=mix(air,cloudsOver(air,v,d*.001,14.),over);
   frag=vec4(air,road?1.:aux);
@@ -1527,7 +1545,7 @@ void main(){
     emit+=(n.y>0.?vec3(1.,.95,.85):vec3(1.,.10,.06))*lamps*(.25+.55*main_)*(1.-smoothstep(.02,.05+px*.01,line))*smoothstep(.15,.4,abs(n.y))*(1.-smoothstep(.6,.9,abs(n.y)));
    }else if(ridge&&code>=6.&&code<7.){
     vec2 q=world.xz/34.;float r=noise(floor(q)),f=length(fract(q)-.5),px=d*.0011/max(.12,-v.y)/34.;
-    emit+=mix(vec3(1.,.72,.40),vec3(.85,.92,1.),step(.72,r))*lamps*step(.52,r)*exp(-f*f/(.014+px*px*.5))*.014/(.014+px*px*.35)*2.4+vec3(1.,.64,.34)*lamps*(.022+.26*smoothstep(.25,.8,fb(world.xz*.0085))*fb(world.xz*.031));alb*=1.-.7*lamps;
+    emit+=mix(vec3(1.,.72,.40),vec3(.85,.92,1.),step(.72,r))*lamps*clamp((code-6.01)/.9,0.,1.)*step(.52,r)*exp(-f*f/(.014+px*px*.5))*.014/(.014+px*px*.35)*2.4+vec3(1.,.64,.34)*lamps*clamp((code-6.01)/.9,0.,1.)*(.022+.26*smoothstep(.25,.8,fb(world.xz*.0085))*fb(world.xz*.031));alb*=1.-.7*lamps;
    }else if(ridge&&code>=7.&&code<8.){
     vec3 h=haze(.05);emit+=h*h*(.42+.40*pow(1.-min(1.,abs(v.y)),4.));alb*=.35;
    }
@@ -1647,6 +1665,10 @@ void main(){
   float aloft=REAL?smoothstep(90.,700.,pc.eye.y-pos.y):0.;fog*=1.-.62*aloft;
   float end=wide?smoothstep(4400.,6200.,d):smoothstep(640.,862.,d);if(material==36u||water)end*=1.-aloft;
   fog=max(fog,end);
+ }
+ if(lift>0.){
+  float thin=1.-exp(-max(0.,d-2500.)*(.000021+.00007*overcast+.0002*rain));
+  fog=mix(fog,max(thin,smoothstep(42000.,66000.,d)),lift);
  }
  c=mix(c,haze(sun*.81)*(1.-.13*day*smoothstep(200.,700.,d)*(road?0.:1.)),fog)+vec3(.26,.104,.051)*sun*(1.-exp(-d*.025))*dusk;
  // Seen from high up, the clouds pass between the eye and the ground.

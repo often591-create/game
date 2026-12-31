@@ -62,7 +62,7 @@ int main(){
   for(const auto& v:mesh)if(!std::isfinite(v.x+v.y+v.z+v.nx+v.ny+v.nz)||std::abs(v.x-125)>480||std::abs(v.z-125)>480||v.y<-30||v.y>700){std::printf("vertex %.1f %.1f %.1f kind %u tile %d %d\n",v.x,v.y,v.z,v.kind,x,z);CHECK(false);}
  }
  Stream::TileRef cliff{-2,6,0};cliff.rx=Real::Region;generateMesh(cliff,mesh);int gold=0;for(const auto& v:mesh)gold+=v.kind==3&&v.rgb==0xffb648;CHECK(gold>300);
- auto& far=Real::skyline();far.build(c,130000,0,0);CHECK(far.verts.size()<331200&&far.water>100000&&far.water<far.verts.size());
+ auto& far=Real::skyline();far.build(c,130000,0,0);CHECK(far.verts.size()<Stream::maxRoad&&far.water>100000&&far.water<far.verts.size());
  uint32_t next=0;for(const auto& q:far.cells){CHECK(q.first==next);next+=q.count;}CHECK(next==far.water);
  std::printf("largest tiles %zu %zu %zu, skyline %zu\n",most[0],most[1],most[2],far.verts.size());
  // What is left out behind walls really is behind a wall: follow the line of
@@ -174,7 +174,7 @@ int main(){
   float steep=0;for(int i=0;i<4000;i++){const float a=i*.7f,X=c.x0-3000+std::fmod(i*797.f,c.X1()-c.x0+6000),Z=i&1?c.z0-20-std::fmod(a*37,2500.f):c.Z1()+20+std::fmod(a*37,2500.f);float gx,gz;c.terrain(X,Z,&gx,&gz);const float q=std::hypot(gx,gz);steep=std::max(steep,q);worst+=q>.6f;}
   std::printf("edge: %d of 96 crossed (%d on wheels), steered %d times, %d ignored, %d stuck, steepest %.2f, %.0f of 4000 over .6\n",crossed,ground,asked,wrong,stuck,steep,worst);
   size_t largest=0;for(float z=c.z0;z<=c.Z1();z+=3000)for(float x=c.x0;x<=c.X1();x+=3000){Real::skyline(1).build(c,130000,Stream::grid(x),Stream::grid(z));largest=std::max(largest,Real::skyline(1).verts.size());}
-  std::printf("largest horizon %zu\n",largest);CHECK(largest<331200);
+  std::printf("largest horizon %zu\n",largest);CHECK(largest<Stream::maxRoad);
  }
  // Two minutes each with drivers who keep to the road and some who do not.
  double metres=0;int help=0,careful=0,jolts=0;
