@@ -161,6 +161,58 @@ vec4 cloudSeen(vec3 v){
  if(cloudView.info.z>=1.)return newer;
  return mix(domeTap(v,cloudView.origin[0],cloudView.info.x),newer,cloudView.info.z);
 }
+// The light on the clouds, for the dome and for the march from above alike.
+vec3 cloudSunlight(){return mix(vec3(.37,.68,.97),mix(AIR(airBeam),vec3(1.),.18),dusk);}
+float cloudHalo(){return mix(1.,.31,step(pc.sunlight.w,-.001))*keyPower;}
+vec3 cloudAmbient(){
+ vec3 a=mix(AIR(airDome),AIR(airSide),.30)*mix(.82,1.02,day)+(REAL?vec3(.125,.098,.098):vec3(.030,.052,.115))*night;
+ return a*(1.-.44*overcast);
+}
+// One sample inside a cloud, at height y of the layer.
+vec3 cloudLit(vec3 uv,float y,float rho,float forward,vec3 ambient,vec3 sunlight,float halo){
+ float direct=cloudLight(uv,y);
+ direct*=.88+.20*textureLod(erosion,(uv*4.+sunDir*.04).xzy,0.).r;
+ float edge=(1.-rho)*forward*(1.-.6*day);
+ vec3 lit=ambient*(.78+.55*y+.2*direct);
+ lit+=sunlight*halo*(1.-.24*day)*(.62+.22*forward+.80*edge)*direct*(1.-.54*overcast);
+ // Bright edges roll off instead of clipping to a white outline.
+ return min(lit,.62)+.38*(1.-exp(-max(lit-.62,0.)/.38));
+}
+// The dome is seen from the street: eyeKm() stays below the clouds for it. As
+// the eye climbs towards them this takes over, marching the layer along each
+// ray from the true height: into it, through it and down on its top. It costs
+// nothing below 600 m beyond one comparison.
+float aloftShare(){return REAL?smoothstep(600.,850.,pc.eye.y):0.;}
+float dropDome=0.;
+// c is what lies behind, endKm how far away that is.
+vec3 cloudsOver(vec3 c,vec3 v,float endKm,float most){
+ vec3 eye=vec3(pc.eye.x+pc.base.z,pc.eye.y,pc.eye.z+pc.base.w)*.001;
+ float vy=abs(v.y)<.0001?.0001:v.y;
+ float a=(floorKm-eye.y)/vy,b=(floorKm+thickness-eye.y)/vy;
+ float t0=max(min(a,b),0.),t1=min(min(max(a,b),endKm),t0+9.);
+ if(t1<=t0)return c;
+ int count=int(clamp((t1-t0)/.11,4.,most));
+ float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+pc.base.x);
+ float forward=exp(-length(v-sunDir)*3.52),halo=cloudHalo();
+ vec3 ambient=cloudAmbient(),sunlight=cloudSunlight(),farAir=haze(exp(-length(v-sunDir)*4.)*keyPower);
+ float transmit=1.,last=t0;
+ vec3 scatter=vec3(0.);
+ for(int i=0;i<count;i++){
+  // Finer near the eye.
+  float u=float(i+1)/float(count),next=t0+(t1-t0)*u*(.4+.6*u),ds=next-last,t=last+ds*(.5+.6*(jitter-.5));last=next;
+  vec3 p=eye+v*t,uv=cloudUV(p);
+  float y=(p.y-floorKm)/thickness,rho=density(uv,y);
+  if(rho<=0.)continue;
+  // Thinner air up here, so the near tops stay clear. Far off they melt into
+  // the haze before the repeat of the noise every 10 km shows as a grid.
+  vec3 lit=mix(cloudLit(uv,y,rho,forward,ambient,sunlight,halo),farAir,1.-exp(-t*.025-max(t-6.,0.)*.18));
+  float absorb=1.-exp(-ds*rho*6.6);
+  scatter+=transmit*absorb*lit;
+  transmit*=1.-absorb;
+  if(transmit<.02){transmit=0.;break;}
+ }
+ return scatter+c*transmit;
+}
 vec3 sky(vec3 v){
  vec3 eye=eyeKm();
  float h=max(v.y,0.),r=length(v-sunDir);
@@ -206,17 +258,17 @@ vec3 sky(vec3 v){
  vec4 cirrus=textureLod(atmosphere,high.xzy,0.);
  float veil=smoothstep(.57,.89,.56*cirrus.a+.44*cirrus.b);
  c=mix(c,rim,.29*veil);
- c=mix(c,farAir,overcast*.54);
+ // Above an overcast the sky is clear again.
+ c=mix(c,farAir,overcast*.54*(REAL?1.-smoothstep(2000.,2900.,pc.eye.y):1.));
  float nearKm=(floorKm-eye.y)/max(h,.01),farKm=min(30.,nearKm+thickness/max(h,.01));
  float jitter=fract(52.982*fract(dot(skyPixel,vec2(.06711056,.00583715)))+pc.base.x);
  float forward=exp(-r*3.52);
- vec3 ambient=mix(AIR(airDome),AIR(airSide),.30)*mix(.82,1.02,day)+(lit_?vec3(.125,.098,.098):vec3(.030,.052,.115))*night;
- ambient*=1.-.44*overcast;
+ vec3 ambient=cloudAmbient();
 #ifndef SKY_REFERENCE
  if(CLOUD_DOME){
   if(h>domeFloor){
    vec4 seen=cloudSeen(v);
-   c=mix(c,seen.rgb+c*seen.a,smoothstep(.038,.105,h));
+   c=mix(c,seen.rgb+c*seen.a,smoothstep(.038,.105,h)*(1.-dropDome));
   }
  }else if(h>.038&&nearKm<farKm){
   const int samples=56;
@@ -231,14 +283,7 @@ vec3 sky(vec3 v){
    float y=(eye.y+v.y*t-floorKm)/thickness;
    float rho=density(uv,y);
    if(rho<=0.)continue;
-   float direct=cloudLight(uv,y);
-   direct*=.88+.20*textureLod(erosion,(uv*4.+sunDir*.04).xzy,0.).r;
-   float edge=(1.-rho)*forward*(1.-.6*day);
-   vec3 lit=ambient*(.78+.55*y+.2*direct);
-   lit+=sunlight*halo*(1.-.24*day)*(.62+.22*forward+.80*edge)*direct*(1.-.54*overcast);
-   // Bright edges roll off instead of clipping to a white outline.
-   lit=min(lit,.62)+.38*(1.-exp(-max(lit-.62,0.)/.38));
-   lit=mix(lit,farAir,1.-exp(-t*.043));
+   vec3 lit=mix(cloudLit(uv,y,rho,forward,ambient,sunlight,halo),farAir,1.-exp(-t*.043));
    float absorb=1.-exp(-ds*rho*6.6);
    scatter+=transmit*absorb*lit;
    transmit*=1.-absorb;
@@ -247,17 +292,24 @@ vec3 sky(vec3 v){
 #ifdef CLOUD_MARCH
   marched=vec4(scatter,transmit);
 #endif
-  c=mix(c,scatter+c*transmit,smoothstep(.038,.105,h));
+  c=mix(c,scatter+c*transmit,smoothstep(.038,.105,h)*(1.-dropDome));
  }
 #endif
 #if !defined(CLOUD_PROBE) && !defined(CLOUD_MARCH)
- if(halo>.01&&r<1.65){
+ if(halo>.01&&r<1.65&&dropDome<1.){
   float air=shafts(eye,v,min(nearKm,10.),jitter);
-  float strength=(.10+.42*forward)*halo*(1.-.74*overcast)*(1.-smoothstep(1.1,1.65,r));
+  float strength=(.10+.42*forward)*halo*(1.-.74*overcast)*(1.-smoothstep(1.1,1.65,r))*(1.-dropDome);
   c*=1.-.27*strength*(1.-air);
   c+=sunlight*air*strength*max(vec3(0.),1.-c);
  }
 #endif
  c=mix(c,farAir,(1.-smoothstep(-.015,.073,h))*.86);
  return mix(c,farAir*.82,1.-smoothstep(ridge-.002,ridge+.002,h));
+}
+// The sky as it is looked at. Reflections keep to sky().
+vec3 skySeen(vec3 v){
+ float up=aloftShare();
+ dropDome=up;vec3 c=sky(v);dropDome=0.;
+ // Far below the horizon the ground nearly always covers it: fewer steps.
+ return up>0.?mix(c,cloudsOver(c,v,1e4,v.y<-.08?6.:20.),up):c;
 }

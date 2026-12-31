@@ -207,7 +207,7 @@ struct Renderer {
  Tour tour;
  bool touring=false,restoreCity=false,lastPreview=false;
  std::array<unsigned,Stream::base[3]> slotDrawn{};std::array<std::vector<uint8_t>,Stream::base[1]> levelTags; // Last frame of each tile's memory; levels of its triangles.
- uint32_t lastCast=0;int roadPart=-1,theme=0;float streetGlow=1,shelter=0,airbrake=0,slowing=0,lastPace=0,afloat=0,landing=0;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;Toppled toppled;std::vector<V> extras;WarPaint::Mount mount;CraftGear::Fit fit;float burn=0;WarPaint::Pressed ownPress;std::array<WarPaint::Pressed,Game::Count> pressed;float barrels=0,barrelRate=0;float realPitch=0,camFall=0,zoomSpeed=0,surge=0,rush=0,punch=0,punchRate=0;int zoomShifts=-1,zoomUps=0;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
+ uint32_t lastCast=0;int roadPart=-1,theme=0;float streetGlow=1,shelter=0,slowing=0,lastPace=0,afloat=0,landing=0;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;Toppled toppled;std::vector<V> extras;WarPaint::Mount mount;CraftGear::Fit fit;CraftGear::Spoilers spoilers;float burn=0;WarPaint::Pressed ownPress;std::array<WarPaint::Pressed,Game::Count> pressed;float barrels=0,barrelRate=0;float realPitch=0,camFall=0,zoomSpeed=0,surge=0,rush=0,punch=0,punchRate=0;int zoomShifts=-1,zoomUps=0;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
  // The look of the player's car: parts, paint and the lights below it.
  uint32_t paint=0,underglow=0;uint32_t stockPaint[16]{};
  float sinceSaved=0;bool wasMeasured=false;
@@ -1640,17 +1640,19 @@ struct Renderer {
    WarPaint::arms(view,mount,vertices,view.lift,barrels);
   }
   {const float pace=real?std::abs(sim.body.u):std::abs(sim.speed);const float falling=elapsed>1e-4f?(lastPace-pace)/std::min(elapsed,.12f):0.f;lastPace=pace;slowing+=(falling-slowing)*std::min(1.f,elapsed*8.f);
-   const bool want=pace>(sim.gliding?6.f:19.f)&&(slowing>4.5f||airbrake>.2f&&slowing>1.5f)&&!sim.boat();airbrake+=((want?1.f:0.f)-airbrake)*std::min(1.f,elapsed*(want?9.f:4.f));if(airbrake<.004f)airbrake=0;}
+   if(preview||!real)spoilers.wings=0;
+   spoilers.tick(elapsed,{real&&sim.gliding,real&&sim.airborne,real&&sim.soaked,sim.boat(),(keys&1)||(real&&sim.throttle),(keys&2)!=0,real?sim.climb:0,real?sim.wing:0.f,real?sim.settled:9.f,pace,slowing,real?sim.body.input:0.f});}
   // Near the ground the lights under the belly come on, and stay for a moment after touching down.
   {const float want=!preview&&real&&sim.wing>.3f?sim.gliding?ND::sat((75.f-sim.clear)/35.f):1.f:0.f;landing+=(want-landing)*std::min(1.f,elapsed*(want>landing?3.5f:.9f));if(landing<.008f)landing=0;}
-  if(!preview&&(sim.fold()>0||airbrake>0)){
+  if(!preview&&(sim.fold()>0||spoilers.any())){
+   const float wings=std::max(sim.wing,spoilers.wings);
    const WarPaint::Frame3 car{view.x,view.lift,view.z,std::sin(view.angle+view.slip),std::cos(view.angle+view.slip)};
    CraftGear::measure(fit,view.model,vertices,bodyAt,car);
-   burn+=((!sim.gliding?sim.wing>0?.2f:0.f:sim.boosting?1.5f:sim.throttle?1.15f:sim.climb>0?.95f:sim.climb<0?.25f:.50f)-burn)*std::min(1.f,elapsed*6.f);
+   burn+=((!sim.gliding?wings>0?.2f:0.f:sim.boosting?1.5f:sim.throttle?1.15f:sim.climb>0?.95f:sim.climb<0?.25f:.50f)-burn)*std::min(1.f,elapsed*6.f);
    if(sim.hull>0)CraftGear::floats(vertices,car,fit,sim.hull,sim.coat,sim.body.input);
-   if(sim.wing>0)CraftGear::wings(vertices,car,fit,sim.wing,sim.coat,sim.body.input,burn*sim.wing,view.clock);
-   CraftGear::brakes(vertices,car,fit,sim.wing,airbrake,sim.coat);
-   if(sim.wing>.2f)CraftGear::belly(vertices,car,fit,landing);
+   if(wings>0)CraftGear::wings(vertices,car,fit,wings,sim.coat,sim.body.input,burn*wings,view.clock);
+   CraftGear::brakes(vertices,car,fit,wings,spoilers.left,spoilers.right);
+   if(wings>.2f)CraftGear::belly(vertices,car,fit,landing);
    CraftGear::lean(vertices,bodyAt,car,sim.bank,sim.nose);CraftGear::lean(jets,0,car,sim.bank,sim.nose,false);
   }else burn=0;
   // Seen, but not part of the traced scene: see Game::flying.
@@ -1675,10 +1677,10 @@ struct Renderer {
   float dxCam=sa,dzCam=ca;
   int traffic=0;glows.clear();glows.insert(glows.end(),jets.begin(),jets.end());
   // All of this stands at its true height already.
-  if(!preview&&real&&sim.wing>0){
+  if(const float wings=std::max(sim.wing,spoilers.wings);!preview&&real&&wings>0){
    const WarPaint::Frame3 car{view.x,view.lift,view.z,std::sin(view.angle+view.slip),std::cos(view.angle+view.slip)};
    const float from[3]={view.x-8.f*std::sin(view.angle),view.lift+3.4f,view.z-8.f*std::cos(view.angle)};
-   CraftGear::burners(glows,car,fit,sim.wing,burn*sim.wing,view.clock,sim.bank,sim.nose,from);
+   CraftGear::burners(glows,car,fit,wings,burn*wings,view.clock,sim.bank,sim.nose,from);
   }
   // Tests always start on the same road surface.
   // Leaving the event's city by any other way ends it.

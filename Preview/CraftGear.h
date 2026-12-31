@@ -197,11 +197,41 @@ inline void belly(std::vector<V>& out,const Frame3& o,const Fit& fit,float on){
   block(out,o,r,.035f,.50f,.085f,.012f,.09f,on>.05f?0xfff6e2:0x59616a,on>.05f?3:4);
  }
 }
-// Plates that stand up against the wind when one slows down: along the wings in
-// the air, and one across the rear deck on the road.
-inline void brakes(std::vector<V>& out,const Frame3& o,const Fit& fit,float t,float open,uint32_t paint){
- if(open<.01f)return;const float a=1.05f*ease(open),up=std::sin(a),back=std::cos(a);
- auto plate=[&](float r0,float r1,float y0,float y1,float f0,float f1,float deep,float side){
+// When the spoilers move, as on an airliner: both sides up to slow or to go
+// down, one side up a little to roll into a turn, every one snapped wide open
+// at touchdown, and stowed while it gathers speed. Picture only.
+struct Spoilers {
+ float left=0,right=0; // How far each side stands up, 0 to 1. Right is +r.
+ float wings=0; // The wings as drawn: they stay out over the landing run, with the wheels already down.
+ bool stowed=false; // Taking off again: they stay shut until the next landing.
+ struct State {bool gliding,airborne,soaked,boat,gas,brake;int climb;float wing,settled,speed,slowing,steer;};
+ void tick(float dt,const State& s){
+  const bool ground=!s.gliding&&!s.airborne&&!s.soaked&&s.settled<8.f;
+  if(!ground)stowed=false;else if(s.gas||s.climb>0)stowed=true;
+  const bool landed=ground&&!stowed&&s.speed>8.f;
+  // Just before the wheels touch, the game folds the wings; a real wing stays.
+  if((s.gliding&&!s.soaked)||landed)wings=std::max(wings,s.wing);
+  else wings=std::max(s.wing,wings-dt/.55f);
+  float both=0,roll=0;
+  if(landed)both=1.f;
+  else if(s.gliding){
+   const bool gathering=s.gas&&s.slowing<-1.5f;
+   if(!gathering&&(s.brake||s.climb<0||(s.slowing>4.5f&&s.speed>6.f)))both=.65f;
+   if(std::abs(s.steer)>.08f)roll=.35f*std::min(1.f,std::abs(s.steer));
+  }else if(!s.boat&&!ground){
+   if(s.speed>19.f&&(s.slowing>4.5f||(std::max(left,right)>.2f&&s.slowing>1.5f)))both=1.f;
+  }else if(!s.boat&&s.brake&&s.speed>8.f)both=1.f;
+  auto move=[&](float& v,float want){v+=(want-v)*std::min(1.f,dt*(landed?16.f:want>v?9.f:4.f));if(v<.004f)v=0;};
+  move(right,std::max(both,s.steer>0?roll:0.f));move(left,std::max(both,s.steer<0?roll:0.f));
+ }
+ bool any()const{return left>0||right>0||wings>0;}
+};
+// Plates that stand up against the wind: along each wing in the air and on the
+// landing run, and one across the rear deck on the road.
+inline void brakes(std::vector<V>& out,const Frame3& o,const Fit& fit,float t,float left,float right){
+ if(std::max(left,right)<.01f)return;
+ auto plate=[&](float r0,float r1,float y0,float y1,float f0,float f1,float deep,float side,float open){
+  if(open<.01f)return;const float a=1.05f*ease(open),up=std::sin(a),back=std::cos(a);
   // Hinged at the front edge; holes let the air through.
   auto at=[&](float u,float v,float off){const float r=r0+(r1-r0)*u,y=y0+(y1-y0)*u,f=f0+(f1-f0)*u;return P{r,y+up*deep*v+back*off,f-back*deep*v+up*off};};
   quad(out,o,at(0,0,.008f),at(1,0,.008f),at(1,1,.008f),at(0,1,.008f),0xd8262a,4,side);quad(out,o,at(0,1,-.008f),at(1,1,-.008f),at(1,0,-.008f),at(0,0,-.008f),Carbon,4,side);
@@ -210,9 +240,8 @@ inline void brakes(std::vector<V>& out,const Frame3& o,const Fit& fit,float t,fl
   for(float u:{.2f,.8f}){const P head=at(u,.6f,-.01f);P foot=at(u,0,0);foot.f-=deep*.75f;strut(out,o,{head.r*side,head.y,head.f},{foot.r*side,foot.y-.01f,foot.f},.012f,Metal,5);}
  };
  if(t>.5f){const float e1=ease(t*1.7f),e2=ease(t*1.9f-.9f),root=fit.half-.20f,in=root+.24f+1.02f*e1,end=in+.98f*e2;
-  for(float s:{-1.f,1.f}){plate(root+.16f,in-.05f,.615f,.655f,-.28f,-.52f,.30f,s);if(e2>.8f)plate(in+.04f,end-.22f,.655f,.70f,-.52f,-.80f,.20f,s);}
- }else plate(-.62f,.62f,fit.deck+.005f,fit.deck+.005f,fit.tail+.62f,fit.tail+.62f,.34f,1.f);
- (void)paint;
+  for(float s:{-1.f,1.f}){const float open=s>0?right:left;plate(root+.16f,in-.05f,.615f,.655f,-.28f,-.52f,.30f,s,open);if(e2>.8f)plate(in+.04f,end-.22f,.655f,.70f,-.52f,-.80f,.20f,s,open);}
+ }else plate(-.62f,.62f,fit.deck+.005f,fit.deck+.005f,fit.tail+.62f,fit.tail+.62f,.34f,1.f,std::max(left,right));
 }
 // Wheels, body and gear lean as one. Turned about the middle of the car.
 inline void lean(std::vector<V>& v,size_t from,const Frame3& o,float bank,float nose,bool solid=true){ // solid: with normals.
