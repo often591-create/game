@@ -35,3 +35,5 @@
 ## 踩過的坑
 - 子代理的修改腳本沒有先 `cd` 到自己的工作夾，改到主資料夾。分工時要寫明絕對路徑。
 - `/home/claude/repo` 是主資料夾的捷徑。
+- 本地 javac 有 Boost.java 的錯誤時，後面的檢查（例如沒接 IOException）不會跑，打包才爆。要先把 Boost 缺的兩個呼叫暫時拿掉再編一次。
+- 1.0 草稿已由 GitHub 打包成功（commit afe8017），等使用者按 Publish。
