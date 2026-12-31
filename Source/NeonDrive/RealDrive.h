@@ -5,6 +5,8 @@
  // The car changes by itself: floats and a water jet on the river, wings over
  // a drop. hull and wing go from 0, stowed, to 1, out. The wheels lie flat
  // under the floor for both.
+ float surge=0,keyAge=9; // How fast the climbing changes, and how long the same key has been held.
+ int keyWas=0;
  float hull=0,wing=0,airTime=0,clear=0,high=0,bank=0,nose=0;bool gliding=false,throttle=false;int flights=0,climb=0;bool outOfTown=false,roofed=false; // climb: 1 up, -1 down, asked for by the player.
  float fold()const{const float a=std::max(hull,wing);return a*a*(3.f-2.f*a);}
  // A wheel on its way under the floor: point and normal, from its place on
@@ -15,7 +17,7 @@
   px=hub-s*.25f*fold+x*c+y*t;py=r+(.15f-r)*fold+y*c-x*t;nx=m*c+ny*t;ny=ny*c-m*t;
  }
  bool boat()const{return real()&&hull>.35f&&soaked&&!airborne;}
- void stow(){hull=wing=airTime=clear=bank=nose=0;gliding=false;}
+ void stow(){surge=hull=wing=airTime=clear=bank=nose=0;gliding=false;}
  float settled=9; // Seconds since the wheels came down from a flight.
  float hurdle=0,hurdles[3]={};
  float soar()const{const auto c=profile();return sat(1.75f*parts.reach()*std::max(c.top,c.boostedTop),236.f,278.f);}
@@ -188,7 +190,8 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
      else hurdles[0]=hurdles[1]=hurdles[2]=0;
      return std::min(most,std::max(13.f,(v>100.f?.95f:.7f)*v));};
     float need=0;
-    float want=climb>0?swift*sat((v-9.f)/9.f):climb<0?-swift:brake?-5.f:0.f;
+    // Low down the key for up asks for less than high up.
+    float want=climb>0?swift*(.45f+.55f*sat((clear-10.f)/80.f))*sat((v-9.f)/9.f):climb<0?-swift:brake?-5.f:0.f;
     // Going down it flares: slower the nearer the ground, and never into a slope.
     if(climb<0){want=std::max(want,-2.6f-1.5f*std::max(0.f,clear));
      // Close to the ground it comes down along it, up hill and down, instead of
@@ -203,8 +206,19 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
     float lid=c.overhead(float(X),float(Z),alt);for(float t:{.15f,.35f,.6f})lid=std::min(lid,c.overhead(float(X)+f*v*t,float(Z)+g*v*t,alt));lid-=2.1f+alt;
     if(lid<8.f)want=std::min(want,lid*1.6f);if(lid<.3f&&fall>0)fall*=std::exp(-14.f*dt);
     if(!(climb<0&&clear<30.f))want=std::max(want,-(1.3f+clear*.85f)); // It rounds out above the ground.
-    fall+=(want-fall)*std::min(1.f,(need>8.f?v>100.f?9.f:5.5f:climb?3.8f:2.6f)*carry*dt)-9.81f*(1.f-carry)*dt;
-   }else fall-=9.81f*dt;
+    float pull=(want-fall)*(need>8.f?v>100.f?9.f:5.5f:climb?3.f:3.4f);
+    // A key just pressed or let go eases in, so that there is no jump. After a
+    // second or so the limit is gone. Ground in the way is answered at once.
+    if(climb!=keyWas){keyWas=climb;keyAge=0;}keyAge+=dt;
+    if(keyAge<1.2f&&need<=0&&lid>=8.f&&!(pull>0&&fall<0&&(climb<0||clear<-fall*2.5f))){
+     const bool ease=pull*fall<0;const float more=400.f*sat((keyAge-.5f)/.7f);
+     const float most=more+(ease?400.f:14.f+.2f*sat(clear,0.f,200.f)),jerk=(more*4.f+(ease?80.f+10.f*std::abs(fall):45.f))*dt;
+     // Only building up is slowed down; easing off is followed at once.
+     if(pull*surge<0)surge=0;
+     const float ask=sat(pull,-most,most);surge=std::abs(ask)<std::abs(surge)?ask:surge+sat(ask-surge,-jerk,jerk);
+    }else surge=pull;
+    fall+=surge*carry*dt-9.81f*(1.f-carry)*dt;
+   }else{fall-=9.81f*dt;surge=0;}
    alt+=fall*dt;
    if(alt<=mean){
     // What counts is how fast the car meets the road, not how fast it sinks:
