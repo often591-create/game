@@ -94,7 +94,11 @@ template<typename Vertex> struct Cache {
  std::unique_ptr<Update> pending;
  explicit Cache(Builder callback):builder(callback){}
  // Forgets all tiles, after the worker has put down its own.
- void quiet(){if(work.valid())work.get();pending.reset();live.chunks.clear();}
+ void quiet(){if(work.valid())work.get();pending.reset();live.chunks.clear();old=false;}
+ // What the tiles are made from has changed: all are made again, in their own
+ // slots, on the worker, while the ones on show stay. Only between two jobs.
+ bool old=false;
+ bool idle()const{return !work.valid()&&!pending;}
  static Update prepare(Set old,int x,int z,Builder fill,int64_t rx,int64_t rz){
   Update job;
   job.view=layout(x,z,old,rx,rz);
@@ -130,7 +134,8 @@ template<typename Vertex> struct Cache {
    if(!pending&&!work.valid()){
     const float lead=std::clamp(speed*.81f,-65.f,235.f);
     int tx=nextGrid(x+std::sin(yaw)*lead,lx),tz=nextGrid(z+std::cos(yaw)*lead,lz);
-    if(tx!=lx||tz!=lz)work=std::async(std::launch::async,&Cache::ahead,live,tx,tz,builder,rx,rz);
+    if(old){Set again=live;for(auto& c:again.chunks)c.count=0;old=false;work=std::async(std::launch::async,&Cache::ahead,std::move(again),tx,tz,builder,rx,rz);}
+    else if(tx!=lx||tz!=lz)work=std::async(std::launch::async,&Cache::ahead,live,tx,tz,builder,rx,rz);
    }
    if(work.valid()&&work.wait_for(std::chrono::seconds(0))==std::future_status::ready)
     pending=std::make_unique<Update>(work.get());

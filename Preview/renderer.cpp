@@ -25,6 +25,7 @@ using namespace ND;
 #include "RenderPolicy.h"
 #include "Visibility.h"
 #include "Skyline.h"
+#include "WorldStream.h"
 #include "Headlights.h"
 #include "Weather.h"
 #include "BeamLayers.h"
@@ -400,7 +401,8 @@ struct Renderer {
    skylineWork.get();skylineNext=true;return true;
   }
   const auto& far=Real::skyline();const int x=cache.live.x,z=cache.live.z;
-  if(std::max(std::abs(far.CX-x),std::abs(far.CZ-z))<=8)return false;
+  if(!farStale&&std::max(std::abs(far.CX-x),std::abs(far.CZ-z))<=8)return false;
+  farStale=false;
   skylineWork=std::async(std::launch::async,[x,z]{
 #ifdef __ANDROID__
    setpriority(PRIO_PROCESS,0,6);
@@ -794,12 +796,14 @@ struct Renderer {
  }
  bool openCity(){
   if(reader.joinable())reader.join();
-  if(Real::city().ready&&Real::city().id!=townWanted){
+  const bool fresh=worldFresh.exchange(false);
+  if(Real::city().ready&&(Real::city().id!=townWanted||fresh)){
    // Another town: nobody may still be reading the old one.
    cache.quiet();if(skylineWork.valid())skylineWork.get();skylineNext=false;
    Real::skyline().verts.clear();distantReady=false;toppled.gone.clear();toppled.stale=true;sim.stands=nullptr;
    {auto& f=Real::foreseen();std::lock_guard<std::mutex> hold(f.lock);f.tiles.clear();}
-   Real::city().ready=false;
+   Real::city().ready=false;cache.old=false;
+   if(townWanted!=WorldTown)world().end();
    __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Town %d",townWanted.load());
   }
   return readCity();
@@ -807,8 +811,47 @@ struct Renderer {
  // A town that was fetched, handed over by the display.
  struct Pack {int id;std::vector<uint8_t> city,rail;std::vector<float> places;};
  static inline std::mutex packLock;static inline std::unique_ptr<Pack> pack;static inline std::atomic<int> townWanted{0};
+ // The town number of the world made from map tiles (WorldStream.h).
+ static constexpr int WorldTown=1000;static inline std::atomic<bool> worldFresh{false};
+ bool farStale=false;std::future<void> scrapped;
+ // Puts a newly built piece of the world in place of the old one, once nobody
+ // is reading that.
+ void turnWorld(){
+  auto& w=world();if(touring||!sim.real()||!Real::city().ready||Real::city().id!=WorldTown||!w.on())return;
+  auto& c=Real::city();
+  const float f=std::sin(sim.heading),g=std::cos(sim.heading);
+  if(!w.tick(c,sim.x,sim.z,sim.body.u*f+sim.body.w*g,sim.body.u*g-sim.body.w*f))return;
+  if(!cache.idle())return;
+  if(skylineWork.valid()){if(skylineWork.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;skylineWork.get();}
+  skylineNext=false;
+  auto q=std::move(w.ready);Real::City& next=*q->made->city;
+  const Atlas::Frame from{c.originLon,c.originLat},to{next.originLon,next.originLat};
+  const bool moved=from.lon!=to.lon||from.lat!=to.lat||c.level!=next.level;
+  const float dx=moved?to.x(from.lonAt(sim.x/Real::Wide))*Real::Wide-sim.x:0.f;
+  const float dz=moved?to.z(from.latAt(sim.z/Real::Wide))*Real::Wide-sim.z:0.f;
+  const float dy=(c.level-next.level)*Real::Tall;
+  w.took(*q);next.version=c.version+1;
+  std::swap(c,next);Real::adopt(std::move(q->share),c.version);
+  {auto& f_=Real::foreseen();std::lock_guard<std::mutex> hold(f_.lock);f_.tiles.clear();}
+  // The old city is large: it is let go elsewhere.
+  scrapped=std::async(std::launch::async,[old=std::move(q->made)]()mutable{old.reset();});
+  sim.stands=nullptr;toppled.stale=true;
+  if(moved){toppled.gone.clear();cache.quiet();Real::skyline().verts.clear();distantReady=false;}
+  else{cache.old=true;farStale=true;}
+  sim.realMoved(dx,dy,dz);
+  __android_log_print(ANDROID_LOG_INFO,"NeonDrive","World %.4f %.4f: %zu houses, %zu points%s",c.originLat,c.originLon,c.buildings.size(),c.points.size(),moved?", new frame":"");
+ }
  bool readCity(){
   if(Real::city().ready)return true;
+  if(townWanted==WorldTown){
+   if(auto q=world().first()){
+    Real::city().settle(0,nullptr,0);const uint32_t version=Real::city().version+1;
+    Real::city()=std::move(*q->made->city);Real::city().version=version;Real::adopt(std::move(q->share),version);
+    Real::rails().tracks.clear();return true;
+   }
+   __android_log_print(ANDROID_LOG_ERROR,"NeonDrive","The world cannot be made: tiles missing");
+   townWanted=0;world().end();
+  }
   {
    std::unique_ptr<Pack> next;{std::lock_guard<std::mutex> hold(packLock);next=std::move(pack);}
    if(next&&next->id&&next->id==townWanted){
@@ -1507,6 +1550,7 @@ struct Renderer {
   // triangles that are still being drawn does no harm either: they are small,
   // and gone in the next frame.
   for(const auto& t:cache.live.chunks)slotDrawn[t.slot]=frameNo;
+  turnWorld();
   bool changed=!touring&&cache.advance(sim.x,sim.z,sim.speed,sim.angle,travel||timed||visiting||exploring||command==tw_neondrive_Main_POWER_RUN||command==tw_neondrive_Main_POWER_END,[this,&syncPrevious](const Stream::TileRef& t,const std::vector<V>& data){
    if(frameNo-slotDrawn[t.slot]<3)syncPrevious();
    const V* from=data.data();std::vector<V> altered;
@@ -1698,7 +1742,7 @@ struct Renderer {
    const auto& c=Real::city();float y=0;
    for(size_t i=from;i<glows.size();i++){
     auto& v=glows[i];const bool flat=v.kind==93||v.kind==85||v.kind==19;
-    if(flat||(i-from)%3==0){{const auto q=c.ground(v.x,v.z,view.lift+.6f,2.5f);y=q.wet?0.f:q.y;}if(std::abs(y-view.lift)>9.f)y=view.lift;}
+    if(flat||(i-from)%3==0){{const auto q=c.ground(v.x,v.z,view.lift+.6f,2.5f);y=q.wet&&!c.open?0.f:q.y;}if(std::abs(y-view.lift)>9.f)y=view.lift;}
     v.y+=y;
    }
   };
@@ -1906,7 +1950,7 @@ struct Renderer {
    }
    const float forward=orbit?std::cos(yaw):1.f;
    eyeY+=view.lift-(camera==2?0.f:.75f*realPitch*follow*forward);
-   {const auto below=c.ground(view.x-follow*sa,view.z-follow*ca,view.lift+1.f,1.8f);eyeY=std::max(eyeY,(below.wet?0.f:below.y)+(below.wet?1.5f:1.15f));} // Never under water.
+   {const auto below=c.ground(view.x-follow*sa,view.z-follow*ca,view.lift+1.f,1.8f);eyeY=std::max(eyeY,(below.wet&&!c.open?0.f:below.y)+(below.wet?1.5f:1.15f));} // Never under water.
    shift-=.72f*realPitch*focal*forward;
    // A wall or a bank behind the car pushes the camera close to it or high
    // above it. It then looks down, so that the car stays in the picture.
@@ -2367,6 +2411,31 @@ extern "C" JNIEXPORT jlong JNICALL Java_tw_neondrive_Main_create(JNIEnv* e,jclas
   }
  }
  return 0;
+}
+// The world made from map tiles (World.java): where the next trip into it
+// starts, and the folder the tiles are fetched into. Town 1000 is it.
+extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_worldStart(JNIEnv* e,jclass,jstring folder,jdouble lon,jdouble lat){
+ std::string dir;if(folder)if(const char* text=e->GetStringUTFChars(folder,nullptr)){dir=text;e->ReleaseStringUTFChars(folder,text);}
+ ND::world().begin(dir,lon,lat);Renderer::townWanted=Renderer::WorldTown;Renderer::worldFresh=true;
+}
+extern "C" JNIEXPORT jlongArray JNICALL Java_tw_neondrive_Main_worldWanted(JNIEnv* e,jclass){
+ const auto list=ND::world().wanted();jlongArray out=e->NewLongArray(jsize(list.size()));
+ if(out&&!list.empty())e->SetLongArrayRegion(out,0,jsize(list.size()),reinterpret_cast<const jlong*>(list.data()));
+ return out;
+}
+// The paper map of what is loaded, when it is another than the one numbered
+// `have`; null otherwise. It begins with its number and, as floats, the latitude
+// and longitude, the share of houses that are made up, and tiles missing.
+extern "C" JNIEXPORT jbyteArray JNICALL Java_tw_neondrive_Main_worldPaper(JNIEnv* e,jclass,jint have){
+ auto& w=ND::world();std::vector<uint8_t> all;
+ {std::lock_guard<std::mutex> hold(w.lock);
+  if(w.paperVersion==have||w.paper.empty())return nullptr;
+  auto put=[&](uint32_t b){for(int s=24;s>=0;s-=8)all.push_back(uint8_t(b>>s));};auto real=[&](float v){uint32_t b;std::memcpy(&b,&v,4);put(b);};
+  put(uint32_t(w.paperVersion));real(float(w.atLat));real(float(w.atLon));real(w.inventedShare);real(float(w.missing));
+  all.insert(all.end(),w.paper.begin(),w.paper.end());
+ }
+ jbyteArray out=e->NewByteArray(jsize(all.size()));if(out)e->SetByteArrayRegion(out,0,jsize(all.size()),reinterpret_cast<const jbyte*>(all.data()));
+ return out;
 }
 // Which town the next trip into the real city goes to. 0 is the one inside the app.
 extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_town(JNIEnv* e,jclass,jint id,jbyteArray city,jbyteArray rail,jfloatArray places){

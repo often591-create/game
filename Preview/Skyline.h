@@ -67,7 +67,7 @@ struct Skyline {
   // The city does not end where our map does.
   size_t fake=0;const size_t FakeRoom=std::min<size_t>(40000,Whole-Land-DeckRoom-spent);
   for(int j=Z0;j<=Z1;j++)for(int i=X0;i<=X1;i++){
-   const float mx=i*250.f+125,mz=j*250.f+125,ax=std::clamp(mx,c.x0,c.X1()),az=std::clamp(mz,c.z0,c.Z1()),out=std::hypot(mx-ax,mz-az);if(out<1.f||out>2000.f||c.land&&c.land!=City::Winter||rough(i*3,j*5)<.35f)continue;
+   const float mx=i*250.f+125,mz=j*250.f+125,ax=std::clamp(mx,c.x0,c.X1()),az=std::clamp(mz,c.z0,c.Z1()),out=std::hypot(mx-ax,mz-az);if(out<1.f||out>2000.f||c.open||c.land&&c.land!=City::Winter||rough(i*3,j*5)<.35f)continue;
    for(int n=0;n<3;n++){
     const float r=rough(i*7+n,j*13+n*3),q=rough(i*11+n*5,j*3+n),x=mx-90+180*r,z=mz-90+180*q,y=c.beyond(x,z);if(y<9.f||std::hypot(x-ex,z-ez)<5600.f)continue; // Only where nobody gets before the next horizon.
     const uint32_t seed=uint32_t(r*65535)*2654435761u;const float tall=24.f+95.f*q*rough(n+i,j*5),w=9.f+9.f*rough(i+n*17,j);
@@ -119,6 +119,7 @@ uint32_t begun=uint32_t(verts.size());
    float grid[6][6];for(int b=0;b<=n;b++)for(int a=0;a<=n;a++){grid[b][a]=h(a,b);low=std::min(low,grid[b][a]);high=std::max(high,grid[b][a]);}
    if(high>0)for(int b=0;b<n;b++)for(int a=0;a<n;a++){
     const float x=ox+a*w,z=oz+b*w;const P3 q[4]={{x,grid[b][a],z},{x,grid[b+1][a],z+w},{x+w,grid[b+1][a+1],z+w},{x+w,grid[b][a+1],z}};
+    if(c.open&&c.watery(x+w*.5f,z+w*.5f)){Painter r{verts,p.ox,p.oz};r.quad(q[0],q[1],q[2],q[3],0x3f6b62,12);continue;}
     if(std::max({q[0].y,q[1].y,q[2].y,q[3].y})<0)continue;
     // Dense blocks look grey from afar, slopes green.
     const float slope=std::max({q[0].y,q[1].y,q[2].y,q[3].y})-std::min({q[0].y,q[1].y,q[2].y,q[3].y});const float g=inside?sat(.25f+slope*.03f):1.f;
@@ -155,9 +156,9 @@ uint32_t begun=uint32_t(verts.size());
      if(verts.size()+6>Whole)break;
      // Water lies flat; a square with streets in it is town.
      const float mx=x+w*.5f,mz=z+w*.5f;int busy=0;if(!wild&&!c.outside(mx,mz))for(float u:{-150.f,0.f,150.f})for(float v:{-150.f,0.f,150.f})busy+=!c.outside(mx+u,mz+v)&&!c.segs[c.bucket(mx+u,mz+v)].empty();
-     const bool sea=top_<2.f||(!c.outside(mx,mz)&&c.covered(mx,mz)==2);
+     const bool sea=c.open?c.watery(mx,mz):top_<2.f||(!c.outside(mx,mz)&&c.covered(mx,mz)==2);
      for(int k:{0,1,2,0,2,3}){const auto s=c.lie(q[k].x,q[k].z,150.f);
-      if(sea)verts.push_back({q[k].x-p.ox,-.3f,q[k].z-p.oz,wild?0x5c5e60u:0x5c5e61u,0,0,7.02f,40});
+      if(sea)verts.push_back({q[k].x-p.ox,c.open?q[k].y-4.f:-.3f,q[k].z-p.oz,wild?0x5c5e60u:0x5c5e61u,0,0,7.02f,40});
       else verts.push_back({q[k].x-p.ox,q[k].y-6.f,q[k].z-p.oz,wild?0x5c5e60u:0x5c5e61u,s[0],s[1],busy>1?6.02f+.1f*busy:c.land?c.ground_(q[k].y):5.02f,40});}
     }
     if(verts.size()==begun)continue;Cell q{i,j,begun,uint32_t(verts.size())-begun,1e9f,1e9f,1e9f,-1e9f,-1e9f,-1e9f};const float sx=(CX-i)*Stream::width,sz=(CZ-j)*Stream::width;

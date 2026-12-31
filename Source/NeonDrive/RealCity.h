@@ -62,6 +62,16 @@ struct Walls {
 };
 struct City {
  bool ready=false;
+ // Made from map tiles while driving (WorldBuild.h): water lies on the ground
+ // wherever cover says so, not at one level, and beyond the loaded tiles there
+ // is a coarse terrain to the horizon.
+ bool open=false;double originLon=0,originLat=0;
+ int farN=0;float farX=0,farZ=0,farCell=500;std::vector<float> far_;
+ bool watery(float x,float z)const{return outside(x,z)?farN>1&&farAt(x,z)<=-level*Tall+.7f:covered(x,z)==2;}
+ float farAt(float x,float z)const{
+  const float u=sat((x-farX)/farCell,0.f,farN-1.001f),v=sat((z-farZ)/farCell,0.f,farN-1.001f);const int i=int(u),j=int(v);const float s=u-i,t=v-j;
+  const float* p=&far_[size_t(j)*farN+i];return (p[0]*(1-s)+p[1]*s)*(1-t)+(p[farN]*(1-s)+p[farN+1]*s)*t;
+ }
  // Chongqing is 0 and comes with the game. Others are fetched, see Towns.java.
  int id=0;uint32_t version=0;std::vector<std::array<float,5>> places;
  float heartX=-600,heartZ=700,paved=1300; // Within this all ground is paved from wall to wall.
@@ -74,7 +84,7 @@ struct City {
  // The first five numbers: middle and radius of the paved heart, 1 for traffic on
  // the left, land*100000 plus the snowline in metres above the water. Then the places.
  void settle(int which,const float* p,size_t n){
-  id=which;places.clear();heartX=-600;heartZ=700;paved=1300;left=false;land=Lush;snowline=1e9f;
+  id=which;open=false;farN=0;far_.clear();originLon=originLat=0;places.clear();heartX=-600;heartZ=700;paved=1300;left=false;land=Lush;snowline=1e9f;
   if(!which||n<10||n%5){id=0;for(const auto& q:Places)places.push_back({q[0],q[1],q[2],q[3],q[4]});return;}
   heartX=p[0];heartZ=p[1];paved=std::max(0.f,p[2]);left=p[3]>.5f;{const int k=int(p[4]+.5f);land=std::clamp(k/100000,0,5);if(land&&k%100000)snowline=float(k%100000)*Tall;}for(size_t i=5;i<n;i+=5)places.push_back({p[i],p[i+1],p[i+2],p[i+3],p[i+4]});
  }
@@ -107,13 +117,17 @@ struct City {
   for(const auto& b:buildings)if(b.corner<0||b.tri<0||b.corners<3||size_t(b.corner)+b.corners>corners.size()||size_t(b.tri)+b.tris>tris.size())return false;
   // What ClearStreets took away.
   buildings.erase(std::remove_if(buildings.begin(),buildings.end(),[](const Building& b){return b.top<=b.base;}),buildings.end());
-  peak=0;for(int16_t v:heights)peak=std::max(peak,float(v)*scale*Tall);
   names.clear();for(size_t i=0;i<text.size();){names.emplace_back(&text[i]);i+=names.back().size()+1;}
+  finish();return ready;
+ }
+ // From true metres, however they came, to a city one can drive in.
+ void finish(){
+  peak=0;for(int16_t v:heights)peak=std::max(peak,float(v)*scale*Tall);
   stretch();
   arms.assign(points.size(),{});
   for(size_t i=0;i<edges.size();i++){const auto& e=edges[i];arms[ids[e.first]].push_back({int(i),true});arms[ids[e.first+e.count-1]].push_back({int(i),false});}
   index();
-  return ready=true;
+  ready=true;
  }
  void stretch(){
   x0*=Wide;z0*=Wide;cell*=Wide;for(auto& p:points){p.x*=Wide;p.z*=Wide;p.y*=Tall;}
@@ -247,6 +261,7 @@ struct City {
  float beyond(float x,float z)const{
   const float ax=sat(x,x0+.02f,X1()-.02f),az=sat(z,z0+.02f,Z1()-.02f),out=std::hypot(x-ax,z-az);
   float y=terrain(ax,az);if(out<=.05f)return y;
+  if(farN>1){const float t=sat(out/900.f);return y+(farAt(x,z)-y)*t*t*(3-2*t);}
   // Away from the edge only its broad shape counts, or every bump of the last
   // metre would become a ridge, and every river bank a cliff.
   float mean=0,river=0;for(float o:{-240.f,-140.f,-60.f,60.f,140.f,240.f})for(int k=0;k<2;k++){
@@ -334,7 +349,7 @@ struct City {
  // the car. That decides between a street and the bridge above it.
  Ground ground(float x,float z,float y,float climb=1.3f)const{
   Ground g;float gx,gz;const float earth=terrain(x,z,&gx,&gz);
-  g.y=earth;g.wet=earth<-1.f; // Water is drawn over all of it.
+  g.y=earth;g.wet=open?covered(x,z)==2:earth<-1.f; // Water is drawn over all of it.
   float inside=1e9f;bool road=false,under=false;
   // Along a road, height runs between the same slanted cross lines that the
   // drawn surface has. Pieces that meet or lie side by side on one level are
