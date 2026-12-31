@@ -207,7 +207,7 @@ struct Renderer {
  Tour tour;
  bool touring=false,restoreCity=false,lastPreview=false;
  std::array<unsigned,Stream::base[3]> slotDrawn{};std::array<std::vector<uint8_t>,Stream::base[1]> levelTags; // Last frame of each tile's memory; levels of its triangles.
- uint32_t lastCast=0;int roadPart=-1,theme=0;float streetGlow=1,shelter=0,airbrake=0,slowing=0,lastPace=0,afloat=0,landing=0;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;Toppled toppled;std::vector<V> extras;WarPaint::Mount mount;CraftGear::Fit fit;float burn=0;WarPaint::Pressed ownPress;std::array<WarPaint::Pressed,Game::Count> pressed;float barrels=0,barrelRate=0;float realPitch=0,camFall=0,zoomSpeed=0,surge=0,rush=0,punch=0,punchRate=0;int zoomShifts=-1,zoomUps=0;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
+ uint32_t lastCast=0;int roadPart=-1,theme=0;float streetGlow=1,shelter=0,airbrake=0,slowing=0,lastPace=0,afloat=0,landing=0;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;Toppled toppled;std::vector<V> extras;WarPaint::Mount mount;CraftGear::Fit fit;float burn=0;WarPaint::Pressed ownPress;std::array<WarPaint::Pressed,Game::Count> pressed;float barrels=0,barrelRate=0;float realPitch=0,zoomSpeed=0,surge=0,rush=0,punch=0,punchRate=0;int zoomShifts=-1,zoomUps=0;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
  // The look of the player's car: parts, paint and the lights below it.
  uint32_t paint=0,underglow=0;uint32_t stockPaint[16]{};
  float sinceSaved=0;bool wasMeasured=false;
@@ -1892,8 +1892,7 @@ struct Renderer {
   }else if(camera==2){
    follow=-1.04f;eyeY=carId==8||carId==9?1.68f:1.24f;shift=-.073f;focal=1.77f-.2f*pace;
   }
-  camFall+=(sim.fall-camFall)*std::min(1.f,elapsed*1.6f); // The camera follows the climb, it does not jump with it.
-  if(!orbit&&!preview){const float open=(camera==2?.10f:.13f)*rush;focal*=(1.f-open)*(1.f+punch);if(camera!=2){follow+=.55f*rush-2.2f*punch+2.6f*sim.wing+.9f*sim.hull;eyeY+=(.55f-.055f*ND::sat(camFall,-14.f,14.f))*sim.wing;}}
+  if(!orbit&&!preview){const float open=(camera==2?.10f:.13f)*rush;focal*=(1.f-open)*(1.f+punch);if(camera!=2){follow+=.55f*rush-2.2f*punch+2.6f*sim.wing+.9f*sim.hull;eyeY+=.55f*sim.wing;}} // Nothing here follows the climb: the car must not jump on the screen.
 #ifdef HOST_VIEW
   if(getenv("ZOOMS"))printf("v %.1f gear %d rush %.3f punch %.3f focal %.3f follow %.2f\n",view.speed,view.gearbox.gear,rush,punch,focal,follow);
 #endif
