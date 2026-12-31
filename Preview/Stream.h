@@ -128,7 +128,7 @@ template<typename Vertex> struct Cache {
   const int lx=live.localX(rx),lz=live.localZ(rz);
   bool cold=jump||live.chunks.empty()||std::abs(grid(x)-lx)>1||std::abs(grid(z)-lz)>1;
   if(cold){
-   if(work.valid())work.get();
+   old=false;if(work.valid())work.get();
    pending=std::make_unique<Update>(prepare(live,grid(x),grid(z),builder,rx,rz));
   }else{
    if(!pending&&!work.valid()){
@@ -141,11 +141,13 @@ template<typename Vertex> struct Cache {
     pending=std::make_unique<Update>(work.get());
   }
   if(!pending)return false;
-  auto& job=*pending;int close=0;size_t sent=0;
+  auto& job=*pending;int close=0;size_t sent=0;bool inPlace=false;
   while(job.cursor<job.writes.size()){
    auto& entry=job.writes[job.cursor];auto& ref=job.view.chunks[entry.first];
-   if(!cold&&((ref.lod==0&&close)||sent>=14500))return false;
-   copy(ref,entry.second);sent+=entry.second.size();close+=ref.lod==0;job.cursor++;
+   if(!cold&&((ref.lod==0&&close)||sent>=14500))return inPlace; // True: what is on show has changed.
+   copy(ref,entry.second);
+   // A tile made again in its own slot is on show at once.
+   for(auto& shown:live.chunks)if(shown.slot==ref.slot){shown.count=ref.count;inPlace=true;}sent+=entry.second.size();close+=ref.lod==0;job.cursor++;
   }
   live=std::move(job.view);pending.reset();return true;
  }

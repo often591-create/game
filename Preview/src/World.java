@@ -53,7 +53,7 @@ final class World {
  private final ConcurrentHashMap<Long,Long> refused=new ConcurrentHashMap<>(); // When a key may be tried again.
  private final AtomicInteger flying=new AtomicInteger();
  private volatile String base="";private volatile long baseAsked;
- volatile String trouble="";volatile int waiting; // Tiles wanted and not yet here.
+ volatile String trouble="";
 
  World(Context c){
   folder=new File(c.getFilesDir(),"world");folder.mkdirs();pictures=new File(c.getCacheDir(),"atlas");pictures.mkdirs();
@@ -78,7 +78,8 @@ final class World {
  }
  boolean has(long[] keys){for(long k:keys)if(!file(k).exists())return false;return true;}
  // One turn: start on whatever is wanted and missing, the nearest first.
- void pump(long[] wanted){
+ // Returns how many of them are not yet here.
+ synchronized int pump(long[] wanted){
   int missing=0;long now=System.currentTimeMillis();
   for(long key:wanted){
    if(file(key).exists())continue;missing++;
@@ -91,7 +92,7 @@ final class World {
     finally{busy.remove(key);flying.decrementAndGet();}
    });
   }
-  waiting=missing;
+  return missing;
  }
  static byte[] get(String url,int most)throws IOException{
   HttpsURLConnection h=(HttpsURLConnection)new URL(url).openConnection();

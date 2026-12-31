@@ -729,10 +729,10 @@ static native void leave(boolean on);
     final long[] need=World.around(lon,lat,2),near=World.around(lon,lat,1);
     final long start=SystemClock.elapsedRealtime();boolean ready=false;
     while(trip==going&&!isDestroyed()){
-     w.pump(need);final long waited=SystemClock.elapsedRealtime()-start;
-     if(w.waiting==0||waited>20000&&w.has(near)){ready=true;break;}
+     final int left=w.pump(need);final long waited=SystemClock.elapsedRealtime()-start;
+     if(left==0||waited>20000&&w.has(near)){ready=true;break;}
      if(waited>60000)break;
-     final int left=w.waiting;if(!hopping)post(()->message("正在下載地圖  "+(need.length-left)+" / "+need.length));
+     if(!hopping)post(()->message("正在下載地圖  "+(need.length-left)+" / "+need.length));
      try{Thread.sleep(250);}catch(InterruptedException e){return;}
     }
     final boolean ok=ready;
@@ -744,7 +744,7 @@ static native void leave(boolean on);
       double[] h=World.handOf(townNow);if(h==null||!real())return;
       double[] g=World.globe(h,s[21]/RealMap.WIDE,s[22]/RealMap.WIDE);o=g[0];a=g[1];if(!w.has(World.around(o,a,1)))return;
      }
-     worldStart(w.path(),o,a);townNow=World.TOWN;hop(0,0,hopping);
+     worldStart(w.path(),o,a);townNow=World.TOWN;if(hopping)hop(0,0,true);
      getSharedPreferences("drive",0).edit().putInt("town",World.TOWN).apply();
      command.set(CHONGQING);if(!hopping){paused=false;message(said);}
     });
@@ -781,7 +781,8 @@ static native void leave(boolean on);
      if(!paper.towns.here(t)){if(handAsked!=id){handAsked=id;paper.towns.fetch(t,x->{});}return;}
     }
     double[] again=new double[2];worldAt(again);float[] q=World.local(h,again[1],again[0]);
-    ++going;hop(q[0]*RealMap.WIDE,q[1]*RealMap.WIDE,true);enter(id,0,"進入精緻城市");
+    watched=now+8000; // While that city is read.
+    hop(q[0]*RealMap.WIDE,q[1]*RealMap.WIDE,true);enter(id,0,"進入精緻城市");
    }else{
     double[] h=World.handOf(townNow);if(h==null)return;
     float x=s[21]/RealMap.WIDE,z=s[22]/RealMap.WIDE;
@@ -823,6 +824,7 @@ static native void leave(boolean on);
   }
   // Into a real city. One that was fetched is read first, off this thread.
   void enter(int id,int pick,String said){
+   if(id==World.TOWN&&townNow!=id){goWorld(paper.atLat,paper.atLon,said,false);return;}
    ++going;toldInvented=false;
    Runnable go=()->{if(paper.drive==null||paper.drive.id!=id)paper.load(id,true);getSharedPreferences("drive",0).edit().putInt("town",id).apply();command.set(CHONGQING+pick);paused=false;message(said);};
    if(townNow==id||id==0){if(townNow!=0&&id==0)town(0,null,null,null);townNow=id;go.run();return;}

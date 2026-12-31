@@ -21,7 +21,7 @@ struct WorldStream {
  std::string dir;double atLon=121.5,atLat=25.04,aheadLon=121.5,aheadLat=25.04;bool active=false;
  std::vector<uint8_t> paper;int paperVersion=0;float inventedShare=0;int missing=0;
 
- struct Ready {std::unique_ptr<Atlas::Result> made;std::unique_ptr<Real::Share> share;};
+ struct Ready {std::unique_ptr<Atlas::Result> made;std::unique_ptr<Real::Share> share;std::vector<uint8_t> map;};
  std::future<Ready> work;std::unique_ptr<Ready> ready;
  // Only the worker touches this, one at a time.
  Atlas::Cache cache;
@@ -84,8 +84,14 @@ struct WorldStream {
 #ifdef __ANDROID__
   if(quiet)setpriority(PRIO_PROCESS,0,5);
 #endif
-  Ready out;try{out.made=Atlas::build(r,*cache);if(out.made&&out.made->city){out.share=std::make_unique<Real::Share>(*out.made->city);}}catch(const std::exception&){out.made.reset();}
+  Ready out;try{out.made=Atlas::build(r,*cache);if(out.made&&out.made->city){out.share=std::make_unique<Real::Share>(*out.made->city);out.map=packed(*out.made->city);}}catch(const std::exception&){out.made.reset();}
   return out;
+ }
+ // The paper map with the offset of its middle first, two floats, big endian.
+ static std::vector<uint8_t> packed(const Real::City& c){
+  float ox,oz;const std::vector<uint8_t> map=draft(c,ox,oz);
+  std::vector<uint8_t> all;for(float v:{ox,oz}){uint32_t b;std::memcpy(&b,&v,4);for(int s=24;s>=0;s-=8)all.push_back(uint8_t(b>>s));}
+  all.insert(all.end(),map.begin(),map.end());return all;
  }
  // The first city, right now: the caller has waited for the tiles.
  std::unique_ptr<Ready> first(){
@@ -97,13 +103,9 @@ struct WorldStream {
   took(*q);return q;
  }
  // Bookkeeping for a city that is now in use.
- void took(const Ready& q){
+ void took(Ready& q){
   shown=q.made->request;shown.base=q.made->base;middle=q.made->middle;shownMissing=q.made->missing;
-  float ox,oz;std::vector<uint8_t> map=draft(*q.made->city,ox,oz);
-  // The offset of the map's middle goes first, two floats, big endian.
-  std::vector<uint8_t> all;for(float v:{ox,oz}){uint32_t b;std::memcpy(&b,&v,4);for(int s=24;s>=0;s-=8)all.push_back(uint8_t(b>>s));}
-  all.insert(all.end(),map.begin(),map.end());
-  std::lock_guard<std::mutex> hold(lock);paper.swap(all);paperVersion++;missing=q.made->missing;inventedShare=q.made->city->buildings.empty()?0.f:float(q.made->invented)/float(q.made->city->buildings.size());
+  std::lock_guard<std::mutex> hold(lock);paper.swap(q.map);paperVersion++;missing=q.made->missing;inventedShare=q.made->city->buildings.empty()?0.f:float(q.made->invented)/float(q.made->city->buildings.size());
  }
  // Each frame, from the render thread. x, z and the velocity in game metres of
  // the city in use. True when a new city waits in `ready`.

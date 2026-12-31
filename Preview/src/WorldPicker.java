@@ -41,7 +41,7 @@ final class WorldPicker extends Board {
  private static double lonOf(double x){return x*360-180;}
  private static double latOf(double y){return Math.toDegrees(Math.atan(Math.sinh(Math.PI*(1-2*y))));}
  // Opens around a spot, or on the whole when there is none.
- void show(double atLat,double atLon,String name){open=true;said="";if(name!=null){lat=atLat;lon=atLon;picked=name;cx=x(atLon);cy=y(atLat);zoom=Math.max(zoom,9);}suggest();}
+ void show(double atLat,double atLon,String name){open=true;pressed=false;said="";if(name!=null){lat=atLat;lon=atLon;picked=name;cx=x(atLon);cy=y(atLat);zoom=Math.max(zoom,9);}suggest();}
  private void suggest(){
   final double a=lat,o=lon;List<Gazetteer.Spot> all=new ArrayList<>(java.util.Arrays.asList(Gazetteer.ALL));
   all.sort((p,q)->Double.compare(Math.hypot(p.lat-a,(p.lon-o)*.8),Math.hypot(q.lat-a,(q.lon-o)*.8)));
@@ -130,20 +130,22 @@ final class WorldPicker extends Board {
   button(c,"從這裡出發",r,H-38,w,32,MINT,DARK);
  }
  private float rows(float H){return Math.min(30,(H-84-74)/ROWS);}
- private float downX,downY,lastX,lastY;private boolean dragging,onMap;
+ private float downX,downY,lastX,lastY;private boolean dragging,onMap,pressed;
  private void zoomBy(int by){zoom=Math.max(LOW,Math.min(HIGH,zoom+by));}
  // action: 0 down, 1 up, 2 move.
  int touch(int action,float tx,float ty,float W,float H){
   place(W,H);float r=left+wide+12,w=W-r-10;
   if(action==0){
-   downX=lastX=tx;downY=lastY=ty;dragging=false;
+   pressed=true;downX=lastX=tx;downY=lastY=ty;dragging=false;
    onMap=in(tx,ty,left,top,wide,high)&&!in(tx,ty,left+wide-66,top,66,122);return NOTHING;
   }
+  if(!pressed)return NOTHING; // The touch that opened the page is not one on it.
   if(action==2){
    if(onMap&&(dragging||Math.hypot(tx-downX,ty-downY)>10)){dragging=true;cx-=(tx-lastX)/unit();cy=Math.max(.2,Math.min(.6,cy-(ty-lastY)/unit()));}
    lastX=tx;lastY=ty;return NOTHING;
   }
   if(action!=1)return NOTHING;
+  pressed=false;
   if(onMap){
    if(!dragging){lon=lonOf(cx+(tx-left-wide/2)/unit());lat=latOf(cy+(ty-top-high/2)/unit());Gazetteer.Spot s=Gazetteer.near(lat,lon);
     picked=Math.hypot(s.lat-lat,(s.lon-lon)*.8)<.08?s.name:s.name+"附近";said="";if(zoom<9){cx=x(lon);cy=y(lat);zoomBy(3);}}
