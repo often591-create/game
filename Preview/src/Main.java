@@ -24,6 +24,12 @@ public class Main extends Activity implements SurfaceHolder.Callback {
  static native void town(int id,byte[] city,byte[] rail,float[] places);
  // As the native side has it: kept as long as the process.
  static volatile int townNow=-1;
+ // The world made from map tiles, see World.java and WorldStream.h.
+ static native void worldStart(String folder,double lon,double lat);
+ static native long[] worldWanted();
+ static native byte[] worldPaper(int have);
+ static native void worldAt(double[] latLon);
+ static native void hop(float x,float z,boolean carry);
  static native String model(long p);
 /** The surface goes away: stop compiling after the piece in hand. The interface
  * waits for the render thread, and the system closes an app that waits 5 s. */
@@ -194,6 +200,7 @@ static native void leave(boolean on);
   paused=true;buttons=0;steering=0;
  }
  void back(){
+  if(hud.picker.open){hud.picker.open=false;hud.invalidate();return;}
   if(hud.pickingStop){hud.pickingStop=false;hud.invalidate();return;}
   if(events.open){events.open=false;hud.invalidate();return;}
   if(garageOpen&&tuning.open){tuning.open=false;keepWallet();return;}
@@ -694,6 +701,104 @@ static native void leave(boolean on);
   RegionPlan current=layoutFor(0,0),atlas=current;
   String district=regionLabel(0,0);
   final RealMap paper=new RealMap(Main.this);
+  final WorldPicker picker=new WorldPicker(Main.this);
+  World tiles;private Thread tileThread;private volatile int going; // Counts trips, so that a later one cancels an earlier.
+  World tiles(){if(tiles==null)tiles=new World(Main.this);return tiles;}
+  // While the world is on: fetch what is wanted, and take over its paper map.
+  void watchTiles(){
+   if(tileThread!=null)return;final World w=tiles();
+   tileThread=new Thread(()->{
+    while(!isDestroyed()){
+     try{
+      if(visible&&townNow==World.TOWN){
+       w.pump(worldWanted());
+       byte[] q=worldPaper(paper.worldHave);if(q!=null){paper.worldSheet(q);postInvalidate();}
+      }
+      Thread.sleep(300);
+     }catch(InterruptedException e){return;}catch(RuntimeException|OutOfMemoryError ignored){}
+    }
+   },"world");
+   tileThread.setDaemon(true);tileThread.start();
+  }
+  // Fetches the ground around a spot, then starts there. hopping: the car is
+  // on its way and keeps moving.
+  void goWorld(double lat,double lon,String said,boolean hopping){
+   final int trip=++going;final World w=tiles();watchTiles();
+   if(!hopping)message("正在下載 "+said+" 的地圖…");
+   new Thread(()->{
+    final long[] need=World.around(lon,lat,2),near=World.around(lon,lat,1);
+    final long start=SystemClock.elapsedRealtime();boolean ready=false;
+    while(trip==going&&!isDestroyed()){
+     w.pump(need);final long waited=SystemClock.elapsedRealtime()-start;
+     if(w.waiting==0||waited>20000&&w.has(near)){ready=true;break;}
+     if(waited>60000)break;
+     final int left=w.waiting;if(!hopping)post(()->message("正在下載地圖  "+(need.length-left)+" / "+need.length));
+     try{Thread.sleep(250);}catch(InterruptedException e){return;}
+    }
+    final boolean ok=ready;
+    post(()->{
+     if(trip!=going)return;
+     if(!ok){message(w.trouble.isEmpty()?"地圖下載太慢，請檢查網路後再試":w.trouble);return;}
+     double a=lat,o=lon;
+     if(hopping){ // Where the car is by now.
+      double[] h=World.handOf(townNow);if(h==null||!real())return;
+      double[] g=World.globe(h,s[21]/RealMap.WIDE,s[22]/RealMap.WIDE);o=g[0];a=g[1];if(!w.has(World.around(o,a,1)))return;
+     }
+     worldStart(w.path(),o,a);townNow=World.TOWN;hop(0,0,hopping);
+     getSharedPreferences("drive",0).edit().putInt("town",World.TOWN).apply();
+     command.set(CHONGQING);if(!hopping){paused=false;message(said);}
+    });
+   },"world start").start();
+  }
+  // From the national map, or the list of places.
+  void travel(double lat,double lon,String said){
+   picker.open=paper.open=false;consumed=true;pickingStop=intro=navigating=fromDrive=false;buttons=0;steering=0;hintEnd=0;camera=camera==3?0:camera;noticeEnd=0;
+   if(!freeDrive){freeDrive=true;getSharedPreferences("drive",0).edit().putBoolean("steerFree",true).apply();}
+   double[] h=World.hand(lon,lat,100);
+   if(h==null){goWorld(lat,lon,said,false);return;}
+   final float[] q=World.local(h,lon,lat);final int id=(int)h[0];
+   Runnable into=()->{hop(q[0]*RealMap.WIDE,q[1]*RealMap.WIDE,false);enter(id,0,said);};
+   if(id==0){into.run();return;}
+   Towns.Town t=paper.towns.get(id);
+   if(t==null){goWorld(lat,lon,said,false);return;}
+   if(!paper.towns.here(t))message("正在下載精緻城市 "+t.name);
+   paper.towns.fetch(t,x->into.run());
+  }
+  private long watched;private int handAsked=-1;
+  // Once a second in a drive: into the range of a hand-made city, and out of it.
+  void watchWorld(){
+   final long now=SystemClock.elapsedRealtime();
+   if(!real()||paused||paper.open||inEvent()||racing()||now-watched<1000)return;
+   watched=now;watchTiles();
+   if(townNow==World.TOWN){
+    if(paper.drive!=null&&paper.drive.id==World.TOWN&&paper.invented>.3f&&!toldInvented){toldInvented=true;message("這一帶缺房屋資料：沿街的房子是自動生成的，不是真的");}
+    double[] at=new double[2];worldAt(at);double[] h=World.hand(at[1],at[0],700);
+    if(h==null){handAsked=-1;return;}
+    final int id=(int)h[0];
+    if(id!=0){
+     Towns.Town t=paper.towns.get(id);
+     if(t==null)return;
+     if(!paper.towns.here(t)){if(handAsked!=id){handAsked=id;paper.towns.fetch(t,x->{});}return;}
+    }
+    double[] again=new double[2];worldAt(again);float[] q=World.local(h,again[1],again[0]);
+    ++going;hop(q[0]*RealMap.WIDE,q[1]*RealMap.WIDE,true);enter(id,0,"進入精緻城市");
+   }else{
+    double[] h=World.handOf(townNow);if(h==null)return;
+    float x=s[21]/RealMap.WIDE,z=s[22]/RealMap.WIDE;
+    if(x>h[3]-250&&x<h[4]+250&&z>h[5]-250&&z<h[6]+250){left=false;return;}
+    if(left)return;left=true;
+    double[] g=World.globe(h,x,z);goWorld(g[1],g[0],"城外",true);
+   }
+  }
+  private boolean toldInvented,left;
+  void searchPlace(){
+   final android.widget.EditText words=new android.widget.EditText(Main.this);words.setSingleLine(true);words.setHint("城市、車站、景點…");
+   words.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH|android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+   final android.app.AlertDialog box=new android.app.AlertDialog.Builder(Main.this).setTitle("搜尋地點").setView(words)
+    .setPositiveButton("搜尋",(d,w)->picker.search(words.getText().toString())).setNegativeButton("取消",null).create();
+   words.setOnEditorActionListener((v,a,e)->{picker.search(words.getText().toString());box.dismiss();return true;});
+   box.show();
+  }
   // In the real Chongqing the streets have their own names.
   boolean real(){return rx==RealMap.REGION;}
   String zone(){return real()?paper.street((int)s[STREET]).isEmpty()?paper.town():paper.street((int)s[STREET]):current.zone(s[21],s[22]);}
@@ -710,7 +815,7 @@ static native void leave(boolean on);
    if(s[MODE]>=2)return "";
    if(s[MODE]>=1)return "水上模式  ·  噴水推進，開上岸自動收起";
    int under=(int)s[STREET+2],over=(int)s[STREET+3];
-   return "海拔 "+Math.round(paper.level()+s[STREET+1]/RealMap.TALL)+" m"+(under+over==0?"":"  ·  "+(under>0?"腳下還有 "+under+" 層路":"")+(under>0&&over>0?"，":"")+(over>0?"頭頂還有 "+over+" 層":""));
+   return (townNow==World.TOWN&&paper.drive!=null&&paper.drive.invented>.3f?"房屋為自動生成  ·  ":"")+"海拔 "+Math.round(paper.level()+s[STREET+1]/RealMap.TALL)+" m"+(under+over==0?"":"  ·  "+(under>0?"腳下還有 "+under+" 層路":"")+(under>0&&over>0?"，":"")+(over>0?"頭頂還有 "+over+" 層":""));
   }
   void openPaper(){
    hold();paper.redraw=this::postInvalidate;paper.towns.redraw=this::postInvalidate;paper.towns.refresh();
@@ -718,6 +823,7 @@ static native void leave(boolean on);
   }
   // Into a real city. One that was fetched is read first, off this thread.
   void enter(int id,int pick,String said){
+   ++going;toldInvented=false;
    Runnable go=()->{if(paper.drive==null||paper.drive.id!=id)paper.load(id,true);getSharedPreferences("drive",0).edit().putInt("town",id).apply();command.set(CHONGQING+pick);paused=false;message(said);};
    if(townNow==id||id==0){if(townNow!=0&&id==0)town(0,null,null,null);townNow=id;go.run();return;}
    message("正在載入 "+said);
@@ -728,6 +834,7 @@ static native void leave(boolean on);
   }
   void paperTap(float x,float y){
    int pick=paper.touch(x,y,W,H);if(pick==-2)return;
+   if(pick==-3){picker.redraw=this::postInvalidate;picker.show(0,0,null);consumed=true;return;}
    if(pick>=RealMap.DRIVE){paper.open=false;consumed=true;fromDrive=pickingStop=false;buttons=0;steering=0;autoPressed=true;command.set(AUTO_DRIVE+1+pick-RealMap.DRIVE);paused=false;message("自動駕駛  ·  前往 "+paper.show.place[pick-RealMap.DRIVE]);return;}
    paper.open=false;consumed=true;if(pick<0){if(fromDrive)paused=false;fromDrive=false;return;}
    pickingStop=intro=navigating=fromDrive=false;buttons=0;steering=0;hintEnd=0;camera=camera==3?0:camera;noticeEnd=0;
@@ -1858,8 +1965,8 @@ static native void leave(boolean on);
     System.arraycopy(values,0,s,0,METRICS);
     rx=currentRegionX;rz=currentRegionZ;
    }
-   if(real()&&s[EDGE]>0&&!atEdge)message("離開地圖了  ·  前面是自由山野，想回城就開地圖選地點");
-   atEdge=real()&&s[EDGE]>0;watchAuto();
+   if(real()&&townNow!=World.TOWN&&s[EDGE]>0&&!atEdge)message("離開地圖了  ·  前面是自由山野，想回城就開地圖選地點");
+   atEdge=real()&&s[EDGE]>0;watchAuto();watchWorld();
    if(oldX!=rx||oldZ!=rz){
     current=layoutFor(real()?0:rx,real()?0:rz);if(real())paper.load(Math.max(0,townNow),true);
     district=regionLabel(rx,rz);
@@ -1916,6 +2023,7 @@ static native void leave(boolean on);
    else if(eventPage)events.page(c,W,H,s,EVENT);
    else if(pickingStage||s[STAGE]>=0)stages.draw(c,W,H,s,drivingCar,paused);
    else if(s[RUN]>0)sprintOverlay(c);
+   else if(picker.open)picker.page(c,W,H);
    else if(paper.open)paper.page(c,W,H,real(),s[21],s[22],s[23]);
    else if(map)worldMap(c);
    else if(s[14]==2)report(c);
@@ -2015,6 +2123,14 @@ static native void leave(boolean on);
      orbitYaw=(float)Math.IEEEremainder(baseYaw+(x-spinX)*.012,Math.PI*2);
      orbitHeight=clamp(baseHeight-(y-spinY)*.015f,1.25f,3.3f);
     }else if(action==MotionEvent.ACTION_UP)spinning=false;
+    invalidate();return true;
+   }
+   if(picker.open){
+    consumed=true;
+    if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_MOVE){
+     int q=picker.touch(action==MotionEvent.ACTION_DOWN?0:action==MotionEvent.ACTION_UP?1:2,x,y,W,H);
+     if(q==WorldPicker.BACK)picker.open=false;else if(q==WorldPicker.SEARCH)searchPlace();else if(q==WorldPicker.GO)travel(picker.lat,picker.lon,picker.picked);
+    }
     invalidate();return true;
    }
    if(paper.open){if(action==MotionEvent.ACTION_DOWN){consumed=true;paperTap(x,y);}invalidate();return true;}

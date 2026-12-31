@@ -814,6 +814,9 @@ struct Renderer {
  // The town number of the world made from map tiles (WorldStream.h).
  static constexpr int WorldTown=1000;static inline std::atomic<bool> worldFresh{false};
  bool farStale=false;std::future<void> scrapped;
+ // Going over from one map to another while driving (World.java): where to set
+ // the car down, in the new map's metres. Speed, height and course stay.
+ static inline std::mutex hopLock;static inline bool hopping=false,hopCarry=false;static inline float hopX=0,hopZ=0;
  // Puts a newly built piece of the world in place of the old one, once nobody
  // is reading that.
  void turnWorld(){
@@ -1281,6 +1284,9 @@ struct Renderer {
   if(touring&&(exploring||visiting||command==34||travel||command==5||command==2||command==6))leaveRoute();
   if(exploring){
    bench=0;sim.cruise=true;if(sim.automatic)sim.pilotEnd();
+   bool hop=false,carry=false;float hx=0,hz=0;{std::lock_guard<std::mutex> hold(hopLock);hop=hopping&&downtown;hopping=false;carry=hopCarry;hx=hopX;hz=hopZ;}
+   const float went=sim.body.u,turned=sim.heading,hour=sim.hour;const bool flying=sim.airborne&&sim.gliding;
+   const float above=hop&&flying&&Real::city().ready?sim.alt-Real::city().terrain(sim.x,sim.z):0.f;
    const bool city=gateway==6&&openCity();
    const auto& there=Real::city().places;const std::array<float,5> place=downtown&&!there.empty()?there[size_t(spot)<there.size()?spot:0]:std::array<float,5>{};
    const Gateway dest=downtown?Gateway{place[0],place[1],place[2],place[3]}:stops[gateway];
@@ -1295,6 +1301,11 @@ struct Renderer {
 #endif
    if(downtown&&city&&place[4]>0)sim.realStand(dest.x,dest.z,dest.yaw);
    sim.setTime(dest.hour,true);
+   if(hop&&city&&!carry)sim.teleport(hx,hz,0,Real::Region,0),sim.setTime(dest.hour,true); // On the nearest street.
+   else if(hop&&city){
+    sim.realStand(hx,hz,turned);sim.body.u=sim.speed=went;sim.setTime(hour,true);
+    if(flying&&above>3.f){sim.alt+=above;sim.airborne=sim.gliding=true;sim.wing=1;}
+   }
    __android_log_print(ANDROID_LOG_INFO,"NeonDrive","Drive stop %d at %.1f %.1f heading %.2f hour %.2f",gateway,sim.x,sim.z,sim.angle,sim.hour);
   }
   if(visiting){
@@ -2436,6 +2447,15 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_tw_neondrive_Main_worldPaper(JNIEnv
  }
  jbyteArray out=e->NewByteArray(jsize(all.size()));if(out)e->SetByteArrayRegion(out,0,jsize(all.size()),reinterpret_cast<const jbyte*>(all.data()));
  return out;
+}
+// Latitude and longitude of the car in the world made from map tiles.
+extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_worldAt(JNIEnv* e,jclass,jdoubleArray out){
+ auto& w=ND::world();double v[2];{std::lock_guard<std::mutex> hold(w.lock);v[0]=w.atLat;v[1]=w.atLon;}
+ if(out&&e->GetArrayLength(out)>=2)e->SetDoubleArrayRegion(out,0,2,v);
+}
+// The next start in a city sets the car down here and keeps it moving.
+extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_hop(JNIEnv*,jclass,jfloat x,jfloat z,jboolean carry){
+ std::lock_guard<std::mutex> hold(Renderer::hopLock);Renderer::hopping=true;Renderer::hopCarry=carry;Renderer::hopX=x;Renderer::hopZ=z;
 }
 // Which town the next trip into the real city goes to. 0 is the one inside the app.
 extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_town(JNIEnv* e,jclass,jint id,jbyteArray city,jbyteArray rail,jfloatArray places){

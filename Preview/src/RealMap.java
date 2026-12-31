@@ -45,8 +45,21 @@ final class RealMap extends Board {
   if(close)q.close();return q;
  }
  // Drawing a whole city takes a moment, so never on the thread of the display.
+ // For the world made from map tiles the map comes ready from the native side
+ // (Main.worldPaper): a header, the offset of its middle, then the same format.
+ float invented;double atLat,atLon;int worldHave=-1;
+ void worldSheet(byte[] data){
+  try{
+   DataInputStream head=new DataInputStream(new ByteArrayInputStream(data));
+   int version=head.readInt();float a=head.readFloat(),o=head.readFloat(),made=head.readFloat();head.readFloat();float ox=head.readFloat(),oz=head.readFloat();
+   Sheet s=new Sheet();s.id=World.TOWN;s.name=Gazetteer.near(a,o).name+"一帶";s.place=new String[]{"目前位置"};s.note=new String[]{"地圖資料生成的地區"};s.at=new float[][]{{ox,oz}};
+   if(paint(s,head,ox,oz)==null)return;
+   worldHave=version;atLat=a;atLon=o;invented=made;drive=s;if(show==null||show.id==World.TOWN)show=s;redraw.run();
+  }catch(java.io.IOException ignored){}
+ }
  private Sheet draw(int id){
   Sheet s=new Sheet();s.id=id;InputStream from;
+  if(id==World.TOWN)return null;
   try{
    if(id==0)from=app.getAssets().open("yuzhong-map.bin");
    else{
@@ -54,12 +67,17 @@ final class RealMap extends Board {
     from=new ByteArrayInputStream(q.map);s.name=t.name;s.place=q.names.toArray(new String[0]);s.note=q.notes.toArray(new String[0]);
     s.at=new float[s.place.length][];for(int i=0;i<s.at.length;i++)s.at[i]=new float[]{q.places[5+i*5]/WIDE,q.places[6+i*5]/WIDE};
    }
+   return paint(s,new DataInputStream(new BufferedInputStream(from,65536)),0,0);
+  }catch(RuntimeException|OutOfMemoryError e){return null;}
+ }
+ private Sheet paint(Sheet s,DataInputStream source,float ox,float oz){
+  try{
    Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-   try(DataInputStream in=new DataInputStream(new BufferedInputStream(from,65536))){
-    String[] list=new String[in.readUnsignedShort()];s.level=in.readFloat();s.x0=in.readShort();s.x1=in.readShort();s.z0=in.readShort();s.z1=in.readShort();
+   try(DataInputStream in=source){
+    String[] list=new String[in.readUnsignedShort()];s.level=in.readFloat();s.x0=in.readShort()+ox;s.x1=in.readShort()+ox;s.z0=in.readShort()+oz;s.z1=in.readShort()+oz;
     for(int i=0;i<list.length;i++){byte[] b=new byte[in.readUnsignedShort()];in.readFully(b);list[i]=new String(b,StandardCharsets.UTF_8);}
     Bitmap b=Bitmap.createBitmap((int)((s.x1-s.x0)/M),(int)((s.z1-s.z0)/M),Bitmap.Config.RGB_565);Canvas c=new Canvas(b);
-    c.drawColor(0xff101a29);c.scale(1/M,1/M);c.translate(-s.x0,s.z1);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeCap(Paint.Cap.ROUND);
+    c.drawColor(0xff101a29);c.scale(1/M,1/M);c.translate(ox-s.x0,s.z1-oz);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeCap(Paint.Cap.ROUND);
     for(int layer=0;layer<2;layer++){
      p.setStyle(Paint.Style.FILL);p.setColor(layer==0?0xff1d4d63:0xff1c3a30);
      for(int i=in.readUnsignedShort();i>0;i--)c.drawPath(shape(in,true),p);
@@ -77,6 +95,7 @@ final class RealMap extends Board {
  }
  // Brings a city onto the page, and into the corner of the drive if one is in it.
  void load(int id,boolean driven){
+  if(id==World.TOWN){if(!driven&&drive!=null&&drive.id==id&&show!=drive){show=drive;picked=first=0;}return;}
   Sheet have=drive!=null&&drive.id==id?drive:show!=null&&show.id==id?show:null;
   if(have!=null){if(driven)drive=have;else if(show!=have){show=have;picked=first=0;}return;}
   if(asked==id)return;asked=id;
@@ -108,7 +127,7 @@ final class RealMap extends Board {
  private float left,top,wide,high,midX,midZ,unit;
  // The part of the city that shows: all of it, or some kilometres around the choice.
  private void place(float W,float H){
-  Sheet s=show;wide=W-224;left=12;per=Math.max(1,(int)(wide/TAB));top=12+30*((towns.list.size()+per)/per);high=H-28-top;tall=H-28-side;if(s==null)return;
+  Sheet s=show;wide=W-224;left=12;per=Math.max(1,(int)(wide/TAB));top=12+30*((towns.list.size()+1+per)/per);high=H-28-top;tall=H-28-side;if(s==null)return;
   float all=Math.min(wide/(s.x1-s.x0),high/(s.z1-s.z0));unit=whole?all:Math.max(all,wide/7000f);
   int i=Math.min(picked,s.at.length-1);float hx=wide/unit/2,hz=high/unit/2;
   midX=2*hx>=s.x1-s.x0?(s.x0+s.x1)/2:Math.max(s.x0+hx,Math.min(s.x1-hx,s.at[i][0]));
@@ -124,6 +143,7 @@ final class RealMap extends Board {
  private String tab(Towns.Town t){return t.percent>=0?t.name+" "+t.percent+"%":towns.here(t)?t.name:t.name+"  ↓"+Math.max(1,t.size>>20)+"MB";}
  void page(Canvas c,float W,float H,boolean here,float x,float z,float turn){
   c.drawColor(0xee060d19);place(W,H);Sheet s=show;onIt=here&&drive!=null&&s!=null&&drive.id==s.id;
+  {int k=towns.list.size()+1;box(c,tabX(k),tabY(k),TAB-6,27,MINT,9);word(c,"全國地圖",tabX(k)+(TAB-6)/2,tabY(k)+18,11.5f,DARK,true,M_);}
   int n=0;boolean home=s==null||s.id==0;button(c,"重慶",tabX(0),tabY(0),TAB-6,27,home?PICK:CARD,home?GOLD:WHITE);
   for(Towns.Town t:towns.list){n++;boolean on=s!=null&&s.id==t.id;float a=tabX(n),b=tabY(n);
    box(c,a,b,TAB-6,27,on?PICK:CARD,9);if(t.percent>=0)box(c,a,b+23,(TAB-6)*t.percent/100f,4,MINT,2);
@@ -140,7 +160,7 @@ final class RealMap extends Board {
   button(c,whole?"放大":"全圖",left+6,top+high-32,54,26,GLASS,WHITE);
   if(removable())button(c,"刪除下載",left+66,top+high-32,80,26,GLASS,ROSE);
   String said="";for(Towns.Town t:towns.list)if(!t.trouble.isEmpty())said=t.name+"："+t.trouble;
-  word(c,said.isEmpty()?CREDIT:said,left+4,top+high+13,said.isEmpty()?8.5f:11,said.isEmpty()?MUTED:ROSE,false,L);
+  word(c,said.isEmpty()?s.id==World.TOWN?World.CREDIT:CREDIT:said,left+4,top+high+13,said.isEmpty()?8.5f:11,said.isEmpty()?MUTED:ROSE,false,L);
   word(c,"真實"+s.name,r,side-14,18,WHITE,true,L);button(c,"返回",r+130,side-34,54,28,CARD,WHITE);
   int last=Math.min(s.place.length,first+PAGE);
   for(int i=first;i<last;i++){float y=side+(i-first)*row();boolean on=i==picked;box(c,r,y,184,row()-3,on?PICK:CARD,6);
@@ -154,16 +174,17 @@ final class RealMap extends Board {
   float a=px(s.at[i][0]),b=pz(s.at[i][1]);boolean on=i==picked;float h=on?8:whole?5:7;
   box(c,a-h,b-h,2*h,2*h,on?GOLD:whole?MINT:0xee10263a,h);if(on||!whole)word(c,String.valueOf(i+1),a,b+3.6f,9.5f,on?DARK:WHITE,true,M_);
  }
- private boolean removable(){Sheet s=show;return s!=null&&s.id!=0&&(drive==null||drive.id!=s.id);}
+ private boolean removable(){Sheet s=show;return s!=null&&s.id!=0&&s.id!=World.TOWN&&(drive==null||drive.id!=s.id);}
  private static final Paint.Align M_=Paint.Align.CENTER;
  private float row(){return Math.min(24,(tall-82)/PAGE);}
- // -2 nothing, -1 back, otherwise the place to start from.
+ // -3 the national map, -2 nothing, -1 back, otherwise the place to start from.
  int touch(float tx,float ty,float W,float H){
   place(W,H);Sheet s=show;float r=left+wide+12;
   if(in(tx,ty,r+120,side-40,80,38))return -1;
   if(tx>=left&&tx<left+per*TAB&&ty>=4&&ty<top-2){
    int i=(int)((ty-6)/30)*per+(int)((tx-left)/TAB);if(i==0){load(0,false);return -2;}
-   if(i<=towns.list.size()){Towns.Town t=towns.list.get(i-1);towns.fetch(t,q->{if(open)load(q.id,false);});redraw.run();}
+   if(i==towns.list.size()+1)return -3;
+   if(i>0&&i<=towns.list.size()){Towns.Town t=towns.list.get(i-1);towns.fetch(t,q->{if(open)load(q.id,false);});redraw.run();}
    return -2;
   }
   if(s==null)return -2;

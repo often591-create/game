@@ -29,8 +29,10 @@ struct WorldStream {
  Atlas::Request shown;Atlas::Tile middle{-1,-1};int shownMissing=0;std::chrono::steady_clock::time_point asked{};
 
  bool on(){std::lock_guard<std::mutex> hold(lock);return active;}
+ // Where the next visit starts; nothing is built until first() takes it.
+ double startLon=121.5,startLat=25.04;std::atomic<bool> starting{false};
  void begin(const std::string& folder,double lon,double lat){
-  std::lock_guard<std::mutex> hold(lock);dir=folder;atLon=aheadLon=lon;atLat=aheadLat=lat;active=true;
+  std::lock_guard<std::mutex> hold(lock);dir=folder;startLon=atLon=aheadLon=lon;startLat=atLat=aheadLat=lat;active=true;starting=true;
  }
  void end(){
   if(work.valid())work.get();ready.reset();cache.tiles.clear();middle={-1,-1};
@@ -88,7 +90,8 @@ struct WorldStream {
  // The first city, right now: the caller has waited for the tiles.
  std::unique_ptr<Ready> first(){
   if(work.valid())work.get();ready.reset();
-  Atlas::Request r;{std::lock_guard<std::mutex> hold(lock);r.dir=dir;r.lon=r.atLon=atLon;r.lat=r.atLat=atLat;}
+  Atlas::Request r;{std::lock_guard<std::mutex> hold(lock);r.dir=dir;r.lon=r.atLon=atLon=aheadLon=startLon;r.lat=r.atLat=atLat=aheadLat=startLat;}
+  starting=false;
   r.radius=Radius;auto q=std::make_unique<Ready>(make(r,&cache,false));
   if(!q->made||!q->made->city)return nullptr;
   took(*q);return q;
@@ -105,6 +108,7 @@ struct WorldStream {
  // Each frame, from the render thread. x, z and the velocity in game metres of
  // the city in use. True when a new city waits in `ready`.
  bool tick(const Real::City& city,float x,float z,float vx,float vz){
+  if(starting)return false;
   const Atlas::Frame frame{city.originLon,city.originLat};
   const double lon=frame.lonAt(x/Real::Wide),lat=frame.latAt(z/Real::Wide);
   // Eight seconds ahead, never more than a tile and a half.
