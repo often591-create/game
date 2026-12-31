@@ -138,6 +138,7 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
    float turned=yaw,lifted=pitch,near_=zoom;
    // CAM=yaw,yaw,lift,lift,zoom,zoom: a camera that moves from the first saved frame to the last.
    if(const char* cam=getenv("CAM")){float q[6];if(sscanf(cam,"%f,%f,%f,%f,%f,%f",q,q+1,q+2,q+3,q+4,q+5)==6){const float u=std::clamp(float(k)/std::max(1,(n-1)*every),0.f,1.f),e=u*u*(3-2*u)*.6f+u*.4f;turned=q[0]+(q[1]-q[0])*e;lifted=q[2]+(q[3]-q[2])*e;near_=q[4]+(q[5]-q[4])*e;R->filming=true;if(getenv("BACKED"))R->filmBack=atof(getenv("BACKED"));}}
+   if(const char* g_=getenv("GLASS"))Renderer::glassPane=std::floor(.03f*4095.f)+float(atof(g_));
    if(getenv("DIVE"))R->realPitch=atof(getenv("DIVE"));
    R->render(steerNow,keysNow,0,st,0,0,turned,lifted,near_);
    if(grab){char b[32];snprintf(b,32,"_%03d.final",k/every);save(std::string(v[2])+b,shot,0,0);}}

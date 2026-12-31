@@ -169,6 +169,34 @@ vec3 lens(vec3 c,float a){
  }
  return pow(sum/w,vec3(1./3.));
 }
+// The home panel as a pane of thick glass: what is behind it is frosted, and
+// bent where the pane curves at its rim. params.y holds its left edge and its
+// height, as parts of the screen; it stands in the middle of the height.
+vec3 glassPane(vec3 c){
+ float left=floor(pc.params.y)/4095.,tall=fract(pc.params.y)*1.0;
+ vec2 aspect=vec2(pc.lens.y,1.),size=vec2(tall*298./338./pc.lens.y,tall);
+ vec2 half_=.5*size*aspect,p=(uv-vec2(left,.5-.5*tall))*aspect-half_;
+ float round_=tall*17./338.;
+ vec2 q=abs(p)-half_+round_;
+ float d=length(max(q,0.))+min(max(q.x,q.y),0.)-round_; // Negative inside.
+ if(d>0.)return c;
+ vec2 out_=max(q.x,q.y)>0.?normalize(max(q,0.)+1e-5):q.x>q.y?vec2(1.,0.):vec2(0.,1.);
+ out_*=sign(p);
+ float rim=1.-smoothstep(0.,tall*.085,-d);
+ // The curved rim draws in what lies beyond it.
+ vec2 at=uv+out_*rim*rim*tall*.11/aspect;
+ vec3 sum=vec3(0.);
+ for(int i=0;i<20;i++){
+  float t=float(i)*2.39996,r=sqrt((float(i)+.5)/20.)*tall*(.040-.028*rim);
+  sum+=sampleAt(at+r*vec2(cos(t),sin(t))/aspect);
+ }
+ vec3 g=sum/20.;
+ g=mix(vec3(dot(g,vec3(.30,.59,.11))),g,1.35)*.82+vec3(.025,.035,.05);
+ // Light catches the top left and bottom right of the rim.
+ float edge=1.-smoothstep(0.,tall*.012,-d),facing=abs(dot(out_,vec2(-.707,-.707)));
+ g+=vec3(1.)*edge*(.12+.45*facing*facing)+vec3(.06,.08,.10)*rim*rim;
+ return g;
+}
 #ifdef GLOW_ONLY
 void main(){
  vec2 d=1./(vec2(textureSize(scene,0))*pc.params.w);
@@ -215,6 +243,7 @@ void main(){
   float above=step(.957,scenePixel.a)*(1.-uv.y);
   c=c*(1.+1.15*bolt)+vec3(.085,.105,.155)*bolt+vec3(.44,.50,.66)*bolt*above;
  }
+ if(pc.params.y>0.)c=glassPane(c);
  if(pc.action.z>.5){
   c+=sampleAt(uv-q*.022)*dot(q,q)*.28;
   c+=vec3(.04,.28,.48)*pow(length(q)*1.31,4.);

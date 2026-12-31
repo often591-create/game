@@ -810,6 +810,9 @@ struct Renderer {
  }
  // A town that was fetched, handed over by the display.
  struct Pack {int id;std::vector<uint8_t> city,rail;std::vector<float> places;};
+ // The home panel, for the pane of glass post.frag draws behind it: left edge
+ // and height as parts of the screen; 0 when it is not on show.
+ static inline std::atomic<float> glassPane{0};
  static inline std::mutex packLock;static inline std::unique_ptr<Pack> pack;static inline std::atomic<int> townWanted{0};
  // The town number of the world made from map tiles (WorldStream.h).
  static constexpr int WorldTown=1000;static inline std::atomic<bool> worldFresh{false};
@@ -2093,6 +2096,7 @@ struct Renderer {
     constants.params[0]=internal.height<size.height?1.f:0.f;
     constants.climate[3]=std::abs(view.speed);
     constants.action[3]=std::max(0.f,view.flash);
+    constants.params[1]=glassPane.load();
     // Post-processing has no use for the heading, so lightning travels here.
     constants.climate[2]=preview||paused?0.f:storm.flash();
     if(photo){
@@ -2458,6 +2462,10 @@ extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_worldAt(JNIEnv* e,jclas
 // The next start in a city sets the car down here and keeps it moving.
 extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_hop(JNIEnv*,jclass,jfloat x,jfloat z,jboolean carry){
  std::lock_guard<std::mutex> hold(Renderer::hopLock);Renderer::hopping=true;Renderer::hopCarry=carry;Renderer::hopX=x;Renderer::hopZ=z;
+}
+// Where the home panel stands (Main.java): x of its left edge and its height.
+extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_glass(JNIEnv*,jclass,jfloat left,jfloat tall){
+ Renderer::glassPane=tall>0?std::floor(std::max(0.f,std::min(1.f,left))*4095.f)+std::min(tall,.999f):0.f;
 }
 // Which town the next trip into the real city goes to. 0 is the one inside the app.
 extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_town(JNIEnv* e,jclass,jint id,jbyteArray city,jbyteArray rail,jfloatArray places){

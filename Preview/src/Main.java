@@ -30,6 +30,7 @@ public class Main extends Activity implements SurfaceHolder.Callback {
  static native byte[] worldPaper(int have);
  static native void worldAt(double[] latLon);
  static native void hop(float x,float z,boolean carry);
+ static native void glass(float left,float tall);
  static native String model(long p);
 /** The surface goes away: stop compiling after the piece in hand. The interface
  * waits for the render thread, and the system closes an app that waits 5 s. */
@@ -1540,14 +1541,15 @@ static native void leave(boolean on);
     case T_TEST_A:name="效能基準";break;
     case T_TEST_B:name="實景測試";break;
    }
-   rect(c,x,y,128,36,slate,8);
+   pane(c,x,y,128,36);
    type(c,name,x+11,y+22.5f,13,white,strong,Paint.Align.LEFT);
    type(c,now==null?"›":now,x+118,y+22.5f,now==null?15:11.5f,now==null?gray:tint,now==null?face:strong,Paint.Align.RIGHT);
   }
   void menu(Canvas c){
    boolean end=s[8]!=0,two=touring()||inEvent()||s[7]<=0;
+   glassShown=true;
    c.save();c.translate(26,H/2-169);
-   rect(c,0,0,298,338,0xe0091423,17);
+   rect(c,0,0,298,338,0x66091423,17); // Thin: the renderer frosts and bends what lies behind.
    String title=touring()?(s[41]>0?"已抵達終點":"道路巡遊"):end?(s[8]>0?"空域已肅清":"車輛受損"):intro?"夜弦飛馳":"已暫停";
    type(c,title,17,40,27,white,strong,Paint.Align.LEFT);
    type(c,Board.cash(wallet.money),281,38,15,gold,strong,Paint.Align.RIGHT);
@@ -1564,6 +1566,21 @@ static native void leave(boolean on);
    rect(c,17,157.5f,264,1,0x334f6a86,0);
    for(int i=0;i<PAGE[tab].length;i++)tile(c,PAGE[tab][i],17+136*(i&1),170+40*(i>>1));
    c.restore();
+  }
+  // Tells the renderer where the pane is, only when that changes.
+  boolean glassShown;float glassLeft,glassTall;
+  void tellGlass(){
+   float left=0,tall=0;
+   if(glassShown&&getWidth()>0){left=(offsetX+26*k)/getWidth();tall=338*k/getHeight();}
+   if(left!=glassLeft||tall!=glassTall){glassLeft=left;glassTall=tall;glass(left,tall);}
+  }
+  // A small pane on the big one: faint fill, bright upper rim.
+  void pane(Canvas c,float x,float y,float w,float h){
+   rect(c,x,y,w,h,0x24ffffff,11);
+   p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(.8f);
+   p.setShader(new android.graphics.LinearGradient(x,y,x,y+h,0x80ffffff,0x14ffffff,android.graphics.Shader.TileMode.CLAMP));
+   p.setColor(0xffffffff);c.drawRoundRect(x+.4f,y+.4f,x+w-.4f,y+h-.4f,11,11,p);
+   p.setShader(null);p.setStyle(Paint.Style.FILL);
   }
   long today(){return java.time.LocalDate.now().toEpochDay();}
   void keep(String name,boolean on){getSharedPreferences("drive",0).edit().putBoolean(name,on).apply();}
@@ -1997,6 +2014,7 @@ static native void leave(boolean on);
    float aw=getWidth()-offsetX-(cut==null?0:cut.getSafeInsetRight());
    float ah=getHeight()-offsetY-(cut==null?0:cut.getSafeInsetBottom());
    if(aw<=0||ah<=0)return;
+   glassShown=false;
    k=Math.min(ah/360f,aw/680f);W=aw/k;H=ah/k;
    pads.aside=arranging||war()?68:0;
    final Opening show=opening;
@@ -2043,6 +2061,7 @@ static native void leave(boolean on);
     }
    }
    c.restore();
+   tellGlass();
   }
   final Wheel wheel=new Wheel();
   // The pads reach the screen edges. Without this the system takes a thumb
