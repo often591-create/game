@@ -68,7 +68,7 @@ final class RealMap extends Board {
     s.at=new float[s.place.length][];for(int i=0;i<s.at.length;i++)s.at[i]=new float[]{q.places[5+i*5]/WIDE,q.places[6+i*5]/WIDE};
    }
    return paint(s,new DataInputStream(new BufferedInputStream(from,65536)),0,0);
-  }catch(RuntimeException|OutOfMemoryError e){return null;}
+  }catch(java.io.IOException|RuntimeException|OutOfMemoryError e){return null;}
  }
  private Sheet paint(Sheet s,DataInputStream source,float ox,float oz){
   try{
