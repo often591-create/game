@@ -277,10 +277,10 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
  {
   size_t drives=0;for(const auto& [t,d]:data)for(const auto& l:d->lines)drives+=l.kind==5?l.p.size():0;
   // Drives and yards: only near, and in a great city only right around.
-  const int reach=drives>60000?0:1;
-  for(const auto& [t,d]:data){const bool far=std::max(std::abs(t.x-middle.x),std::abs(t.y-middle.y))>reach;for(const auto& l:d->lines)const bool edge=std::max(std::abs(t.x-middle.x),std::abs(t.y-middle.y))>1;
+  const int reach=drives>25000?0:1;
+  for(const auto& [t,d]:data){const bool far=std::max(std::abs(t.x-middle.x),std::abs(t.y-middle.y))>reach;for(const auto& l:d->lines){const bool edge=std::max(std::abs(t.x-middle.x),std::abs(t.y-middle.y))>1;
    // In a great city the outer ring has only the streets one sees from there.
-   if(!(far&&l.kind==5&&!(l.flags&6))&&!(reach==0&&edge&&l.kind>=4&&!(l.flags&6)))lines.push_back(&l);}
+   if(!(far&&l.kind==5&&!(l.flags&6))&&!(reach==0&&edge&&l.kind>=4&&!(l.flags&6)))lines.push_back(&l);}}
  }
  auto key=[](int64_t x,int64_t y){return uint64_t(x)<<32^uint64_t(y);};
  std::unordered_map<uint64_t,int> use;use.reserve(400000);
