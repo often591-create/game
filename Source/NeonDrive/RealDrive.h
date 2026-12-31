@@ -83,6 +83,28 @@
   sx=p.x+std::cos(a)*side;sz=p.z-std::sin(a)*side;x=float(sx);z=float(sz);alt=p.y+.1f;heading=angle=track=a;
   body.u=1.5f;body.w=body.r=0;fall=0;airborne=false;sinking=0;stow();backing=retry=pinned=0;attempts=0;rescued++;
  }
+ // A new piece of the world has taken the place of the old one. The frame may
+ // have moved: everything that stands somewhere moves by (dx,dy,dz), and what
+ // pointed at a street looks for it again.
+ void realMoved(float dx,float dy,float dz){
+  const auto& c=Real::city();
+  if(dx!=0||dy!=0||dz!=0){
+   sx+=dx;sz+=dz;x=float(sx);z=float(sz);alt+=dy;helpX+=dx;helpZ+=dz;
+   for(auto& e:cars)if(e.type>=0){e.x+=dx;e.y+=dy;e.z+=dz;}
+   for(auto& b:breaches)b.age=1e4f;broke=0;felled=0;
+  }
+  int e=-1,k=0;float t=0;roadEdge=c.nearest(x,alt,z,e,k,t,60.f)?e:-1;
+  alt=std::max(alt,c.terrain(x,z)-.3f);
+  for(int i=0;i<slots;i++){
+   auto& q=cars[i];if(q.type!=0)continue;
+   int edge=-1;if(!c.nearest(q.x,q.y,q.z,edge,k,t,8.f)){realSpawn(q,150.f,270.f);continue;}
+   const auto& r=c.edges[edge];const float a=c.heading(edge,k);q.edge=edge;q.back=!r.oneway()&&std::cos(a-q.dir)<0;
+   float run=0;for(int j=0;j<k;j++)run+=std::hypot(c.at(r,j+1).x-c.at(r,j).x,c.at(r,j+1).z-c.at(r,j).z);
+   run+=t*std::hypot(c.at(r,k+1).x-c.at(r,k).x,c.at(r,k+1).z-c.at(r,k).z);q.along=q.back?realLength(edge)-run:run;
+  }
+  if(automatic){const int to=goal;pilotStart(to);}
+  aroundWait=0;
+ }
  // What the display tells about this spot.
 struct Around {int street=-1,under=0,over=0;};Around around;float aroundWait=0;
 void realLook(){

@@ -583,6 +583,8 @@ inline void earth(Painter& p,const City& c,int ix,int iz,int lod){
   const int u=i0+i,v=j0+j;const float x=c.x0+u*c.cell,z=c.z0+v*c.cell,w=step*c.cell;
   const P3 a{x,h(u,v),z},b{x+w,h(u+step,v),z},d{x,h(u,v+step),z+w},e{x+w,h(u+step,v+step),z+w};
   const uint8_t cover=c.covered(x+w*.5f,z+w*.5f);
+  // Out in the world water lies on the ground, at whatever height that is.
+  if(c.open&&cover==2){p.quad(a,d,e,b,0x3f6b62,12);continue;}
   if(cover==2&&std::max({a.y,b.y,d.y,e.y})<-.5f){p.quad({a.x,0,a.z},{d.x,0,d.z},{e.x,0,e.z},{b.x,0,b.z},0x3f6b62,12);continue;}
   // Whatever is neither street nor yard is overgrown in this climate.
   auto lay=[&](const P3& q){
@@ -635,14 +637,18 @@ inline void earth(Painter& p,const City& c,int ix,int iz,int lod){
     lay(p0);lay(p1);lay(p2);
    }
   }
-  if(cover==2||a.y<1||e.y<1)p.quad({a.x,0,a.z},{d.x,0,d.z},{e.x,0,e.z},{b.x,0,b.z},0x3f6b62,12);
+  if(!c.open&&(cover==2||a.y<1||e.y<1))p.quad({a.x,0,a.z},{d.x,0,d.z},{e.x,0,e.z},{b.x,0,b.z},0x3f6b62,12);
  }
 }
 // Made once, by whoever needs it first.
+struct Shares {std::mutex lock;std::unique_ptr<Share> share;uint32_t of=0;};
+inline Shares& shares(){static Shares s;return s;}
 inline const Share& sharedOut(const City& c){
- static std::mutex one;static std::unique_ptr<Share> share;static uint32_t of=0;std::lock_guard<std::mutex> hold(one);
- if(!share||of!=c.version){share=std::make_unique<Share>(c);of=c.version;}return *share;
+ auto& s=shares();std::lock_guard<std::mutex> hold(s.lock);
+ if(!s.share||s.of!=c.version){s.share=std::make_unique<Share>(c);s.of=c.version;}return *s.share;
 }
+// One made beforehand, for a city that is about to take over.
+inline void adopt(std::unique_ptr<Share> made,uint32_t version){auto& s=shares();std::lock_guard<std::mutex> hold(s.lock);s.share=std::move(made);s.of=version;}
 // Tiles made before anybody asked, for the place where a visit is likely to
 // begin. Each is handed out once.
 struct Foreseen {std::mutex lock;std::map<std::array<int,3>,std::vector<V>> tiles;};

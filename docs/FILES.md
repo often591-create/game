@@ -19,6 +19,16 @@
 | `Tests/Tools/fetch_city.py` → `real_city.py` → `ClearStreets.cpp` → `real_rail.py` → `pack_town.py` | 做一座城市的順序；座標在 `cities.py`，地點在 `towns/` |
 | `Tests/Tools/AuditCity.cpp` | 全圖穿模檢查 |
 
+## 大地圖（中國、台灣、日本、韓國）
+| 檔案 | 用途 |
+|---|---|
+| `Source/NeonDrive/VectorTile.h` | 讀向量圖磚（protobuf） |
+| `Source/NeonDrive/WorldBuild.h` | 把圖磚和地形做成 `City`：道路、橋、水、房子、缺資料處的假房子 |
+| `Preview/WorldStream.h` | 跟著玩家在背景組下一塊地圖、換上、重新定原點 |
+| `Preview/src/World.java` | 下載和快取圖磚、地形；11 座精緻城市的範圍 |
+| `Preview/src/WorldPicker.java`、`Gazetteer.java` | 全國地圖選點、搜尋、內建地點表 |
+| `Tests/WorldMapTests.cpp`、`Tests/Tools/dev/fetch_world.py` | 大地圖測試和抓測試圖磚；`Tests/Host` 用 `WORLD=資料夾,經度,緯度` 出圖 |
+
 ## 車和駕駛
 | 檔案 | 用途 |
 |---|---|

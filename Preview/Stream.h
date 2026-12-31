@@ -94,7 +94,11 @@ template<typename Vertex> struct Cache {
  std::unique_ptr<Update> pending;
  explicit Cache(Builder callback):builder(callback){}
  // Forgets all tiles, after the worker has put down its own.
- void quiet(){if(work.valid())work.get();pending.reset();live.chunks.clear();}
+ void quiet(){if(work.valid())work.get();pending.reset();live.chunks.clear();old=false;}
+ // What the tiles are made from has changed: all are made again, in their own
+ // slots, on the worker, while the ones on show stay. Only between two jobs.
+ bool old=false;
+ bool idle()const{return !work.valid()&&!pending;}
  static Update prepare(Set old,int x,int z,Builder fill,int64_t rx,int64_t rz){
   Update job;
   job.view=layout(x,z,old,rx,rz);
@@ -124,23 +128,26 @@ template<typename Vertex> struct Cache {
   const int lx=live.localX(rx),lz=live.localZ(rz);
   bool cold=jump||live.chunks.empty()||std::abs(grid(x)-lx)>1||std::abs(grid(z)-lz)>1;
   if(cold){
-   if(work.valid())work.get();
+   old=false;if(work.valid())work.get();
    pending=std::make_unique<Update>(prepare(live,grid(x),grid(z),builder,rx,rz));
   }else{
    if(!pending&&!work.valid()){
     const float lead=std::clamp(speed*.81f,-65.f,235.f);
     int tx=nextGrid(x+std::sin(yaw)*lead,lx),tz=nextGrid(z+std::cos(yaw)*lead,lz);
-    if(tx!=lx||tz!=lz)work=std::async(std::launch::async,&Cache::ahead,live,tx,tz,builder,rx,rz);
+    if(old){Set again=live;for(auto& c:again.chunks)c.count=0;old=false;work=std::async(std::launch::async,&Cache::ahead,std::move(again),tx,tz,builder,rx,rz);}
+    else if(tx!=lx||tz!=lz)work=std::async(std::launch::async,&Cache::ahead,live,tx,tz,builder,rx,rz);
    }
    if(work.valid()&&work.wait_for(std::chrono::seconds(0))==std::future_status::ready)
     pending=std::make_unique<Update>(work.get());
   }
   if(!pending)return false;
-  auto& job=*pending;int close=0;size_t sent=0;
+  auto& job=*pending;int close=0;size_t sent=0;bool inPlace=false;
   while(job.cursor<job.writes.size()){
    auto& entry=job.writes[job.cursor];auto& ref=job.view.chunks[entry.first];
-   if(!cold&&((ref.lod==0&&close)||sent>=14500))return false;
-   copy(ref,entry.second);sent+=entry.second.size();close+=ref.lod==0;job.cursor++;
+   if(!cold&&((ref.lod==0&&close)||sent>=14500))return inPlace; // True: what is on show has changed.
+   copy(ref,entry.second);
+   // A tile made again in its own slot is on show at once.
+   for(auto& shown:live.chunks)if(shown.slot==ref.slot){shown.count=ref.count;inPlace=true;}sent+=entry.second.size();close+=ref.lod==0;job.cursor++;
   }
   live=std::move(job.view);pending.reset();return true;
  }

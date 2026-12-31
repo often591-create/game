@@ -92,6 +92,10 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
   const float yaw=getenv("YAW")?atof(getenv("YAW")):0,pitch=getenv("PITCH")?atof(getenv("PITCH")):0,zoom=getenv("ZOOM")?atof(getenv("ZOOM")):1,steer=getenv("STEER")?atof(getenv("STEER")):0;
   // TOWN=<folder with city.bin, rail.bin, places.txt>: a fetched city. With
   // SWITCH=1 the trip starts in Chongqing, as it does on a phone.
+  // WORLD=<folder of tiles>,<lon>,<lat>: the world made from map tiles.
+  if(const char* q=getenv("WORLD")){
+   char dir[512];double lon=0,lat=0;if(sscanf(q,"%511[^,],%lf,%lf",dir,&lon,&lat)==3){ND::world().begin(dir,lon,lat);Renderer::townWanted=Renderer::WorldTown;Renderer::worldFresh=true;}
+  }
   if(const char* town=getenv("TOWN")){
    if(getenv("SWITCH"))for(int i=0;i<4;i++){R->render(0,extra,i?0:tw_neondrive_Main_CHONGQING,st,0,0,0,2.2f,1);FakeClock::t+=33333333;}
    auto read=[&](const char* name){std::ifstream f(std::string(town)+"/"+name,std::ios::binary);return std::vector<uint8_t>((std::istreambuf_iterator<char>(f)),{});};
