@@ -262,10 +262,11 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
  // --- traffic on the real streets
  static float realPace(const Real::Edge& e){constexpr float v[]={23.f,18.5f,16.f,13.f,10.f,6.5f};return v[std::min<int>(5,e.kind)]*(e.link()?.7f:1.f);}
  float realLane(const Real::Edge& e,float lane)const{
-  // Metres right of the middle, looking the way the car goes.
-  const float half=e.width*.5f;
-  if(e.oneway()){const int n=std::max(1,int(e.width/Real::LaneWidth+.35f));const float w=e.width/n;return -half+w*(.5f+std::floor(sat(lane)*(n-.01f)));}
-  const int n=std::max(1,int(half/Real::LaneWidth+.35f));const float w=half/n;return w*(.5f+std::floor(sat(lane)*(n-.01f)));
+  // Metres right of the middle, looking the way the car goes. Where they keep to
+  // the left it is the same, mirrored.
+  const float half=e.width*.5f,hand=Real::city().left?-1.f:1.f;
+  if(e.oneway()){const int n=std::max(1,int(e.width/Real::LaneWidth+.35f));const float w=e.width/n;return hand*(-half+w*(.5f+std::floor(sat(lane)*(n-.01f))));}
+  const int n=std::max(1,int(half/Real::LaneWidth+.35f));const float w=half/n;return hand*w*(.5f+std::floor(sat(lane)*(n-.01f)));
  }
  void realPut(Entity& e){
   const auto& c=Real::city();const auto& r=c.edges[e.edge];

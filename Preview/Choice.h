@@ -49,6 +49,10 @@ public:
  // Where pixels can be shaded in pairs, that is also the best first guess, so
  // the first seconds before the clock has spoken are not the slowest ones.
  void limit(int n){count=n;if(n>3&&!tries&&!fixed)best=3;}
+ // What an earlier start found out: begin with that, and look again only when
+ // the times drift away from it.
+ void recall(int way,const float* cost){if(fixed||tries||!(cost[way]>0))return;best=way;for(int i=0;i<ways;i++)result[i]=cost[i];done=true;tries=1;since=odd=0;seen=0;pause=soon;}
+ int gone()const{return done?1:at;}int whole()const{return done?1:warm+block*rounds;}
  void force(int way){done=fixed=true;best=way;}
  bool settled()const{return tries>0||fixed;}
  float cost(int way)const{return result[way];}

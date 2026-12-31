@@ -8,14 +8,14 @@ from shapely import STRtree
 import shapely.ops
 src,out=sys.argv[1],sys.argv[2]
 from cities import CITIES
-C=CITIES[sys.argv[3] if len(sys.argv)>3 else 'chongqing'];LON,LAT=C['at'];X0,X1,Z0,Z1=C['box'];LOW=C.get('low',False)
+C=CITIES[sys.argv[3] if len(sys.argv)>3 else 'chongqing'];LON,LAT=C['at'];X0,X1,Z0,Z1=C['box'];LOW=C.get('low',False);TOWERS=C.get('towers',[])
 KX,KZ=111320*np.cos(np.radians(LAT)),110860;WEST,NORTH=int(np.floor(LON)),int(np.floor(LAT))+1 # The square degree of dem.tif.
 CELL=5
 def P(n): # Row by row, and only what is asked for: a big city has a million rows.
     f=pq.ParquetFile(f'{src}/{n}.parquet');keep=[c for c in COLUMNS[n] if c in f.schema_arrow.names]
     for b in f.iter_batches(4096,columns=keep):yield from b.to_pylist()
 COLUMNS={'segment':['id','geometry','subtype','class','access_restrictions','road_flags','level_rules','connectors','names'],'water':['geometry','subtype','class'],'land_use':['geometry','subtype','class'],
- 'building':['id','geometry','names','height','num_floors','min_height','has_parts','is_underground'],'building_part':['id','geometry','names','height','num_floors','min_height']}
+ 'land_cover':['geometry','subtype'],'building':['id','geometry','names','height','num_floors','min_height','has_parts','is_underground'],'building_part':['id','geometry','names','height','num_floors','min_height']}
 def local(g):return shapely.transform(shapely.from_wkb(g),lambda c:np.stack([(c[:,0]-LON)*KX,(c[:,1]-LAT)*KZ],1))
 box=shapely.box(X0,Z0,X1,Z1)
 def rnd(k):return int(hashlib.md5(str(k).encode()).hexdigest()[:8],16)/2**32
@@ -241,6 +241,9 @@ def add(g,h,key,known,fl,style=0,foot=0):
         if style==1:top=b+1+h
         if foot:b=float(gy.mean())+foot
         bl.append((c,b,top,front,rnd(key),known,q.area,style))
+# Towers of their own make take the place of what the map has there.
+def under(g,h):return any(np.hypot(g.centroid.x-t[0],g.centroid.y-t[1])<t[2] and (t[6] is None or (h or 0)>t[6]) for t in TOWERS)
+for x_,z_,r_,half,high,mark,_ in TOWERS:add(shapely.box(x_-half,z_-half,x_+half,z_+half),high,mark,True,0,mark)
 small=collections.defaultdict(list) # Where low houses stand wall to wall, those of one plot are drawn as one.
 for x in rows_:
     g=shapely.make_valid(local(x['geometry']))
@@ -250,6 +253,7 @@ for x in rows_:
     if len(near_) and '纪功碑' not in ((x['names'] or {}).get('primary') or ''):g=g.difference(shapely.union_all([flats[i] for i in near_]))
     if g.is_empty or g.intersects(water) and g.intersection(water).area>.5*g.area:continue
     a=g.area;c=g.centroid;k=x['id'];h=x['height'];known=h is not None
+    if under(g,h):continue
     nm=(x['names'] or {}).get('primary') or '';style=0
     if nm in MARKS:h,style=MARKS[nm];known=True
     elif h and nm[:1]=='T' and nm.endswith('塔楼'):style=7 # The sails of Raffles City.
@@ -274,7 +278,7 @@ small.clear()
 for x in bp:
     g=shapely.make_valid(local(x['geometry']))
     nm=(x['names'] or {}).get('primary') or '';m=MARKS.get(nm,(0,0))
-    if box.contains(g.centroid):add(g,m[0] or x['height'] or (x['num_floors'] or 6)*3.2,x['id'],True,0,m[1])
+    if box.contains(g.centroid) and not under(g,x['height']):add(g,m[0] or x['height'] or (x['num_floors'] or 6)*3.2,x['id'],True,0,m[1])
 # A street through a building gets its passage.
 def cut(b):
     q=shapely.Polygon(b[0]);hit=[]
@@ -289,7 +293,7 @@ def cut(b):
         if shapely.is_ccw(shapely.Polygon(c).exterior):c=c[::-1]
         if len(c)>=3:o.append((c,)+b[1:6]+(k.area,)+b[7:])
     return o
-shapely.prepare(water);before=len(bl);bl=[k for b in bl for k in cut(b)];print('passages cut',len(bl)-before)
+shapely.prepare(water);before=len(bl);bl=[k for b in bl for k in ([b] if TOWERS and b[7] else cut(b))];print('passages cut',len(bl)-before)
 bl.sort(key=lambda b:-b[6]);print('buildings',len(bl),'known height',sum(b[5] for b in bl),'corners',sum(len(b[0]) for b in bl))
 # --- parks
 green=[]
@@ -297,6 +301,11 @@ for x in P('land_use'):
     if x['class'] in('park','grass','forest','garden','wood','recreation_ground','village_green') or x['subtype'] in('park',):
         g=shapely.intersection(shapely.make_valid(local(x['geometry'])),box)
         if not g.is_empty:green.append(g)
+if TOWERS: # Woods that nobody mapped as a park, seen by satellite.
+    for x in P('land_cover'):
+        if x['subtype']=='forest':
+            g=shapely.intersection(shapely.make_valid(local(x['geometry'])),box)
+            if not g.is_empty:green.append(g)
 veg=raster(shapely.union_all(green)) if green else wet*0
 # --- write
 f=open(out,'wb');names=[];ni={}

@@ -1256,7 +1256,7 @@ void main(){
    extra+=vec3(1.,.80,.60)*(.34+3.6/(1.+.030*along*along+.05*side*side))*lamps*mask;
   }
   // The junction itself is lit by the lamps on its four corners.
-  if(mat==11u&&urban)extra+=vec3(1.,.80,.62)*.62*lamps;
+  if(mat==11u&&urban)extra+=vec3(1.,.80,.62)*.95*lamps;
   if(urban){
    float aspect=mat==10u?pc.cycle.w:pc.cycle.z;
    vec3 tint=aspect<.5?vec3(1.,.044,.043):aspect>1.5?vec3(.105,.92,.62):vec3(.95,.54,.071);
@@ -1324,6 +1324,9 @@ void main(){
   alb=face_*face_*.5;emit=face_*(.18+1.25*lamps);fog*=.7;
  }else if(mat==26u){
   alb*=.5;emit=col*1.35*smoothstep(.62,.90,lamps);
+ }else if(mat==39u){
+  // Steel under floodlights: Landmarks.h.
+  emit=col*vec3(1.,.90,.74)*.95*lamps;
  }else if(mat==3u){
   // Lamps and signs read as coloured plastic by day and as light at night.
   alb*=.62;emit=col*(.22+1.35*lamps);fog*=.66;

@@ -60,6 +60,14 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
    for(int i=0;i<4;i++){R->render(0,K,0,st,0,0,0,2.2f,1);FakeClock::t+=33333333;}
    printf("cmd %ld kept %d from %.1f %.1f (%lld) to %.1f %.1f (%lld)\n",cmd,ok,x,z,rx,R->sim.x,R->sim.z,(long long)R->sim.regionX);fflush(stdout);
   }return 0;}
+ if(getenv("JOURNEY")){ // Start in the neon city, go to Chongqing, change the size: how long the longest frames take.
+  float st[tw_neondrive_Main_METRICS];const int K=1<<24;auto frame=[&](int cmd,int keys){const auto t=std::chrono::steady_clock::now();R->render(0,keys,cmd,st,0,0,0,2.2f,1);FakeClock::t+=16666667;return std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t).count();};
+  warming=true;for(int i=0;i<30;i++)frame(0,K|8);while(!mapRead)std::this_thread::sleep_for(std::chrono::milliseconds(50));printf("warm %d start %d foreseen %zu\n",int(warmDone),int(startDone),ND::Real::foreseen().tiles.size());warming=false;
+  if(getenv("BLIND"))ND::Real::foreseen().tiles.clear();
+  double steady=0;for(int i=0;i<6;i++)steady+=frame(0,K|1)/6;const double go=frame(tw_neondrive_Main_CHONGQING+R->known.spot,K|1);double worst=0,mean=0;for(int i=0;i<12;i++){const double t=frame(0,K|1);worst=std::max(worst,t);mean+=t/12;}
+  printf("steady %.0f ms, the frame that travels %.0f, worst after it %.0f, mean there %.0f\n",steady,go,worst,mean);
+  for(int h:{300,0,200,300}){const auto t=std::chrono::steady_clock::now();R->resizeScene(h);const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t).count();grab=true;const double f=frame(0,K|1);frame(0,K|1);printf("size %d: %.1f ms to change, next frame %.0f, now %ux%u\n",h,ms,f,R->internal.width,R->internal.height);save(std::string(v[2])+"_size"+std::to_string(h)+".final",shot,0,0);}
+  vkDeviceWaitIdle(R->dev);delete R;return 0;}
  if(getenv("MODES")){float st[tw_neondrive_Main_METRICS];auto run=[&](const char*n,int cmd,int keys,int k){for(int i=0;i<k;i++){grab=i==k-1;R->render(.1f,keys,i?0:cmd,st,0,0,.6f,2.2f,1);FakeClock::t+=33333333;}save(std::string(v[2])+"_"+n+".final",shot,0,0);save(std::string(v[2])+"_"+n+".scene",sceneShot,0,0);};
   run("drive",tw_neondrive_Main_DESTINATION+4,1,3);run("rtoff",4,1,3);run("rton",4,1,3);run("garage",0,16|(13<<5),3);run("back",0,1,2);run("photo",0,8|(3<<9),3);run("photowide",0,8|(3<<9)|(1<<16),3);run("hood",0,1|(2<<9),3);run("panorama",0,1|(int)tw_neondrive_Main_PANORAMA,3);run("dawn",16,1,3);run("night",11,1,3);
   std::vector<float> xy;for(int i=0;i<40;i++){xy.push_back(i*60);xy.push_back(20*sinf(i*.3f));}R->loadRoute(xy,1);run("tour",0,1,4);run("race",tw_neondrive_Main_STAGE_START+1,1,4);
@@ -121,7 +129,10 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
    if(getenv("HITS")&&i==5){auto&g=R->sim;g.fragile=true;int k=0;float a,v,m,w,y,t;const char*p=getenv("HITS");while(sscanf(p,"%f,%f,%f,%f,%f,%f",&a,&v,&m,&w,&y,&t)==6){g.dent(std::sin(g.angle+a),std::cos(g.angle+a),v,ND::Thing{m,w,y,t},g.x,g.z);for(int q=0;q<std::min(g.dented,10);q++)printf("dent %d deep %.2f wide %.2f\n",q,g.dents[q].deep,g.dents[q].wide);p=strchr(p,' ');if(!p)break;p++;}(void)k;}
    if(getenv("ARMS")){R->sim.armed=true;R->sim.trigger=true;R->sim.laser=.05f;}
    if(getenv("HURT")&&i==5){auto&g=R->sim;g.fragile=true;const float hits[][2]={{.5f,14},{-.35f,20},{3.3f,16},{1.6f,12}};for(auto&h:hits){const float t=g.angle+h[0];g.dent(std::sin(t),std::cos(t),h[1],ND::Thing{},g.x,g.z);}g.health=atof(getenv("HURT"));}
-   R->render(steerNow,keysNow,0,st,0,0,yaw,pitch,zoom);
+   float turned=yaw,lifted=pitch,near_=zoom;
+   // CAM=yaw,yaw,lift,lift,zoom,zoom: a camera that moves from the first saved frame to the last.
+   if(const char* cam=getenv("CAM")){float q[6];if(sscanf(cam,"%f,%f,%f,%f,%f,%f",q,q+1,q+2,q+3,q+4,q+5)==6){const float u=std::clamp(float(k)/std::max(1,(n-1)*every),0.f,1.f),e=u*u*(3-2*u)*.6f+u*.4f;turned=q[0]+(q[1]-q[0])*e;lifted=q[2]+(q[3]-q[2])*e;near_=q[4]+(q[5]-q[4])*e;R->filming=true;if(getenv("BACKED"))R->filmBack=atof(getenv("BACKED"));}}
+   R->render(steerNow,keysNow,0,st,0,0,turned,lifted,near_);
    if(grab){char b[32];snprintf(b,32,"_%03d.final",k/every);save(std::string(v[2])+b,shot,0,0);}}
   if(getenv("KEEP")){R->rubber.dirty=true;R->rubber.save(getenv("KEEP"));}
   printf("speed %.1f x %.1f z %.1f\n",R->sim.speed,R->sim.x,R->sim.z);delete R;return 0;}

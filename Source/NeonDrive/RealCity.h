@@ -64,11 +64,13 @@ struct City {
  // Chongqing is 0 and comes with the game. Others are fetched, see Towns.java.
  int id=0;uint32_t version=0;std::vector<std::array<float,5>> places;
  float heartX=-600,heartZ=700,paved=1300; // Within this all ground is paved from wall to wall.
- // The first five numbers: middle and radius of the paved heart. Then the places.
+ bool left=false; // Cars keep to the left, as in Japan and Hong Kong.
+ // The first five numbers: middle and radius of the paved heart, 1 for traffic on
+ // the left, one spare. Then the places.
  void settle(int which,const float* p,size_t n){
-  id=which;places.clear();heartX=-600;heartZ=700;paved=1300;
+  id=which;places.clear();heartX=-600;heartZ=700;paved=1300;left=false;
   if(!which||n<10||n%5){id=0;for(const auto& q:Places)places.push_back({q[0],q[1],q[2],q[3],q[4]});return;}
-  heartX=p[0];heartZ=p[1];paved=std::max(0.f,p[2]);for(size_t i=5;i<n;i+=5)places.push_back({p[i],p[i+1],p[i+2],p[i+3],p[i+4]});
+  heartX=p[0];heartZ=p[1];paved=std::max(0.f,p[2]);left=p[3]>.5f;for(size_t i=5;i<n;i+=5)places.push_back({p[i],p[i+1],p[i+2],p[i+3],p[i+4]});
  }
  int nx=0,nz=0;float x0=0,z0=0,cell=5,level=0;
  std::vector<int16_t> heights;std::vector<uint8_t> cover;

@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <memory>
 #include <mutex>
 // Draws a tile of the real city. Kinds 31 road, 35 facade, 36 ground: the
@@ -37,6 +38,10 @@ struct Painter {
 inline uint32_t shade(uint32_t c,float k){
  auto p=[&](int s){return uint32_t(std::clamp(float(c>>s&255)*k,0.f,255.f));};return p(16)<<16|p(8)<<8|p(0);
 }
+}}
+#include "Landmarks.h"
+namespace ND {
+namespace Real {
 // Which roads and buildings belong to which tile, made once.
 struct Share {std::map<int,std::vector<Seg>> segs;std::map<int,std::vector<int>> houses;
  static int key(int x,int z){return z*1000+x;}
@@ -77,6 +82,11 @@ inline bool offices(uint32_t rgb){
 }
 inline void house(Painter& p,const City& c,const Building& b,int lod){
  constexpr uint32_t dressed[]={0,0x9a5a2c,0x8d4a34,0x8a2f24,0x8fa3b0,0xb9b0a2,0xa0c4d8,0xa0c4d8};
+ if(c.id&&b.style()){
+  // Elsewhere the styles are the towers of Landmarks.h; the footprint is a square.
+  const auto& q0=c.corners[b.corner];const auto& q1=c.corners[b.corner+1];const auto& q2=c.corners[b.corner+2];
+  const float dx=q1[0]-q0[0],dz=q1[1]-q0[1];monument(p,b.style(),.5f*(q0[0]+q2[0]),.5f*(q0[1]+q2[1]),std::atan2(dx,dz),.5f*std::hypot(dx,dz),b.front-.5f,b.top,lod);return;
+ }
  const int style=b.style();const uint32_t rgb=style?dressed[style]:facades[(b.seed>>9)%10]^((b.seed>>12&7)<<16|(b.seed>>17&7)<<8|(b.seed>>25&7));
  const bool flats=!style&&!offices(rgb);const float wide=rgb&1?12.f:9.6f; // As in street.frag.
  const float ny=(b.front+64.f)/1024.f;
@@ -529,8 +539,13 @@ inline const Share& sharedOut(const City& c){
  static std::mutex one;static std::unique_ptr<Share> share;static uint32_t of=0;std::lock_guard<std::mutex> hold(one);
  if(!share||of!=c.version){share=std::make_unique<Share>(c);of=c.version;}return *share;
 }
+// Tiles made before anybody asked, for the place where a visit is likely to
+// begin. Each is handed out once.
+struct Foreseen {std::mutex lock;std::map<std::array<int,3>,std::vector<V>> tiles;};
+inline Foreseen& foreseen(){static Foreseen f;return f;}
 inline void warm(const City& c){if(c.ready)sharedOut(c);}
 inline void mesh(const Stream::TileRef& ref,std::vector<V>& out){
+ {auto& f=foreseen();std::lock_guard<std::mutex> one(f.lock);auto hit=f.tiles.find({ref.x,ref.z,ref.lod});if(hit!=f.tiles.end()){out=std::move(hit->second);f.tiles.erase(hit);return;}}
  out.clear();const auto& c=city();Painter p{out,ref.x*Stream::width,ref.z*Stream::width};
  const size_t room=size_t(Stream::tileVerts(ref.lod)),shared=std::min(room,size_t(Stream::tracedVerts)); // Only the first part can be traced.
  const float x=p.ox+125,z=p.oz+125;
@@ -614,4 +629,5 @@ std::vector<Tree> trees;
  for(size_t i=0;i<n;i++)if(!add([&](Painter& q){const auto& t=trees[i];levelled(q,t.at,t.size,t.seed,i<full?t.fine:2,Level::Near);}))break;
  out=std::move(kept);
 }
+inline void foresee(const Stream::TileRef& ref){std::vector<V> v;mesh(ref,v);auto& f=foreseen();std::lock_guard<std::mutex> one(f.lock);f.tiles[{ref.x,ref.z,ref.lod}]=std::move(v);}
 }}

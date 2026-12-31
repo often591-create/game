@@ -29,7 +29,7 @@ struct Skyline {
   return tall>56.f&&(seed>>5&3)!=0?glow[(seed>>15)%7]:0;
  }
  // The box each house is seen as from afar, made once for all middles.
- struct Box {float x,z,w,l,turn,base,front,top,size;uint32_t rgb,seed;};
+ struct Box {float x,z,w,l,turn,base,front,top,size;uint32_t rgb,seed;int mark=0;};
  static const std::vector<Box>& boxes(const City& c){
   static std::mutex one;std::lock_guard<std::mutex> hold(one);static std::vector<Box> all;static uint32_t of=0;
   if(of==c.version&&!all.empty())return all;
@@ -43,7 +43,8 @@ struct Skyline {
    // An L or U shaped house fills only part of its box.
    float area=0;for(int i=0;i<b.corners;i++){const auto& p=c.corners[b.corner+i];const auto& q=c.corners[b.corner+(i+1)%b.corners];area+=p[0]*q[1]-q[0]*p[1];}
    const float fill=std::sqrt(sat(std::abs(area)*.5f/std::max(1.f,4*w*l)));
-   all.push_back({u*k+v*s,-u*s+v*k,w*fill,l*fill,std::atan2(s,k),b.base,b.front,b.top,tall*std::sqrt(w*l),b.style()?dressed[b.style()]:facades[(b.seed>>9)%10],b.seed});
+   all.push_back({u*k+v*s,-u*s+v*k,w*fill,l*fill,std::atan2(s,k),b.base,b.front,b.top,tall*std::sqrt(w*l),b.style()?dressed[b.style()]:facades[(b.seed>>9)%10],b.seed,c.id?b.style():0});
+   if(c.id&&b.style())all.back().size*=50.f; // Never left out.
   }
   return all;
  }
@@ -61,7 +62,7 @@ struct Skyline {
   // Room for ground and water first, then the bridges, then houses. What is
   // farthest is left out, so the whole never outgrows its buffer.
   size_t spent=0,decked=0;constexpr size_t Whole=300000,Land=size_t(2*Reach+1)*(2*Reach+1)*30,DeckRoom=64000;
-  auto put=[&](const Box& b){const size_t n=30+(crown(b.seed,b.top-b.front)?24:0);if(spent+n>room*64/100)return false;spent+=n;town[key(Stream::grid(b.x),Stream::grid(b.z))].push_back(b);return true;};
+  auto put=[&](const Box& b){const size_t n=b.mark?4200:30+(crown(b.seed,b.top-b.front)?24:0);if(spent+n>room*64/100)return false;spent+=n;town[key(Stream::grid(b.x),Stream::grid(b.z))].push_back(b);return true;};
   for(const auto& b:all)if(!put(b))break;
   // The city does not end where our map does.
   size_t fake=0;const size_t FakeRoom=std::min<size_t>(40000,Whole-Land-DeckRoom-spent);
@@ -84,7 +85,7 @@ struct Skyline {
    const P3 a=c.at(e,k),b=c.at(e,std::min<int>(k+6,e.count-1));const float under=c.terrain(a.x,a.z);if(under>a.y-3.f)continue;
    const int i=Stream::grid(.5f*(a.x+b.x)),j=Stream::grid(.5f*(a.z+b.z));if(i<X0||i>X1||j<Z0||j>Z1)continue;std::vector<V> deck;Painter p{deck,CX*250.f,CZ*250.f};
    p.bar(a,b,e.width*.5f+1,-DeckDepth,0,0x74777a);
-   if(c.names[e.name].find("\xe5\xa4\xa7\xe6\xa1\xa5")!=std::string::npos||c.names[e.name].find("\xe5\xa4\xa7\xe6\xa9\x8b")!=std::string::npos){   const float dx=b.x-a.x,dz=b.z-a.z,l=(e.width*.5f+.9f)/std::max(1e-4f,std::hypot(dx,dz));
+   if(c.names[e.name].find("\xe5\xa4\xa7\xe6\xa1\xa5")!=std::string::npos||c.id&&(c.names[e.name].find("\xe6\xa9\x8b")!=std::string::npos||c.names[e.name].find("\xeb\x8c\x80\xea\xb5\x90")!=std::string::npos)){   const float dx=b.x-a.x,dz=b.z-a.z,l=(e.width*.5f+.9f)/std::max(1e-4f,std::hypot(dx,dz));
    for(float side:{-l,l})p.bar({a.x+dz*side,a.y,a.z-dx*side},{b.x+dz*side,b.y,b.z-dx*side},.2f,-.2f,.7f,0xffb648,3);}
    if(k%12==0)p.bar({a.x-2,under-3,a.z},{a.x+2,under-3,a.z},2,0,a.y-under+2,0x8a8c8b,0,true);
    decked+=deck.size();auto& in=decks[key(i,j)];in.insert(in.end(),deck.begin(),deck.end());
@@ -113,7 +114,7 @@ uint32_t begun=uint32_t(verts.size());
    const auto t=town.find(key(i,j));
    close();
    if(t!=town.end())for(int part=0;part<4;part++){
-    for(const auto& b:t->second)if((b.x>ox+125)+2*(b.z>oz+125)==part)tower(p,b.x,b.z,b.w,b.l,b.turn,b.base,b.front,b.top,b.rgb,crown(b.seed,b.top-b.front));
+    for(const auto& b:t->second)if((b.x>ox+125)+2*(b.z>oz+125)==part)if(b.mark)monument(p,b.mark,b.x,b.z,b.turn,std::max(b.w,b.l),b.front-.5f,b.top,2);else tower(p,b.x,b.z,b.w,b.l,b.turn,b.base,b.front,b.top,b.rgb,crown(b.seed,b.top-b.front));
     close();
    }
    const auto over=decks.find(key(i,j));if(over!=decks.end())verts.insert(verts.end(),over->second.begin(),over->second.end());

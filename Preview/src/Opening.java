@@ -6,12 +6,12 @@ import android.graphics.*;
 // compiled and the map is read. It ends when both are done, never before its
 // title has been seen and never later than its patience lasts.
 final class Opening {
- static final float SHOWN=2.4f,PATIENCE=12f,LEAVE=.55f;
+ static final float SHOWN=4.0f,PATIENCE=12f,LEAVE=.55f;
  private final Paint fill=new Paint(Paint.ANTI_ALIAS_FLAG),line=new Paint(Paint.ANTI_ALIAS_FLAG),letters=new Paint(Paint.ANTI_ALIAS_FLAG);
  private final Path path=new Path();private final Matrix move=new Matrix();
  private final float[] houseX=new float[64],houseW=new float[64],houseH=new float[64];private final int[] lights=new int[64];
  private final float[] dust=new float[60];
- private LinearGradient sky,ground,shine;private RadialGradient glow,lamp;private float madeW,madeH;
+ private LinearGradient sky,ground,shine,dim,foot;private RadialGradient glow,lamp;private float madeW,madeH;
  private long began,previous;private float leaving=-1,shown,time;boolean over;
 
  Opening(){
@@ -34,9 +34,12 @@ final class Opening {
   if(leaving>=0){leaving+=step/LEAVE;if(leaving>=1)over=true;}
  }
  boolean leaves(){return leaving>=0;}
+ float gone(){return leaving<0?0:ease(leaving);}
  private static float ease(float t){t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);}
  private void make(float w,float h){
   if(madeW==w&&madeH==h)return;madeW=w;madeH=h;float horizon=h*.56f;
+  dim=new LinearGradient(0,0,0,h*.52f,new int[]{0xb0030610,0x70030610,0x00030610},new float[]{0,.55f,1},Shader.TileMode.CLAMP);
+  foot=new LinearGradient(0,h*.78f,0,h,0x00030610,0xc0030610,Shader.TileMode.CLAMP);
   sky=new LinearGradient(0,0,0,horizon,new int[]{0xff03060e,0xff0a1730,0xff2a2350,0xff7a3a58},new float[]{0,.55f,.86f,1},Shader.TileMode.CLAMP);
   ground=new LinearGradient(0,horizon,0,h,new int[]{0xff1c1a30,0xff0a0e18,0xff04060b},new float[]{0,.35f,1},Shader.TileMode.CLAMP);
   shine=new LinearGradient(-90,0,90,0,new int[]{0x00ffffff,0xffffffff,0x00ffffff},null,Shader.TileMode.CLAMP);
@@ -48,8 +51,13 @@ final class Opening {
  }
  private void box(Canvas c,float x,float y,float w,float h,int color){fill.setColor(color);c.drawRect(x,y,x+w,y+h,fill);}
  // The covered area in its own units, from (0,0) to (w,h).
- void draw(Canvas c,float w,float h,Typeface heavy,Typeface plain){
-  make(w,h);float out=leaving<0?0:ease(leaving),horizon=h*.56f,mid=w/2,enter=ease(time/1.1f);
+ // film: 0 there is none and the picture is drawn here, 1 it is about to begin,
+ // 2 it runs underneath and only the letters are added.
+ void draw(Canvas c,float w,float h,Typeface heavy,Typeface plain,int film){
+  make(w,h);
+  if(film==1&&time<1.5f&&leaving<0){c.drawColor(0xff03060c);return;}
+  if(film==2){over(c,w,h,heavy,plain);return;}
+  float out=leaving<0?0:ease(leaving),horizon=h*.56f,mid=w/2,enter=ease(time/1.1f);
   int layer=0;if(out>0)layer=c.saveLayerAlpha(0,0,w,h,(int)(255*(1-out)));
   c.save();float zoom=1+.05f*Math.min(1,time/6)+.55f*out*out;c.scale(zoom,zoom,mid,horizon);
   fill.setShader(sky);c.drawRect(-w*.2f,-h*.2f,w*1.2f,horizon+1,fill);fill.setShader(null);
@@ -100,6 +108,12 @@ final class Opening {
   c.restore();
   title(c,w,h,heavy,plain,out);
   if(out>0)c.restoreToCount(layer);
+ }
+ // Letters and progress over the film, on a little shade so that they read.
+ private void over(Canvas c,float w,float h,Typeface heavy,Typeface plain){
+  float out=gone();int layer=0;if(out>0)layer=c.saveLayerAlpha(0,0,w,h,(int)(255*(1-out)));
+  fill.setShader(dim);c.drawRect(0,0,w,h*.52f,fill);fill.setShader(foot);c.drawRect(0,h*.78f,w,h,fill);fill.setShader(null);
+  title(c,w,h,heavy,plain,out);if(out>0)c.restoreToCount(layer);
  }
  // Seen from behind, 100 units wide.
  private void car(Canvas c,float wing,float rise){
