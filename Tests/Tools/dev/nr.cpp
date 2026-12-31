@@ -1,0 +1,3 @@
+#include "pk.h"
+int main(int n,char**v){std::ifstream f(v[1],std::ios::binary);std::vector<uint8_t> d((std::istreambuf_iterator<char>(f)),{});auto&c=Real::city();c.load(d.data(),d.size());float x=atof(v[2]),z=atof(v[3]),R=atof(v[4]);
+ for(size_t i=0;i<c.edges.size();i++){auto&e=c.edges[i];float lo=1e9,hi=-1e9,dm=1e9;for(int k=0;k<e.count;k++){auto q=c.at(e,k);float D=std::hypot(q.x-x,q.z-z);dm=std::min(dm,D);if(D<R*2){lo=std::min(lo,q.y);hi=std::max(hi,q.y);}}if(dm<R)printf("e%zu %s%s w%.1f n%d y %.1f..%.1f d%.0f %s\n",i,e.bridge()?"B":"",e.tunnel()?"T":"",e.width,e.count,lo,hi,dm,c.names[e.name].c_str());}}

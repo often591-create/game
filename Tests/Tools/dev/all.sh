@@ -1,0 +1,1 @@
+cd /home/claude/repo; mkdir -p /tmp/tb; ls Tests/*.cpp | xargs -P2 -I{} sh -c 'n=$(basename {} .cpp); g++ -std=c++17 -O2 -pthread -UNDEBUG -ISource/NeonDrive -IPreview {} -o /tmp/tb/$n 2>/tmp/tb/$n.err && /tmp/tb/$n >/tmp/tb/$n.log 2>&1 && echo ok $n || echo FAIL $n'

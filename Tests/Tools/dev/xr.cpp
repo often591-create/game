@@ -1,0 +1,9 @@
+#include "pk.h"
+// Pairs of streets that overlap at nearly one height: how far apart, joined or not, and what they are.
+int main(int n,char**v){std::ifstream f(v[1],std::ios::binary);std::vector<uint8_t> d((std::istreambuf_iterator<char>(f)),{});auto&c=Real::city();float p[10]={0,0,3000};if(n>2)c.settle(1,p,10);c.load(d.data(),d.size());
+ std::map<std::pair<int,int>,std::array<float,6>> m;
+ for(size_t i=0;i<c.edges.size();i++){auto&e=c.edges[i];for(int k=0;k+1<e.count;k++){auto q=c.at(e,k),r=c.at(e,k+1);float x=.5f*(q.x+r.x),z=.5f*(q.z+r.z),y=.5f*(q.y+r.y);for(auto&s:c.segs[c.bucket(x,z)]){if(s.edge<=int(i))continue;auto&g=c.edges[s.edge];auto u=c.at(g,s.k),w=c.at(g,s.k+1);float X=w.x-u.x,Z=w.z-u.z,t=((x-u.x)*X+(z-u.z)*Z)/std::max(1e-3f,X*X+Z*Z);if(t<0||t>1||std::hypot(x-u.x-t*X,z-u.z-t*Z)>g.width*.5f)continue;float dy=u.y+t*(w.y-u.y)-y;if(std::abs(dy)>.9f&&std::abs(dy)<3.6f){auto&a=m[{int(i),s.edge}];if(a[0]==0)a={0,x,z,y,dy,0};a[0]++;}}}}
+ int joined=0,types[3][3]={};float dist=0;std::map<std::string,int> kinds;std::vector<std::pair<int,std::pair<int,int>>> o;
+ for(auto&q:m){auto&a=c.edges[q.first.first],&b=c.edges[q.first.second];auto node=[&](const Real::Edge&e,int s){return c.ids[e.first+(s?e.count-1:0)];};bool j=false;for(int s:{0,1})for(int t:{0,1})j|=node(a,s)==node(b,t);
+  std::string k=std::string(a.bridge()?"B":a.tunnel()?"T":"r")+(b.bridge()?"B":b.tunnel()?"T":"r")+(j?" joined":" apart");kinds[k]+=int(q.second[0]);joined+=j;o.push_back({int(q.second[0]),q.first});}
+ for(auto&q:kinds)printf("%s %d\n",q.first.c_str(),q.second);std::sort(o.rbegin(),o.rend());for(int i=0;i<8&&i<(int)o.size();i++){auto&a=m[o[i].second];auto&A=c.edges[o[i].second.first],&B=c.edges[o[i].second.second];printf("%d at %.0f,%.0f y%.1f dy%.1f %s | %s\n",o[i].first,a[1],a[2],a[3],a[4],c.names[A.name].c_str(),c.names[B.name].c_str());}}

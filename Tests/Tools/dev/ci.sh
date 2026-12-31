@@ -1,0 +1,1 @@
+cd /home/claude/repo; H=$(git rev-parse HEAD); for i in $(seq 37);do s=$(gh api "repos/often591-create/game/actions/runs?head_sha=$H" -q '.workflow_runs[]|.name+" "+.status+" "+(.conclusion//"")'); [ -n "$s" ] && ! echo "$s" | grep -qE 'queued|in_progress|pending' && break; sleep 15;done; echo "$s"
