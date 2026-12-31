@@ -815,7 +815,7 @@ static native void leave(boolean on);
    if(s[MODE]>=2)return "";
    if(s[MODE]>=1)return "水上模式  ·  噴水推進，開上岸自動收起";
    int under=(int)s[STREET+2],over=(int)s[STREET+3];
-   return (townNow==World.TOWN&&paper.drive!=null&&paper.drive.invented>.3f?"房屋為自動生成  ·  ":"")+"海拔 "+Math.round(paper.level()+s[STREET+1]/RealMap.TALL)+" m"+(under+over==0?"":"  ·  "+(under>0?"腳下還有 "+under+" 層路":"")+(under>0&&over>0?"，":"")+(over>0?"頭頂還有 "+over+" 層":""));
+   return (townNow==World.TOWN&&paper.invented>.3f?"房屋為自動生成  ·  ":"")+"海拔 "+Math.round(paper.level()+s[STREET+1]/RealMap.TALL)+" m"+(under+over==0?"":"  ·  "+(under>0?"腳下還有 "+under+" 層路":"")+(under>0&&over>0?"，":"")+(over>0?"頭頂還有 "+over+" 層":""));
   }
   void openPaper(){
    hold();paper.redraw=this::postInvalidate;paper.towns.redraw=this::postInvalidate;paper.towns.refresh();
