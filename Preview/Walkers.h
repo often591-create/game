@@ -27,7 +27,7 @@ struct Walkers {
   for(int j=-r;j<=r;j++)for(int i=-r;i<=r;i++)for(const auto& s:c.segs[c.bucket(g.x+i*B,g.z+j*B)])streets.push_back(s.edge);
   std::sort(streets.begin(),streets.end());streets.erase(std::unique(streets.begin(),streets.end()),streets.end());
   for(int id:streets){
-   const auto& e=c.edges[id];if(e.tunnel()||e.link()||e.bridge())continue;
+   const auto& e=c.edges[id];if(e.tunnel()||e.link()||e.bridge())continue;if(c.land&&!c.settled(c.at(e,e.count/2).x,c.at(e,e.count/2).z))continue;
    float length=0;for(int k=0;k+1<e.count;k++)length+=std::hypot(c.at(e,k+1).x-c.at(e,k).x,c.at(e,k+1).z-c.at(e,k).z);
    if(length<16.f)continue;
    // Fewer people by the fast riverside roads, more where one walks anyway.

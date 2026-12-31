@@ -11,7 +11,8 @@ layout(constant_id=2) const bool REAL=false;
 layout(set=0,binding=7) uniform sampler3D lightCache;
 layout(set=0,binding=8) uniform sampler2D shaftCache;
 vec3 eyeKm(){
- return (pc.eye.xyz+vec3(pc.base.z,0,pc.base.w))*.001;
+ // On a mountain the clouds stay above: they are only ever seen from below.
+ return vec3(pc.eye.x+pc.base.z,min(pc.eye.y,700.),pc.eye.z+pc.base.w)*.001;
 }
 vec3 cloudUV(vec3 p){
  float wind=pc.action.z/720.;
@@ -170,7 +171,7 @@ vec3 sky(vec3 v){
  float ridge=.013;
  if(h<.115){
   vec2 bearing=v.xz*6.+vec2(.86,1.14)*sin((pc.eye.xz+pc.base.zw)*.000062831853);
-  ridge=.013+.07*fb(bearing)+.029*fb(bearing*4.);
+  ridge=.013+(.07*fb(bearing)+.029*fb(bearing*4.))*(REAL?1.-.85*smoothstep(120.,900.,pc.eye.y):1.); // They sink as one rises.
 #ifndef CLOUD_MARCH
   if(h<ridge-.002)return farAir*.82;
 #endif

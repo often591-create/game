@@ -2,7 +2,14 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.79（開發中，尚未發布）
+## 原生 Vulkan 0.80（開發中，尚未發布）
+
+- **七張新地圖**：賽里木湖、庫木塔格沙漠、海拉爾草原、哈爾濱（結冰的松花江可以開）、上海、香港、富士山與河口湖。沙漠、草原、雪地、高山草甸各有自己的地面和樹；遠山最遠看到幾十公里外。
+- **水上**：流線快艇船身。**空中**：引擎吊在機翼兩側，不限高度，減速時升起擾流板，接近地面時機腹燈照亮下方；主燈是照到一公里外的探照燈。高空看得到整座城市的路網和路燈。
+- **樹**會一層層分岔；**調色**帶一點電影感；**拍照**有景深。
+- 整張地圖的自動檢查（Tests/Tools/AuditCity.cpp），擋在路中間的房子已移除。
+
+## 原生 Vulkan 0.79
 
 - **修正地面破洞**：地圖產生器過去會把淺隧道整段上方的地面挖開，八一路、鄒容路等處因此出現大坑。現在隧道離開洞口後一定鑽到夠深，只有洞口的斜坡露天；洞口的地面沿牆精準裁切，不再整格挖掉。
 - **隧道分岔**補上尖角的牆和轉折處的天花板。

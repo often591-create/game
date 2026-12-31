@@ -242,7 +242,7 @@ inline void house(Painter& p,const City& c,const Building& b,int lod){
    }
   }
  }
- const uint32_t roof=shade(0x5d6064,.75f+.5f*float(b.seed>>22&15)/15.f);
+ const uint32_t roof=shade(c.land==City::Winter?0xbfc6cfu:0x5d6064u,.75f+.5f*float(b.seed>>22&15)/15.f);
  for(int k=0;k<b.tris;k+=3){
   const auto i=[&](int j){return at(c.tris[b.tri+k+j],b.top);};p.tri(i(0),i(1),i(2),roof,38,0,1,0);
  }
@@ -300,10 +300,49 @@ inline void lamp(Painter& p,P3 q,float rx,float rz,float side,bool bridge){
 // Normals point away from the middle of a clump, so light wraps around it.
 // The clumps come from the seed alone, so every level of detail of a tree has
 // the same outline and only the number of sprays differs.
-inline void tree(Painter& p,P3 q,float size,uint32_t seed,int detail,bool trunk=false){ // trunk: also without detail.
- constexpr uint32_t leaf[]={0x35582f,0x416430,0x2f4f31,0x4b6a35,0x3b5a2a};
+// Spruce and fir: skirts of hanging boughs around a straight trunk, with snow on
+// them where it is winter.
+inline void conifer(Painter& p,P3 q,float size,uint32_t seed,int detail,bool snow){
+ constexpr uint32_t leaf[]={0x24402f,0x2b4a33,0x1f3a2c,0x31503a};
  uint32_t r=seed*2654435761u|1u;auto rnd=[&]{r^=r<<13;r^=r>>17;r^=r<<5;return float(r>>8)/16777216.f;};for(int i=0;i<3;i++)rnd();
- const float h=size*(.85f+.3f*rnd()),spread=h*(.30f+.10f*rnd()),bare=h*.34f;const uint32_t bark=0x4d4237,tone=leaf[(seed>>7)%5];
+ const float h=size*(1.25f+.5f*rnd()),wide=h*(.17f+.05f*rnd()),turn=rnd()*6.28f;const uint32_t tone=leaf[(seed>>7)&3];
+ const int tiers=detail>2?9:detail?6:4,sides=detail>2?11:detail?7:5;
+ for(int i=0;i<3;i++){const float u=2.0944f*i,v=u+2.0944f,w=.022f*h;const P3 a{q.x+std::cos(u)*w,q.y-.5f,q.z+std::sin(u)*w},b{q.x+std::cos(v)*w,q.y-.5f,q.z+std::sin(v)*w},c{q.x,q.y+h*.5f,q.z};p.tri(a,c,b,0x43362c,0,std::cos(u),0,std::sin(u));}
+ for(int k=0;k<tiers;k++){
+  const float t=float(k)/tiers,low=q.y+h*(.11f+.89f*t),top=low+h*(1.55f/tiers)*(1.f-.25f*t),R=wide*(1.06f-t)*(.92f+.16f*rnd());
+  for(int i=0;i<sides;i++){
+   const float a=turn+k*.7f+6.2831853f*i/sides,b=a+6.2831853f/sides,m=.5f*(a+b),d=R*(.80f+.40f*rnd()),drop=h*.030f*rnd();
+   const P3 tip{q.x+std::cos(m)*d,low-drop,q.z+std::sin(m)*d},A{q.x+std::cos(a)*R*.62f,low+h*.022f,q.z+std::sin(a)*R*.62f},B{q.x+std::cos(b)*R*.62f,low+h*.022f,q.z+std::sin(b)*R*.62f},T{q.x,std::min(top,q.y+h),q.z};
+   const float light=.74f+.34f*t+.22f*rnd();const uint32_t dark=shade(tone,light),pale=snow&&rnd()<.72f?shade(0xe4eaf1,.86f+.14f*t):dark;
+   auto put=[&](const P3& e,uint32_t rgb,float up){const float x=e.x-q.x,z=e.z-q.z,l=std::sqrt(x*x+z*z)+1e-3f,g=1.f/std::sqrt(1+up*up);p.out.push_back({e.x-p.ox,e.y,e.z-p.oz,rgb,x/l*g,up*g,z/l*g,9});};
+   const float mx=std::cos(m)*.01f,mz=std::sin(m)*.01f;(void)mx;(void)mz;
+   put(A,pale,.55f);put(T,pale,.9f);put(B,pale,.55f);put(A,dark,.2f);put(B,dark,.2f);put(tip,pale,.35f);
+  }
+ }
+}
+// A tree without its leaves: the trunk forks and forks again.
+inline void barren(Painter& p,P3 q,float size,uint32_t seed,int detail){
+ uint32_t r=seed*2654435761u|1u;auto rnd=[&]{r^=r<<13;r^=r>>17;r^=r<<5;return float(r>>8)/16777216.f;};for(int i=0;i<3;i++)rnd();
+ const float h=size*(.95f+.3f*rnd());const uint32_t bark=(seed>>9&3)?0x4a4038:0xb9b4aa;const int deep=detail>1?4:detail?3:2;
+ auto limb=[&](const P3& a,const P3& b,float wa,float wb){for(int i=0;i<3;i++){const float u=2.0944f*i,v=u+2.0944f;const P3 A{a.x+std::cos(u)*wa,a.y,a.z+std::sin(u)*wa},B{a.x+std::cos(v)*wa,a.y,a.z+std::sin(v)*wa},C{b.x+std::cos(v)*wb,b.y,b.z+std::sin(v)*wb},D{b.x+std::cos(u)*wb,b.y,b.z+std::sin(u)*wb};
+   p.tri(A,D,C,bark,0,std::cos(u),.2f,std::sin(u));p.tri(A,C,B,bark,0,std::cos(v),.2f,std::sin(v));}};
+ struct Twig {P3 at;float dx,dy,dz,l,w;int level;};Twig stack[40];int n=0;stack[n++]={{q.x,q.y-.4f,q.z},(rnd()-.5f)*.15f,1,(rnd()-.5f)*.15f,h*.36f,h*.026f,0};int drawn=0;
+ while(n&&drawn<38){const Twig t=stack[--n];const P3 e{t.at.x+t.dx*t.l,t.at.y+t.dy*t.l,t.at.z+t.dz*t.l};limb(t.at,e,t.w,t.w*.62f);drawn++;if(t.level+1>=deep)continue;
+  const int forks=t.level?2:4;const float a0=rnd()*6.28f;for(int i=0;i<forks&&n<40;i++){const float a=a0+6.2831853f*i/forks+rnd()*.7f,out=.42f+.35f*rnd();float dx=t.dx*.6f+std::cos(a)*out,dy=t.dy*.75f+.32f,dz=t.dz*.6f+std::sin(a)*out;const float l=1.f/std::sqrt(dx*dx+dy*dy+dz*dz);stack[n++]={e,dx*l,dy*l,dz*l,t.l*(.62f+.16f*rnd()),t.w*.58f,t.level+1};}}
+}
+// What stands beside the road here; the sort follows the land and the seed.
+inline bool native(Painter& p,const P3& q,float size,uint32_t seed,int detail){
+ const auto& c=city();
+ if(c.land==City::Winter){if(seed>>11&3)barren(p,q,size,seed,detail);else conifer(p,q,size,seed,detail,true);return true;}
+ if(c.land==City::Alpine||(c.land==City::Mountain&&(q.y>90.f||(seed>>11&3)==0))){conifer(p,q,size,seed,detail,q.y>c.snowline*.9f);return true;}
+ return false;
+}
+inline void tree(Painter& p,P3 q,float size,uint32_t seed,int detail,bool trunk=false){ // trunk: also without detail.
+ if(native(p,q,size,seed,detail))return;
+ constexpr uint32_t lush[]={0x35582f,0x416430,0x2f4f31,0x4b6a35,0x3b5a2a},gold[]={0xc79a2e,0xb98a28,0xd3a93c,0x9c8a34,0xc08f2a},pale[]={0x5f7a35,0x6c8238,0x54702f,0x7a8a3c,0x66803a};
+ const int land_=city().land;const uint32_t* leaf=land_==City::Desert?gold:land_==City::Steppe?pale:lush;
+ uint32_t r=seed*2654435761u|1u;auto rnd=[&]{r^=r<<13;r^=r>>17;r^=r<<5;return float(r>>8)/16777216.f;};for(int i=0;i<3;i++)rnd();
+ const float h=size*(.85f+.3f*rnd()),spread=h*(.30f+.10f*rnd()),bare=h*.34f;const uint32_t bark=land_==City::Steppe?0xb5b1a6:0x4d4237,tone=leaf[(seed>>7)%5];
  auto limb=[&](P3 a,P3 b,float wa,float wb,int sides){
   for(int i=0;i<sides;i++){const float u=6.2831853f*i/sides,v=6.2831853f*(i+1)/sides;const float cu=std::cos(u),su=std::sin(u),cv=std::cos(v),sv=std::sin(v);
    const P3 A{a.x+cu*wa,a.y,a.z+su*wa},B{a.x+cv*wa,a.y,a.z+sv*wa},C{b.x+cv*wb,b.y,b.z+sv*wb},D{b.x+cu*wb,b.y,b.z+su*wb};
@@ -318,7 +357,13 @@ inline void tree(Painter& p,P3 q,float size,uint32_t seed,int detail,bool trunk=
  for(int k=0;k<clumps;k++){
   const float a=turn+k*2.399963f,o=k?spread*(.42f+.30f*rnd()):0.f,R=spread*(k?.52f+.16f*rnd():.68f);
   const P3 m{fork.x+std::cos(a)*o,q.y+(k?h*(.52f+.22f*rnd()):h*.80f),fork.z+std::sin(a)*o};
-  if(detail>1)limb(fork,{m.x,m.y-R*.2f,m.z},.017f*h,.006f*h,3);
+  if(detail>1){
+   // A limb that leaves the trunk steeply and bends outwards into its crown.
+   const P3 knee{fork.x+std::cos(a)*o*.38f,fork.y+(m.y-R*.2f-fork.y)*.62f,fork.z+std::sin(a)*o*.38f};
+   limb(fork,knee,.018f*h,.012f*h,3);
+   auto twig=[&](const P3& u,const P3& v,float w){const float dx=v.x-u.x,dz=v.z-u.z,l=1.f/std::max(1e-3f,std::hypot(dx,dz)),nx=dz*l*w,nz=-dx*l*w;const P3 A{u.x+nx,u.y,u.z+nz},B{u.x-nx,u.y,u.z-nz};p.tri(A,v,B,bark,0,nx/w,.3f,nz/w);p.tri(B,v,A,bark,0,-nx/w,.3f,-nz/w);};
+   twig(knee,{m.x,m.y,m.z},.011f*h);const float side=a+1.1f;twig(knee,{m.x+std::cos(side)*R*.55f,m.y-R*.1f,m.z+std::sin(side)*R*.55f},.008f*h);twig(knee,{m.x+std::cos(a-1.1f)*R*.55f,m.y+R*.05f,m.z+std::sin(a-1.1f)*R*.55f},.008f*h);
+  }
   const float light=.80f+.40f*rnd();const uint32_t kept=r;
   for(int i=0;i<sprays;i++){
    // Even over the sphere, a few inside it.
@@ -330,8 +375,10 @@ inline void tree(Painter& p,P3 q,float size,uint32_t seed,int detail,bool trunk=
    const uint32_t rgb=shade(tone,light*(.74f+.30f*(y*.5f+.5f)+.22f*rnd()));
    const float N=1.f/std::max(1e-4f,std::sqrt(nx*nx+(y+.45f)*(y+.45f)+nz*nz));
    auto at=[&](float s,float e){return V{c.x+ux*w*s+vx*w*e-p.ox,c.y+vy*w*e+.12f*w*std::abs(s),c.z+uz*w*s+vz*w*e-p.oz,rgb,nx*N,(y+.45f)*N,nz*N,9};};
-   const V tip=at(0,1.25f),lft=at(-.72f,.1f),top=at(0,-.95f),rgt=at(.72f,.1f);
-   p.out.push_back(tip);p.out.push_back(lft);p.out.push_back(top);p.out.push_back(tip);p.out.push_back(top);p.out.push_back(rgt);
+   // Two leaves from one stem, of unlike length and green, not one sheet.
+   const float la=.85f+.35f*rnd(),lb=.85f+.35f*rnd();const uint32_t rgb2=shade(rgb,.82f+.34f*rnd());
+   V a0=at(0,-.92f),a1=at(-.92f*la,.30f*la),a2=at(-.24f,1.12f*la),b0=a0,b1=at(.24f,1.12f*lb),b2=at(.92f*lb,.30f*lb);b0.rgb=b1.rgb=b2.rgb=rgb2;
+   p.out.push_back(a2);p.out.push_back(a1);p.out.push_back(a0);p.out.push_back(b1);p.out.push_back(b0);p.out.push_back(b2);
   }
   r=kept;rnd();
  }
@@ -365,18 +412,19 @@ inline float houseAt(const City& c,float x,float z){
  (void)crossings;return best;
 }
 // Vertices of a tree with light leaves, and at most with all of them.
-constexpr int LightCost=3+36+7*(18+17*6);
-inline size_t fineCost(float size){const float h=size*1.15f;return size_t(3+36+7*(18+6*std::clamp(int(26.f*h*h/30.f),26,64)));}
+constexpr int LightCost=3+36+7*(36+17*6);
+inline size_t fineCost(float size){const float h=size*1.15f;return size_t(3+36+7*(36+6*std::clamp(int(26.f*h*h/30.f),26,64)));}
 struct Tree {P3 at;float size;uint32_t seed;int fine;float road=0;};
 constexpr float Deep=30.f;
 inline void furnish(Painter& p,const City& c,const Seg& s,std::vector<Tree>* trees){
- const auto& e=c.edges[s.edge];if(e.tunnel()||e.kind==5)return;
+ const auto& e=c.edges[s.edge];if(e.tunnel()||e.kind==5)return;const bool lived=c.settled(c.at(e,s.k).x,c.at(e,s.k).z);
  const P3 a=c.at(e,s.k),b=c.at(e,s.k+1);float run=0;for(int k=0;k<s.k;k++)run+=std::hypot(c.at(e,k+1).x-c.at(e,k).x,c.at(e,k+1).z-c.at(e,k).z);
  const float len=std::hypot(b.x-a.x,b.z-a.z),half=e.width*.5f,step=LampStep*.5f;float rx,rz;c.across(e,s.k,rx,rz);
  for(int n=int(std::ceil((run-step*.5f)/step));;n++){
   const float at=n*step+step*.5f;if(at<run)continue;if(at>=run+len)break;
-  const bool light=(n&1)==0;if(light==(trees!=nullptr))continue;if(!light&&(e.bridge()||e.link()))continue;
+  const bool light=(n&1)==0;if(light==(trees!=nullptr))continue;if(light&&!lived)continue;if(!light&&(e.bridge()||e.link()))continue;
   const float t=(at-run)/len;const P3 m{a.x+t*(b.x-a.x),a.y+t*(b.y-a.y),a.z+t*(b.z-a.z)};
+  if(!light&&!lived&&(uint32_t(n*7919+s.edge*131)*2654435761u>>28)>3)continue;
   for(int side:{-1,1}){
    if(light&&e.width<8.f&&side!=((n&2)?1:-1))continue;
    const float out=half+(light?e.bridge()?.62f:.5f:1.25f);const P3 q{m.x+rx*out*side,m.y+.1f,m.z+rz*out*side};
@@ -508,8 +556,8 @@ inline void earth(Painter& p,const City& c,int ix,int iz,int lod){
    const float r=roadside(c,q.x,q.z,q.y),h=houseAt(c,q.x,q.z);const bool park=c.covered(q.x,q.z)==1;
    // The centre is paved from wall to wall; green clings to what is steep.
    float gx=0,gz=0;c.terrain(q.x,q.z,&gx,&gz);const float steep=sat((std::hypot(gx,gz)-.10f)/.22f),far=sat((std::hypot(q.x-c.heartX,q.z-c.heartZ)-c.paved)/1000.f);
-   const float g=sat((std::min(r-(park?1.5f:5.5f),(h-(park?1.f:3.f))*1.6f))/4.f)*(park?1.f:std::max(steep,.75f*far));
-   p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,0x525355,g,q.y<2.5f?1.f:0.f,0,36});
+   const float g=sat((std::min(r-(park?1.5f:5.5f),(h-(park?1.f:3.f))*1.6f))/4.f)*(park?1.f:std::max(steep,c.land?far:.75f*far));
+   p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,0x525355,g,q.y<2.5f?1.f:0.f,c.ground_(q.y),36});
   };
   // Where a tunnel comes to the surface the ground is cut along its very walls:
   // out goes only what lies between them, above the asphalt and below the
@@ -580,9 +628,9 @@ inline void mesh(const Stream::TileRef& ref,std::vector<V>& out){
   for(int j=0;j<n;j++)for(int i=0;i<n;i++){
    const P3 q[4]={at(i,j),at(i,j+1),at(i+1,j+1),at(i+1,j)};for(const P3& k:q)low=std::min(low,k.y);
    if(std::max({q[0].y,q[1].y,q[2].y,q[3].y})<0)continue;
-   for(int k:{0,1,2,0,2,3})p.out.push_back({q[k].x-p.ox,q[k].y,q[k].z-p.oz,0x5c5e60,1.f,0,0,36});
+   for(int k:{0,1,2,0,2,3})p.out.push_back({q[k].x-p.ox,q[k].y,q[k].z-p.oz,0x5c5e60,1.f,0,c.ground_(q[k].y),36});
   }
-  if(c.ready&&ref.lod<2){
+  if(c.ready&&ref.lod<2&&c.land!=City::Desert&&c.land!=City::Steppe){
    const size_t most=std::min(room,shared)-6;std::vector<V> one;
    for(int j=0;j<28;j+=ref.lod+1)for(int i=0;i<28;i+=ref.lod+1){
     const uint32_t seed=uint32_t((ref.x*28+i)*73856093)^uint32_t((ref.z*28+j)*19349663),h=seed*2654435761u>>5;
@@ -637,6 +685,16 @@ std::vector<Tree> trees;
   const float x=p.ox+(i+.2f+.6f*float(h&255)/255.f)*Stream::width/28,z=p.oz+(j+.2f+.6f*float(h>>8&255)/255.f)*Stream::width/28,y=c.terrain(x,z);
   if(y<2.f||c.covered(x,z)==2)continue;
   const bool park=c.covered(x,z)==1;if(!park&&(h>>16&3)==0)continue;
+  // Where the land is not green by itself: a few trees in the open, spruce on
+  // the shaded slopes below the snow, none among the dunes.
+  if(c.land&&c.land!=City::Winter&&!park){
+   if(y>.80f*c.snowline)continue;
+   float ax=0,az=0;c.terrain(x,z,&ax,&az);const float grove=rough(int(std::floor(x/90)),int(std::floor(z/90)));
+   if(c.land==City::Desert)continue;
+   if(c.land==City::Steppe&&(h>>13&63)>1)continue;
+   if(c.land==City::Alpine&&(std::hypot(ax,az)<.10f||az>.05f||grove<.40f))continue;
+   if(c.land==City::Mountain&&grove<.22f)continue;
+  }
   if(!park){float gx=0,gz=0;c.terrain(x,z,&gx,&gz);if(std::hypot(gx,gz)<.16f&&(h>>22&7)!=0)continue;}
   if(c.blocks(x,y,z,11.f,2.5f)||roadside(c,x,z,y)<(park?3.5f:7.f)||houseAt(c,x,z)<3.6f)continue;
   const float size=6.f+4.5f*float(h>>18&15)/15.f;

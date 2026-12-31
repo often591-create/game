@@ -128,7 +128,12 @@ int main(){
   if(g->gliding){g->climb=0;for(int i=0;i<60;i++)g->step(H,0,true,false,false);const float hold=g->alt;for(int i=0;i<180;i++)g->step(H,0,i<90,false,false);CHECK(!g->gliding||(std::abs(g->alt-hold)<4&&g->body.pace()>20));}
   g->climb=-1;
   float worst=0;const int hits=g->impacts;int n=0;for(;n<60*40&&g->airborne;n++){worst=std::min(worst,g->fall);g->step(H,0,false,false,false);}
-  CHECK(n<60*40&&worst>-16&&g->impacts-hits<3);for(int i=0;i<90;i++)g->step(H,0,false,true,false);CHECK(g->airborne||(g->wing==0&&(g->soaked||g->fold()==0)));
+  // High up it may come down three times as fast, near the ground no faster than ever.
+  CHECK(n<60*40&&worst>-46&&g->impacts-hits<3);for(int i=0;i<90;i++)g->step(H,0,false,true,false);CHECK(g->airborne||(g->wing==0&&(g->soaked||g->fold()==0)));
+  // There is no ceiling, and from up there it still lands in one piece.
+  {auto h=fresh(-1240,3224,-2.99f,40);h->alt+=60;h->airborne=true;h->climb=1;float deep=0,last=0;for(int i=0;i<60*70;i++){h->step(H,.25f,true,false,false);h->climb=1;}CHECK(h->gliding&&h->high>1000);
+   const float peak=h->high;const int was=h->impacts;int k=0;for(;k<60*150&&h->airborne;k++){h->climb=-1;h->step(H,.15f,k%2==0,false,false);deep=std::min(deep,h->fall);last=h->airborne?h->fall:last;}
+   std::printf("from %.0f m down in %.0f s, fastest %.0f, at the ground %.1f, hits %d\n",peak,k*H,deep,last,h->impacts-was);CHECK(k<60*150&&last>-8&&h->impacts-was<3);}
   // A small hop leaves the wheels where they are.
   float px=0,pz=0;for(int i=0;i<40000&&px==0;i++){const float X=-5000.f+i%200*45.f,Z=-2500.f+i/200*28.f;bool flat=c.terrain(X,Z)>1;for(int k=0;k<9&&flat;k++)flat=std::abs(c.ground(X,Z+k*4.f,c.terrain(X,Z)+1).y-c.terrain(X,Z))<.25f;if(flat){px=X;pz=Z;}}
   CHECK(px!=0);g=fresh(px,pz,0,15);g->alt+=.6f;g->airborne=true;for(int i=0;i<60&&g->airborne;i++)g->step(H,0,true,false,false);CHECK(g->flights==0&&g->wing==0);

@@ -5,7 +5,6 @@
  // The car changes by itself: floats and a water jet on the river, wings over
  // a drop. hull and wing go from 0, stowed, to 1, out. The wheels lie flat
  // under the floor for both.
- static constexpr float Ceiling=250.f; // Over the ground, not over the roofs.
  float hull=0,wing=0,airTime=0,clear=0,high=0,bank=0,nose=0;bool gliding=false,throttle=false;int flights=0,climb=0;bool outOfTown=false,roofed=false; // climb: 1 up, -1 down, asked for by the player.
  float fold()const{const float a=std::max(hull,wing);return a*a*(3.f-2.f*a);}
  // A wheel on its way under the floor: point and normal, from its place on
@@ -173,7 +172,9 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
     const float v=std::abs(body.u),carry=sat((v-8.f)/12.f)*sat((airTime-.22f)/.45f);
     high=alt-std::max(c.terrain(float(X),float(Z)),-.38f);
     // It holds its height. Up and down have keys of their own.
-    float want=climb>0?15.f*sat((v-9.f)/9.f):climb<0?-15.f:brake?-5.f:0.f;want=std::min(want,(Ceiling-high)*.5f);
+    // There is no ceiling. The higher it is, the faster it climbs and comes down.
+    const float eager=1.f+2.f*sat((high-120.f)/500.f);
+    float want=climb>0?15.f*eager*sat((v-9.f)/9.f):climb<0?-15.f*eager:brake?-5.f:0.f;
     // Going down it flares: slower the nearer the ground, and never into a slope.
     if(climb<0){want=std::max(want,-2.6f-1.5f*std::max(0.f,clear));const float t=.8f*v,over=std::max(c.terrain(float(X)+f*t,float(Z)+g*t),c.terrain(float(X)+f*t*.5f,float(Z)+g*t*.5f))+.8f-alt;if(over>0)want=std::max(want,std::min(13.f,over*1.6f));}
     // Rising ground ahead: up in time, as long as the engine pulls.

@@ -8,7 +8,7 @@ from shapely import STRtree
 import shapely.ops
 src,out=sys.argv[1],sys.argv[2]
 from cities import CITIES
-C=CITIES[sys.argv[3] if len(sys.argv)>3 else 'chongqing'];LON,LAT=C['at'];X0,X1,Z0,Z1=C['box'];LOW=C.get('low',False);TOWERS=C.get('towers',[])
+C=C_=CITIES[sys.argv[3] if len(sys.argv)>3 else 'chongqing'];LON,LAT=C['at'];X0,X1,Z0,Z1=C['box'];LOW=C.get('low',False);TOWERS=C.get('towers',[]);BARE=C.get('bare');DUNES=C.get('dunes',0)
 KX,KZ=111320*np.cos(np.radians(LAT)),110860;WEST,NORTH=int(np.floor(LON)),int(np.floor(LAT))+1 # The square degree of dem.tif.
 CELL=5
 def P(n): # Row by row, and only what is asked for: a big city has a million rows.
@@ -26,8 +26,9 @@ gx,gz=X0+np.arange(nx)*CELL,Z0+np.arange(nz)*CELL
 pad=12;r1=int((NORTH-(LAT+Z1/KZ))*3600)-pad;r2=int((NORTH-(LAT+Z0/KZ))*3600)+pad;c1=int((LON+X0/KX-WEST)*3600)-pad;c2=int((LON+X1/KX-WEST)*3600)+pad
 raw=d[r1:r2,c1:c2].astype(float)
 low=nd.grey_opening(nd.median_filter(raw,3),size=(6,6));low=nd.gaussian_filter(low,1.1)
+if BARE:low=nd.gaussian_filter(nd.median_filter(raw,3),.7) # Ridges and dunes are not roofs.
 R,C=(NORTH-(LAT+gz/KZ))*3600-r1-.5,(LON+gx/KX-WEST)*3600-c1-.5
-H=nd.map_coordinates(low,np.meshgrid(R,C,indexing='ij'),order=1)
+H=nd.map_coordinates(low,np.meshgrid(R,C,indexing='ij'),order=3 if BARE else 1)
 water=shapely.union_all([shapely.make_valid(local(w['geometry'])) for w in P('water') if w['subtype'] in('river','lake','water','reservoir','ocean','canal') or w['class'] in('river','lake')])
 water=shapely.intersection(shapely.union_all([g for g in getattr(water,'geoms',[water]) if g.geom_type=='Polygon' and g.area>20000]),box)
 def raster(poly):
@@ -38,9 +39,11 @@ def raster(poly):
         f=lambda r:np.round((np.array(r.coords)[:,:2]-[X0,Z0])/CELL*16).astype(np.int32)
         cv2.fillPoly(m,[f(g.exterior)]+[f(r) for r in g.interiors],1,shift=4)
     return m.astype(bool)
-wet=raster(water);LEVEL=float(np.percentile(H[wet],30));print('water level',LEVEL)
+wet=raster(water)
+if BARE=='dry':wet[:]=False # No water in sight, or ponds only.
+LEVEL=float(np.percentile(H[wet],30)) if wet.any() else float(H.min())-6;print('water level',LEVEL,'highest',H.max()-LEVEL)
 wet&=H<LEVEL+30 # A pond on a hill is not the river.
-H-=LEVEL;dist=nd.distance_transform_edt(~wet)*CELL
+H-=LEVEL;H*=C_.get('tall',1);dist=nd.distance_transform_edt(~wet)*CELL if wet.any() else np.full(H.shape,1e4)
 H=np.where(wet,-4.,np.maximum(H,np.minimum(1.2+dist*.16,7)))
 H=nd.gaussian_filter(H,1.2)
 def ground(x,z):return nd.map_coordinates(H,[(np.asarray(z)-Z0)/CELL,(np.asarray(x)-X0)/CELL],order=1,mode='nearest')
@@ -67,6 +70,7 @@ for s in P('segment'):
     for c in s['connectors']:cuts.add(round(c['at'],6));names[round(c['at'],6)]=c['connector_id']
     for f in flags+(s['level_rules'] or []):
         for v in f['between'] or []:cuts.add(round(v,6))
+    if BARE and L>900:cuts|={round(float(u/L),6) for u in np.arange(500,L-200,500)} # So that the edge of the map takes only the end of a long road.
     cuts=sorted(cuts);w=[14,13,11,8.6,7,5.2][kind]
     if oneway:w=[11,10.4,7.6,6.4,5.2,4.4][kind]
     if link:w=6.2 if oneway else 8
@@ -99,7 +103,7 @@ for e in edges:
     for a,b in zip(e['ids'],e['ids'][1:]):par[find(a)]=find(b)
 size=collections.Counter()
 for e in edges:size[find(e['ids'][0])]+=len(e['ids'])
-print('nets',size.most_common(4));best=size.most_common(1)[0][0];edges=[e for e in edges if find(e['ids'][0])==best]
+print('nets',size.most_common(4));best=size.most_common(1)[0][0];edges=[e for e in edges if find(e['ids'][0])==best or BARE and size[find(e['ids'][0])]>90]
 use=sorted({i for e in edges for i in e['ids']});re={v:k for k,v in enumerate(use)};pts=pts[use]
 for e in edges:e['ids']=[re[i] for i in e['ids']]
 N=len(pts);G=ground(pts[:,0],pts[:,1])
@@ -229,7 +233,7 @@ for e,a,b in sorted(seg,key=lambda s:s[0]['tu']):
         s=near[j0:j1,i0:i1];m=dd<s
         if e['tu']:m&=street[j0:j1,i0:i1]>1.5 # Where a street runs, the ground is the street's.
         s[m]=dd[m];T[j0:j1,i0:i1][m]=h[m]
-k=np.clip((near-4.5)/9,0,1);k=k*k*(3-2*k);H2=np.where(near<13.5,(T-.12)*(1-k)+H*k,H);H2[wet&(near>4)]=-4
+k=np.clip((near-4.5)/9,0,1);k=k*k*(3-2*k);H2=np.where(near<13.5,(T-(.12 if H.max()<630 else .28))*(1-k)+H*k,H);H2[wet&(near>4)]=-4
 m=abs(H2-H);w_=np.unravel_index(m.argmax(),m.shape);print('most moved at',gx[w_[1]],gz[w_[0]],H[w_],H2[w_]);print('terrain moved by up to',np.round(m.max(),1),'pct 99.9',np.round(np.percentile(m,99.9),1));H=H2
 # A closed tunnel keeps its lid, also where the slope of a street beside it dips.
 if street is None:street=near.copy()
@@ -247,6 +251,19 @@ for x in P('building'):
     if (x['names'] or {}).get('primary')!='洪崖洞':continue
     q=shapely.buffer(local(x['geometry']),5);xx,zz=np.meshgrid(gx,gz);m=shapely.contains_xy(q,xx,zz)&(near>3)
     print('cliff cells',m.sum(),'from',H[m].min(),H[m].max());H[m]=np.minimum(H[m],H[m].min()+.5)
+if DUNES:
+    # The satellite sees hills of sand, not their crests. Barchans of 70 to 200 m, away from streets.
+    bare_=[g for x in P('land_cover') if x['subtype']=='barren' for g in [shapely.intersection(shapely.make_valid(local(x['geometry'])),box)] if not g.is_empty]
+    sand=raster(shapely.union_all(bare_)) if bare_ else ~wet
+    rng=np.random.default_rng(4);xx,zz=np.meshgrid(gx,gz)
+    def field(s):
+        g=rng.random((int((Z1-Z0)/s)+4,int((X1-X0)/s)+4));return nd.map_coordinates(g,[(zz-Z0)/s+1,(xx-X0)/s+1],order=3)
+    bend=field(420)*260;u=(xx*.82+zz*.57)+bend;out_=0
+    for wl,am in((205,1.),(88,.42)):
+        t=((u*(205/wl)+field(300)*140)/205)%1;ridge=np.where(t<.68,(t/.68)**1.35,((1-t)/.32)**1.1);out_=out_+am*(wl/205)*ridge*(.35+.9*field(520))
+    far=np.clip((near-22)/70,0,1);far=far*far*(3-2*far);inland=nd.gaussian_filter(sand.astype(float),14)
+    m1=nd.uniform_filter(H,41);rough_=np.sqrt(np.maximum(0,nd.uniform_filter(H*H,41)-m1*m1));inland*=np.clip((nd.gaussian_filter(rough_,12)-2.2)/2.5,0,1) # The plain with its fields stays flat.
+    add_=DUNES*out_*far*inland;H=H+nd.gaussian_filter(add_,.8);print('dunes up to',add_.max())
 # --- buildings
 flats=[shapely.buffer(shapely.linestrings(pts[e['ids']]),e['w']/2+1.6,cap_style='flat',quad_segs=2) for e in edges if not e['br'] and not e['tu']]
 ftree=STRtree(flats)
@@ -304,6 +321,7 @@ for x in rows_:
         elif a<1500:h=(24+70*u**1.3) if core<1300 else (18+62*u**1.6)
         elif a<5000:h=16+34*u if core<1300 else 10+20*u
         else:h=9+12*u
+        if C_.get('village'):h=5.5+3.2*int(u*2.2)+(6 if a>900 else 0)
     add(g,h,k,known,x['num_floors'],style,(x['min_height'] or (250 if style==6 else 0)))
 for plot in small.values():
     # Neighbours within a step of each other; the wall of the joint house is simple.
@@ -345,6 +363,7 @@ if TOWERS: # Woods that nobody mapped as a park, seen by satellite.
             g=shapely.intersection(shapely.make_valid(local(x['geometry'])),box)
             if not g.is_empty:green.append(g)
 veg=raster(shapely.union_all(green)) if green else wet*0
+if C_.get('ice'):H=np.where(wet|(H<1.2),1.2,H);wet=wet*False # A frozen river carries a car.
 # --- write
 f=open(out,'wb');names=[];ni={}
 for e in edges:
@@ -352,8 +371,9 @@ for e in edges:
 ne=sum(len(e['ids']) for e in edges);nc=sum(len(b[0]) for b in bl);tri=[]
 for b in bl:tri.append(earcut.triangulate_float32(b[0].astype(np.float32),np.array([len(b[0])],np.uint32)).astype(np.uint16))
 nt=sum(len(t) for t in tri)
-f.write(struct.pack('<4s11i4f',b'NDRC',1,nx,nz,N,len(edges),ne,len(bl),nc,nt,len(names),sum(len(n)+1 for n in names),X0,Z0,CELL,LEVEL))
-f.write(np.clip(np.round(H*50),-32000,32000).astype('<i2').tobytes())
+STEPS,FORM=(50,1) if H.max()<630 else (10,2) if H.max()<3200 else (20/3,3) # High mountains in steps of ten or fifteen centimetres.
+f.write(struct.pack('<4s11i4f',b'NDRC',FORM,nx,nz,N,len(edges),ne,len(bl),nc,nt,len(names),sum(len(n)+1 for n in names),X0,Z0,CELL,LEVEL))
+f.write(np.clip(np.round(H*STEPS),-32000,32000).astype('<i2').tobytes())
 surf=np.where(wet,2,np.where(veg,1,0)).astype(np.uint8);f.write(surf.tobytes())
 f.write(np.stack([pts[:,0],y,pts[:,1]],1).astype('<f4').tobytes())
 first=0
@@ -363,7 +383,7 @@ f.write(np.concatenate([e['ids'] for e in edges]).astype('<i4').tobytes())
 fc=ft=0
 for b,t in zip(bl,tri):
     f.write(struct.pack('<iiHH3fI',fc,ft,len(b[0]),len(t),b[1],b[2],b[3],(int(b[4]*2**27)<<4|b[7]<<1|b[5])&0xffffffff));fc+=len(b[0]);ft+=len(t)
-f.write(np.concatenate([b[0] for b in bl]).astype('<f4').tobytes());f.write(np.concatenate(tri).tobytes())
+if bl:f.write(np.concatenate([b[0] for b in bl]).astype('<f4').tobytes());f.write(np.concatenate(tri).tobytes())
 f.write(b''.join(n+b'\0' for n in names));f.close()
 import os;print('bytes',os.path.getsize(out))
 # --- the paper map for the display: names, streets, water, parks

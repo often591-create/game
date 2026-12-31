@@ -126,7 +126,7 @@ struct Spray {
    if(pick<.14f*b.go){
     // Torn from the upper edge of a curtain.
     const float side=rng.next()<.5f?-1.f:1.f,t=roll(.05f,.32f),out=.7f+.10f*v,up=bow();
-    put(side*(1.78f+out*t),1.5f-v*t*.85f,.06f+up*t-4.9f*t*t,side*out*roll(.8f,1.5f),(up-9.81f*t)+roll(.1f,.9f),roll(.05f,.25f),1.4f,roll(.0025f,.0075f),roll(.35f,.8f)*b.go,Drop);
+    put(side*(1.24f+out*t),1.9f-v*t*.85f,.06f+up*t-4.9f*t*t,side*out*roll(.8f,1.5f),(up-9.81f*t)+roll(.1f,.9f),roll(.05f,.25f),1.4f,roll(.0025f,.0075f),roll(.35f,.8f)*b.go,Drop);
    }else if(pick<.80f){
     const float t=roll(0.f,.30f);
     put(roll(-.10f,.10f)+t*b.turn*1.8f,-2.45f-7.f*t,.30f+leave()*t,roll(-1.1f,1.1f),leave()-9.81f*t+roll(-.3f,1.f),v>.5f?1.f-(8.f+.2f*v)/std::max(8.f,v):0.f,1.6f,roll(.003f,.009f),roll(.35f,.85f)*b.jet,Drop);
@@ -138,7 +138,7 @@ struct Spray {
   }
   for(int k=0;k<5;k++){
    // Foam behind the jet, behind each float, and the crests off the bows.
-   auto& t=tail[k];const float side=k&1?1.f:-1.f,r=k==4?0.f:side*(k<2?1.42f:1.85f),f=k==4?-3.0f:k<2?-2.0f:.4f,X=x+r*c+f*s,Z=z-r*s+f*c,l=std::hypot(X-t.x,Z-t.z);
+   auto& t=tail[k];const float side=k&1?1.f:-1.f,r=k==4?0.f:side*(k<2?.95f:1.28f),f=k==4?-3.0f:k<2?-2.4f:1.2f,X=x+r*c+f*s,Z=z-r*s+f*c,l=std::hypot(X-t.x,Z-t.z);
    if(!t.on||l>7.f){t={X,Z,0,c,-s,0,true};continue;}
    t.lag+=dt;if(l<.6f)continue;
    const float now=(k==4?.35f+.65f*b.jet:k<2?.80f:.55f)*b.go,nx=-(Z-t.z)/l,nz=(X-t.x)/l,sign=nx*c-nz*s<0?-1.f:1.f;
@@ -178,8 +178,8 @@ struct Spray {
    const float up=bow()*(layer?.62f:1.f)*(.35f+.65f*boat.go),out_=(.7f+.10f*boat.v)*(layer?1.35f:1.f),T=2.f*up/9.81f+.05f;constexpr int n=8;
    for(int i=0;i<n;i++){
     const float t0=T*i/n,t1=T*(i+1)/n;
-    auto foot=[&](float t){return P{side*(1.70f+.35f*t),.02f,1.55f-boat.v*.85f*t};};
-    auto top=[&](float t){return P{side*(1.74f+out_*t),.05f+up*t-4.905f*t*t,1.55f-boat.v*.85f*t};};
+    auto foot=[&](float t){return P{side*(1.15f+.35f*t),.02f,1.95f-boat.v*.85f*t};};
+    auto top=[&](float t){return P{side*(1.18f+out_*t),.05f+up*t-4.905f*t*t,1.95f-boat.v*.85f*t};};
     auto thick=[&](float t){const float k=t/T;return boat.go*(layer?.24f:.42f)*std::min(1.f,k*5.f+.25f)*(1.f-k*k);};
     ribbon(foot(t0),top(t0),foot(t1),top(t1),boat.v*.85f*t0,boat.v*.85f*t1,thick(t0),thick(t1),boat.past,uint32_t(130+layer*41+(side>0?17:0)));
    }

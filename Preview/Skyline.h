@@ -12,9 +12,9 @@ struct Skyline {
  int CX=0,CZ=0; // The middle: the cell all vertices are relative to.
  // One piece of a cell: its ground, or the towers of a quarter of it, with the
  // box around it in metres from the corner of the cell.
- struct Cell {int x,z;uint32_t first,count;float x0,y0,z0,x1,y1,z1;};
+ struct Cell {int x,z;uint32_t first,count;float x0,y0,z0,x1,y1,z1;bool air=false;}; // air: only worth drawing from above the roofs.
  std::vector<V> verts;std::vector<Cell> cells;uint32_t water=0;
- static void tower(Painter& p,float x,float z,float w,float l,float turn,float base,float front,float top,uint32_t rgb,uint32_t light){
+ static void tower(Painter& p,float x,float z,float w,float l,float turn,float base,float front,float top,uint32_t rgb,uint32_t light,uint32_t roof=0x5d6064){
   const float s=std::sin(turn),k=std::cos(turn),ny=(front+64.f)/1024.f;
   auto at=[&](int i,float y){const float a=(i==0||i==3?-w:w),b=(i<2?-l:l);return P3{x+a*k+b*s,y,z-a*s+b*k};};
   for(int i=0;i<4;i++){
@@ -22,7 +22,7 @@ struct Skyline {
    p.tri(a,f,e,rgb,35,nx,ny,nz);p.tri(a,e,d,rgb,35,nx,ny,nz);
    if(light){const float h=std::max(1.6f,(top-front)*.022f);p.quad({a.x+nx*.4f,top-h,a.z+nz*.4f},{a.x+nx*.4f,top,a.z+nz*.4f},{d.x+nx*.4f,top,d.z+nz*.4f},{d.x+nx*.4f,top-h,d.z+nz*.4f},light,3);}
   }
-  const P3 a=at(0,top),b=at(1,top),c=at(2,top),d=at(3,top);p.tri(a,b,c,0x5d6064,0,0,1,0);p.tri(a,c,d,0x5d6064,0,0,1,0);
+  const P3 a=at(0,top),b=at(1,top),c=at(2,top),d=at(3,top);p.tri(a,b,c,roof,0,0,1,0);p.tri(a,c,d,roof,0,0,1,0);
  }
  static uint32_t crown(uint32_t seed,float tall){
   constexpr uint32_t glow[]={0xffc36b,0xffe2b0,0xfff0d8,0xffb35a,0x6f9bff,0xff5a4a,0xc9f0ff};
@@ -61,13 +61,13 @@ struct Skyline {
   std::sort(all.begin(),all.end(),[](const Box& a,const Box& b){return a.size>b.size;});
   // Room for ground and water first, then the bridges, then houses. What is
   // farthest is left out, so the whole never outgrows its buffer.
-  size_t spent=0,decked=0;constexpr size_t Whole=300000,Land=size_t(2*Reach+1)*(2*Reach+1)*30,DeckRoom=64000;
+  size_t spent=0,decked=0;constexpr size_t Whole=328000,Land=size_t(2*Reach+1)*(2*Reach+1)*30,DeckRoom=64000;
   auto put=[&](const Box& b){const size_t n=b.mark?4200:30+(crown(b.seed,b.top-b.front)?24:0);if(spent+n>room*64/100)return false;spent+=n;town[key(Stream::grid(b.x),Stream::grid(b.z))].push_back(b);return true;};
   for(const auto& b:all)if(!put(b))break;
   // The city does not end where our map does.
   size_t fake=0;const size_t FakeRoom=std::min<size_t>(40000,Whole-Land-DeckRoom-spent);
   for(int j=Z0;j<=Z1;j++)for(int i=X0;i<=X1;i++){
-   const float mx=i*250.f+125,mz=j*250.f+125,ax=std::clamp(mx,c.x0,c.X1()),az=std::clamp(mz,c.z0,c.Z1()),out=std::hypot(mx-ax,mz-az);if(out<1.f||out>2000.f||rough(i*3,j*5)<.35f)continue;
+   const float mx=i*250.f+125,mz=j*250.f+125,ax=std::clamp(mx,c.x0,c.X1()),az=std::clamp(mz,c.z0,c.Z1()),out=std::hypot(mx-ax,mz-az);if(out<1.f||out>2000.f||c.land&&c.land!=City::Winter||rough(i*3,j*5)<.35f)continue;
    for(int n=0;n<3;n++){
     const float r=rough(i*7+n,j*13+n*3),q=rough(i*11+n*5,j*3+n),x=mx-90+180*r,z=mz-90+180*q,y=c.beyond(x,z);if(y<9.f||std::hypot(x-ex,z-ez)<5600.f)continue; // Only where nobody gets before the next horizon.
     const uint32_t seed=uint32_t(r*65535)*2654435761u;const float tall=24.f+95.f*q*rough(n+i,j*5),w=9.f+9.f*rough(i+n*17,j);
@@ -90,6 +90,20 @@ struct Skyline {
    if(k%12==0)p.bar({a.x-2,under-3,a.z},{a.x+2,under-3,a.z},2,0,a.y-under+2,0x8a8c8b,0,true);
    decked+=deck.size();auto& in=decks[key(i,j)];in.insert(in.end(),deck.begin(),deck.end());
   }
+  // The streets, as one sees them from the air: every one that carries traffic,
+  // the great ones first. n: metres along, side, and 8 for what it is.
+  std::map<int,std::vector<V>> ways;
+  {
+   struct Way {float far;int edge,k;};std::vector<Way> all_;const size_t WayRoom=std::min<size_t>(96000,Whole>Land+decked+spent+fake+44000?Whole-Land-decked-spent-fake-44000:0);
+   for(size_t n=0;n<c.edges.size();n++){const auto& e=c.edges[n];if(e.tunnel()||e.kind>4)continue;
+    for(int k=0;k+1<e.count;k+=8){const P3& a=c.at(e,k);if(std::abs(a.x-ex)<(Reach+.5f)*250.f&&std::abs(a.z-ez)<(Reach+.5f)*250.f)all_.push_back({std::hypot(a.x-ex,a.z-ez)*(e.kind<2?.35f:e.kind==2?.6f:e.kind==3?.9f:1.5f),int(n),k});}}
+   const size_t most=WayRoom/6;if(all_.size()>most){std::nth_element(all_.begin(),all_.begin()+std::ptrdiff_t(most),all_.end(),[](const Way& a,const Way& b){return a.far<b.far;});all_.resize(most);}
+   for(const auto& w:all_){const auto& e=c.edges[w.edge];const int k1=std::min<int>(w.k+8,e.count-1);const P3 a=c.at(e,w.k),b=c.at(e,k1);float ax,az,bx,bz;c.across(e,w.k,ax,az);c.across(e,k1,bx,bz);
+    const float h=e.width*.5f+1.5f,run=w.k*8.f,len=std::hypot(b.x-a.x,b.z-a.z),up=e.bridge()?.3f:1.2f,X=CX*250.f,Z=CZ*250.f,code=8.02f+.1f*float(e.kind);
+    auto& in=ways[key(std::clamp(Stream::grid(.5f*(a.x+b.x)),X0,X1),std::clamp(Stream::grid(.5f*(a.z+b.z)),Z0,Z1))];
+    const V v[4]={{a.x-ax*h-X,a.y+up,a.z-az*h-Z,0x34373b,run,-1,code,40},{b.x-bx*h-X,b.y+up,b.z-bz*h-Z,0x34373b,run+len,-1,code,40},{b.x+bx*h-X,b.y+up,b.z+bz*h-Z,0x34373b,run+len,1,code,40},{a.x+ax*h-X,a.y+up,a.z+az*h-Z,0x34373b,run,1,code,40}};
+    for(int i:{0,1,2,0,2,3})in.push_back(v[i]);}
+  }
   std::vector<V> river;
   for(int j=Z0;j<=Z1;j++)for(int i=X0;i<=X1;i++){
 uint32_t begun=uint32_t(verts.size());
@@ -108,17 +122,48 @@ uint32_t begun=uint32_t(verts.size());
     if(std::max({q[0].y,q[1].y,q[2].y,q[3].y})<0)continue;
     // Dense blocks look grey from afar, slopes green.
     const float slope=std::max({q[0].y,q[1].y,q[2].y,q[3].y})-std::min({q[0].y,q[1].y,q[2].y,q[3].y});const float g=inside?sat(.25f+slope*.03f):1.f;
-    for(int k:{0,1,2,0,2,3})verts.push_back({q[k].x-p.ox,q[k].y,q[k].z-p.oz,0x5c5e60,g,0,0,36});
+    // Open land carries its slope from corner to corner, so that it is not a chequerboard.
+    if(c.land&&(c.land!=City::Winter||!inside)&&(!inside||std::hypot(x-c.heartX,z-c.heartZ)>c.paved+400.f))for(int k:{0,1,2,0,2,3}){const auto s=c.lie(q[k].x,q[k].z,70.f);verts.push_back({q[k].x-p.ox,q[k].y,q[k].z-p.oz,0x5c5e60,s[0],s[1],c.ground_(q[k].y),40});}
+    else for(int k:{0,1,2,0,2,3})verts.push_back({q[k].x-p.ox,q[k].y,q[k].z-p.oz,0x5c5e60,g,0,c.ground_(q[k].y),36});
    }
    if(low<3.f){Painter r{river,p.ox,p.oz};const float y=-.03f;const P3 a{ox,y,oz},b{ox,y,oz+250},d{ox+250,y,oz+250},e{ox+250,y,oz};r.quad(a,b,d,e,0x3f6b62,12);}
    const auto t=town.find(key(i,j));
    close();
    if(t!=town.end())for(int part=0;part<4;part++){
-    for(const auto& b:t->second)if((b.x>ox+125)+2*(b.z>oz+125)==part)if(b.mark)monument(p,b.mark,b.x,b.z,b.turn,std::max(b.w,b.l),b.front-.5f,b.top,2);else tower(p,b.x,b.z,b.w,b.l,b.turn,b.base,b.front,b.top,b.rgb,crown(b.seed,b.top-b.front));
+    for(const auto& b:t->second)if((b.x>ox+125)+2*(b.z>oz+125)==part)if(b.mark)monument(p,b.mark,b.x,b.z,b.turn,std::max(b.w,b.l),b.front-.5f,b.top,2);else tower(p,b.x,b.z,b.w,b.l,b.turn,b.base,b.front,b.top,b.rgb,crown(b.seed,b.top-b.front),c.land==City::Winter?0xbfc6cf:0x5d6064);
     close();
    }
+   const auto way=ways.find(key(i,j));if(way!=ways.end()){verts.insert(verts.end(),way->second.begin(),way->second.end());close();cells.back().air=true;}
    const auto over=decks.find(key(i,j));if(over!=decks.end())verts.insert(verts.end(),over->second.begin(),over->second.end());
    close();
+  }
+  // Where there are mountains one sees them from much further than the city:
+  // squares of 500 m to the end of the map and somewhat beyond.
+  // Without mountains the land still goes on to where the sky begins: city as
+  // long as there are streets, then hills.
+  {const bool wild=c.land&&c.land!=City::Winter;
+   constexpr float w=500.f;const float x0=std::floor(c.x0/w)*w-9000.f,x1=c.X1()+9000.f,z0=std::floor(c.z0/w)*w-9000.f,z1=c.Z1()+9000.f;
+   auto h=[&](float x,float z){return c.beyond(x,z);};
+   for(float bz=z0;bz<z1;bz+=w*8)for(float bx=x0;bx<x1;bx+=w*8){
+    // Held by a cell no detailed tile ever stands on: far from the middle.
+    const int i=Stream::grid(bx+w*4),j=Stream::grid(bz+w*4);const uint32_t begun=uint32_t(verts.size());Painter p{verts,CX*Stream::width,CZ*Stream::width};
+    for(int b=0;b<8;b++)for(int a=0;a<8;a++){
+     const float x=bx+a*w,z=bz+b*w;if(x>=x1||z>=z1)continue;
+     // Not where the finer squares are.
+     if(x>=X0*250.f-1&&x+w<=(X1+1)*250.f+1&&z>=Z0*250.f-1&&z+w<=(Z1+1)*250.f+1)continue;
+     const P3 q[4]={{x,h(x,z),z},{x,h(x,z+w),z+w},{x+w,h(x+w,z+w),z+w},{x+w,h(x+w,z),z}};const float top_=std::max({q[0].y,q[1].y,q[2].y,q[3].y});
+     if(verts.size()+6>Whole)break;
+     // Water lies flat; a square with streets in it is town.
+     const float mx=x+w*.5f,mz=z+w*.5f;int busy=0;if(!wild&&!c.outside(mx,mz))for(float u:{-150.f,0.f,150.f})for(float v:{-150.f,0.f,150.f})busy+=!c.outside(mx+u,mz+v)&&!c.segs[c.bucket(mx+u,mz+v)].empty();
+     const bool sea=top_<2.f||(!c.outside(mx,mz)&&c.covered(mx,mz)==2);
+     for(int k:{0,1,2,0,2,3}){const auto s=c.lie(q[k].x,q[k].z,150.f);
+      if(sea)verts.push_back({q[k].x-p.ox,-.3f,q[k].z-p.oz,wild?0x5c5e60u:0x5c5e61u,0,0,7.02f,40});
+      else verts.push_back({q[k].x-p.ox,q[k].y-6.f,q[k].z-p.oz,wild?0x5c5e60u:0x5c5e61u,s[0],s[1],busy>1?6.02f+.1f*busy:c.land?c.ground_(q[k].y):5.02f,40});}
+    }
+    if(verts.size()==begun)continue;Cell q{i,j,begun,uint32_t(verts.size())-begun,1e9f,1e9f,1e9f,-1e9f,-1e9f,-1e9f};const float sx=(CX-i)*Stream::width,sz=(CZ-j)*Stream::width;
+    for(size_t k=begun;k<verts.size();k++){const V& v=verts[k];q.x0=std::min(q.x0,v.x+sx);q.x1=std::max(q.x1,v.x+sx);q.y0=std::min(q.y0,v.y);q.y1=std::max(q.y1,v.y);q.z0=std::min(q.z0,v.z+sz);q.z1=std::max(q.z1,v.z+sz);}
+    q.air=!wild;cells.push_back(q);
+   }
   }
   water=uint32_t(verts.size());verts.insert(verts.end(),river.begin(),river.end());
  }

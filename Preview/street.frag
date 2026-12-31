@@ -55,6 +55,29 @@ vec3 crag(vec2 p,float fine){
  if(fine>0.)g+=slope(c)*.30*fine;
  return vec3(g,.40*ra+.36*rb+.24*hc);
 }
+// Bare land by its kind, see City::Lands: sand, steppe, winter fields, alpine
+// meadow, mountain woods. The fraction of the code is the cover of snow; what is
+// steep is rock and keeps none.
+vec3 natural(float code,float up,vec2 p){
+ float kind=floor(code),snow=(code-kind-.02)/.93,a=fb(p*.021),b_=fb(p*.13+5.),steep=smoothstep(.90,.72,up+.10*(b_-.5));
+ vec3 g;
+ if(kind>7.5)return vec3(.255,.262,.272)*(.9+.2*b_);
+ if(kind>6.5)return vec3(.235,.345,.365);
+ if(kind>5.5){
+  // A town from many miles off: roofs, yards and what grows between them.
+  vec2 q=floor(p/26.);float r=noise(q),t=noise(q.yx*1.7+3.);vec3 roof=mix(mix(vec3(.36,.365,.37),vec3(.42,.395,.36),t),vec3(.33,.29,.265),step(.8,t));
+  return mix(roof*(.70+.45*r),vec3(.205,.255,.150),smoothstep(.42,.78,.60*fb(p*.006)+.40*r));
+ }
+ if(kind<1.5)g=mix(vec3(.70,.560,.380),vec3(.60,.455,.295),.6*a+.4*b_);
+ else if(kind<2.5)g=mix(vec3(.430,.405,.225),vec3(.310,.355,.175),smoothstep(.25,.75,.65*a+.35*b_));
+ else if(kind<3.5)g=mix(vec3(.62,.655,.71),vec3(.44,.40,.32),smoothstep(.66,.80,.55*b_+.45*fb(p*.6)));
+ else if(kind<4.5)g=mix(vec3(.270,.330,.165),vec3(.375,.370,.205),smoothstep(.3,.8,.6*a+.4*b_));
+ else g=mix(vec3(.185,.250,.135),vec3(.270,.300,.165),a);
+ vec3 rock=mix(vec3(.43,.40,.37),vec3(.31,.295,.285),b_);
+ if(kind>3.5)g=mix(g,rock,steep);else if(kind<1.5)g=mix(g,vec3(.60,.42,.29),.6*steep);
+ float cover=smoothstep(.36,.60,snow+.55*(.6*fb(p*.0045+3.)+.4*a-.5))*(1.-.78*steep);
+ return mix(g,vec3(.68,.715,.775),kind>3.5?cover:0.);
+}
 // Which spots dry first: crests and wheel tracks early, the gutter last.
 float dampness(vec2 p,float track,float gutter){
  float order=.12+.52*fb(p*.23+4.)+.24*fb(p*1.7)+.20*track-.30*gutter;
@@ -700,8 +723,9 @@ bool bounce(vec3 start,vec3 dir,uint layer,float near,float far,out vec3 result)
  Vertex v=verts[index];float t=rayQueryGetIntersectionTEXT(rq,true);
  vec3 c=vec3(v.color>>16,(v.color>>8)&255u,v.color&255u)/255.;
  float street_=0.;
- if(REAL&&v.kind==36u&&v.n.x>.5)c=vec3(.185,.250,.135);
- if(v.kind==31u||v.kind==36u)v.n=vec3(0.,1.,0.);
+ if(REAL&&v.kind==36u&&(v.n.x>.5||v.n.z>=3.&&v.n.z<4.))c=v.n.z>=1.?natural(v.n.z,.9,worldAt(start+t*dir).xz):vec3(.185,.250,.135);
+ if(REAL&&v.kind==40u)c=natural(v.n.z,inversesqrt(1.+dot(v.n.xy,v.n.xy)),worldAt(start+t*dir).xz);
+ if(v.kind==31u||v.kind==36u||v.kind==40u)v.n=vec3(0.,1.,0.);
  if(REAL&&v.kind==35u){street_=v.n.y*1024.-64.;v.n.y=0.;}
  vec3 hitN=v.kind==28u||v.kind==29u||v.kind==30u?vec3(0.):faceforward(v.n,dir,v.n);
  vec3 sunE=sunLight(),lit=vault_?vaultLight():ambientLight(hitN,skyLight(),sunE)+sunE*max(dot(hitN,sunDir),0.);
@@ -734,8 +758,9 @@ bool mirrored(vec3 start,vec3 dir,float far,out vec3 result){
  float t=rayQueryGetIntersectionTEXT(rq,true),base=0.;
  vec3 c=vec3(v.color>>16,(v.color>>8)&255u,v.color&255u)/255.;
  bool lamp=v.kind==3u||v.kind==26u||v.kind==37u||(v.kind>=20u&&v.kind<=30u);
- if(REAL&&v.kind==36u&&v.n.x>.5)c=vec3(.185,.250,.135);
- if(v.kind==31u||v.kind==36u)v.n=vec3(0.,1.,0.);
+ if(REAL&&v.kind==36u&&(v.n.x>.5||v.n.z>=3.&&v.n.z<4.))c=v.n.z>=1.?natural(v.n.z,.9,worldAt(start+t*dir).xz):vec3(.185,.250,.135);
+ if(REAL&&v.kind==40u)c=natural(v.n.z,inversesqrt(1.+dot(v.n.xy,v.n.xy)),worldAt(start+t*dir).xz);
+ if(v.kind==31u||v.kind==36u||v.kind==40u)v.n=vec3(0.,1.,0.);
  if(REAL&&v.kind==35u){base=v.n.y*1024.-64.;v.n.y=0.;}
  if(lamp)c*=(.55+.60*(1.-day))/(1.+.004*t);
  else{
@@ -947,12 +972,13 @@ void main(){
  vec3 world=worldAt(pos);
  vec2 dir=vec2(sin(pc.climate.z),cos(pc.climate.z));
  vec2 rel=pos.xz-pc.action.xy;
- vec2 car=vec2(dot(rel,vec2(dir.y,-dir.x)),dot(rel,dir));
+ vec2 car=vec2(dot(rel,vec2(dir.y,-dir.x)),dot(rel,dir)),under_=car;
  // Another level of the real city: nothing of the car reaches it.
- bool real=REAL&&(mat==31u||mat==35u||mat==36u);
+ bool real=REAL&&(mat==31u||mat==35u||mat==36u||mat==40u);
+ const bool ridge=REAL&&mat==40u;const float code=REAL&&(mat==36u||ridge)?n.z:0.;
  float base_=0.;
  if(REAL&&mat==35u){base_=n.y*1024.-64.;flank_=length(n.xz)<.75;wallDir=normalize(vec2(n.z,-n.x));world.y-=base_;}
- if(mat==36u)world.y=.1;
+ if(mat==36u||ridge)world.y=.1;if(ridge)mat=0u;
  if(real&&abs(pos.y-pc.climate.w)>4.+.06*length(rel))car=vec2(900.);
  float fog=1.-exp(-(mix(.0024,.00125,day)+.0011*overcast+.0026*rain)*(wide?.22:1.)*d);
  float sun=pow(max(dot(v,sunDir),0.),24.)*(1.-overcast*.8)*keyPower;
@@ -974,18 +1000,36 @@ void main(){
  }
  // Beyond the end of the fog ramp the entire material term has zero
  // weight. Keep the original reflection mask and every in-range ray.
- float aux=.36+.56*min(1.,pc.eye.y*pc.lens.x*gl_FragCoord.w);
- if(d>=(wide?6200.:862.)&&d>=pc.params.y){
+ // In the real city the eye may be 300 m up; what counts is its height over the street.
+ float aux=.36+.56*min(1.,(REAL?3.2:pc.eye.y)*pc.lens.x*gl_FragCoord.w);
+ if(d>=(wide?6200.:862.)&&d>=pc.params.y&&code<1.){
   vec3 air=haze(sun*.81)*(1.-.13*day)+vec3(.26,.104,.051)*sun*(1.-exp(-d*.025))*dusk;
   frag=vec4(air,road?1.:aux);
   return;
  }
  vec3 N=road?vec3(0,1,0):REAL&&mat==37u?normalize(cross(dFdx(pos),dFdy(pos))):normalize(real&&mat==1u?vec3(n.x,0.,n.z):n);
- const bool soil=REAL&&material==36u;
+ const bool soil=REAL&&(material==36u||ridge);
  if(soil){N=normalize(cross(dFdx(pos),dFdy(pos)));N*=N.y<0.?-1.:1.;}
  // Streets that climb: the true slope of the asphalt.
  const bool sloped=road&&real;vault_=sloped&&n.z>900.;const float laid=n.z-(vault_?1000.:0.);
  if(sloped){N=normalize(cross(dFdx(pos),dFdy(pos)));N*=N.y<0.?-1.:1.;}
+ // Open country, up to the edge of what people have paved.
+ float open_=0.;
+ if(code>=1.){
+  if(ridge)N=code>=7.?vec3(0.,1.,0.):normalize(vec3(-n.x,1.,-n.y));
+  float edge=n.x+.55*(fb(world.xz*.42)-.5)+.22*(fb(world.xz*2.3)-.5),kind=floor(code);
+  open_=ridge?1.:smoothstep(.36,.52,edge);if(!ridge&&n.y>.01)open_*=1.-.8*n.y;
+  tint_=mix(tint_,natural(code,N.y,world.xz),open_);
+  if(kind==3.){float lies=smoothstep(.34,.60,.5*fb(world.xz*.19)+.5*fb(world.xz*.9)+.12);tint_=mix(tint_,vec3(.62,.655,.71),lies*(1.-open_));open_=max(open_,lies);
+   // Where the river is frozen: blue ice, swept bare in long streaks.
+   if(!ridge&&n.y>.5){float bare=smoothstep(.38,.60,fb(world.xz*vec2(.021,.043))*.6+fb(world.xz*.17)*.4);tint_=mix(vec3(.62,.655,.71),mix(vec3(.30,.41,.49),vec3(.42,.52,.58),fb(world.xz*.9)),bare);open_=1.;}}
+  float near_=1.-smoothstep(25.,110.,d);
+  if(kind<1.5&&near_>0.){
+   // Ripples across the wind, bent by the shape of the dune.
+   vec2 q=world.xz+3.*vec2(fb(world.xz*.11),fb(world.xz*.13+4.));float s=sin(dot(q,vec2(5.1,1.7)))*.5+sin(dot(q,vec2(9.3,4.1)))*.22;
+   N=normalize(N+near_*open_*.16*s*vec3(.95,0.,.31));
+  }else if(!ridge&&near_>0.&&kind!=1.){vec2 g=slope(world.xz*1.7)*.10+slope(world.xz*6.1)*.05;N=normalize(N+near_*open_*vec3(-g.x,0.,-g.y));}
+ }
  vec3 c=tint_,ray=reflect(v,N);
  float highlight=max(dot(sunDir,N),0.);
 #if !defined(ROAD_ONLY)
@@ -1176,7 +1220,7 @@ void main(){
  // Street lighting and the glow of the city, only noticeable after dark.
  const float cityGlow=(wide?.085:.022+.055*fract(pc.base.y)/.9)*lamps;
  extra+=(wide?vec3(1.,.80,.60)*(.62+.38*N.y):vec3(.92,.84,.90))*cityGlow;
- const float street=(wide?2.3:1.)*fract(pc.base.y)/.9*lamps*(1.-(wide?smoothstep(420.,900.,d):smoothstep(160.,320.,d)));
+ const float street=(wide?2.3:1.)*fract(pc.base.y)/.9*lamps*(1.-(wide?.72*smoothstep(420.,900.,d):smoothstep(160.,320.,d)));
  // Lamp light on whatever stands beside the road: from above, warm, fading
  // above the lantern. Cars pass one pool of light after another.
  // The flat roof of a house, far above the street lamps.
@@ -1258,6 +1302,8 @@ void main(){
    float form=mod(n.z,100.),along=abs(mod(z,31.25)-7.8125);along=min(along,31.25-along);
    float side=abs(abs(x)-form+1.8);
    extra+=vec3(1.,.80,.60)*(.34+3.6/(1.+.030*along*along+.05*side*side))*lamps*mask;
+   // Further off the pools run together into a warm band with the lamps on it.
+   float off=smoothstep(120.,330.,d);if(off>0.){float px=d*.0011/max(.12,-v.y);emit+=vec3(1.,.70,.36)*lamps*off*(.085+1.7*exp(-along*along/(5.+px*px*3.))*sqrt(5./(5.+px*px*3.))*smoothstep(3.6+px,.8,abs(side)));}
   }
   if(vault_)extra+=vaultLight()*.75;
   // The junction itself is lit by the lamps on its four corners.
@@ -1445,7 +1491,7 @@ void main(){
  }else if(mat==0u||mat==14u){
   // Tile ridges, plaster, paving and crop rows stay locked to the world.
   vec2 facade=vec2(abs(N.x)>.5?world.z:world.x,world.y);
-  bool plant=c.g>c.r*1.02&&c.g>c.b*1.16;
+  bool plant=c.g>c.r*1.02&&c.g>c.b*1.16&&code<1.;
   if(!real&&N.y>.58&&N.y<.99&&world.y>2.){
    vec2 roof=vec2(abs(N.x)>abs(N.z)?world.z:world.x,world.y)*vec2(3.1,5.6);
    float course=fract(roof.y),detail=1.-smoothstep(30.,95.,d);
@@ -1455,7 +1501,26 @@ void main(){
    alb*=1.+.34*(stain-.5)+close*(.16*(fb(facade*2.3)-.5)+.10*(noise(floor(facade*31.))-.5));
    ao=mix(.50,1.,smoothstep(-.05,2.4,world.y));
    if(distance(col,vec3(.204,.282,.333))<.047)alb*=1.+.35*step(.78,fract(world.y*6.))*close;
-  }else if(crown){
+  }else if(open_>.5){
+   // At night every street is a string of lamps, and the town between them glows.
+   if(ridge&&code>=8.){
+    float main_=1.-smoothstep(8.2,8.45,code),dot_=abs(fract(n.x/31.25)-.5)*31.25,px=d*.0011/max(.12,-v.y);
+    float bulb=exp(-dot_*dot_/(6.+px*px*3.))*sqrt(6./(6.+px*px*3.))*(.5+.5*abs(n.y));
+    emit+=vec3(1.,.70,.36)*lamps*(.10+.12*main_+(.9+.9*main_)*bulb);
+    float line=abs(fract(n.x*.021+pc.lens.z*(n.y>0.?.32:-.32)+noise(vec2(floor(n.y),7.)))-.5);
+    emit+=(n.y>0.?vec3(1.,.95,.85):vec3(1.,.10,.06))*lamps*(.25+.55*main_)*(1.-smoothstep(.02,.05+px*.01,line))*smoothstep(.15,.4,abs(n.y))*(1.-smoothstep(.6,.9,abs(n.y)));
+   }else if(ridge&&code>=6.&&code<7.){
+    vec2 q=world.xz/34.;float r=noise(floor(q)),f=length(fract(q)-.5),px=d*.0011/max(.12,-v.y)/34.;
+    emit+=mix(vec3(1.,.72,.40),vec3(.85,.92,1.),step(.72,r))*lamps*step(.52,r)*exp(-f*f/(.014+px*px*.5))*.014/(.014+px*px*.35)*2.4+vec3(1.,.64,.34)*lamps*(.022+.26*smoothstep(.25,.8,fb(world.xz*.0085))*fb(world.xz*.031));alb*=1.-.7*lamps;
+   }else if(ridge&&code>=7.&&code<8.){
+    vec3 h=haze(.05);emit+=h*h*(.42+.40*pow(1.-min(1.,abs(v.y)),4.));alb*=.35;
+   }
+   // Sand glitters and snow sparkles; stalks and stones break up the rest.
+   float close_=1.-smoothstep(14.,60.,d),grit=noise(floor(world.xz*37.));bool white=code<6.&&min(c.r,min(c.g,c.b))>.55;
+   alb*=1.+close_*((white?.06:.34)*(grit-.5)+(white?.05:.30)*(fb(world.xz*4.1)-.5));
+   if(code>=4.&&code<6.&&N.y<.90&&!white){vec3 k=crag(vec2(dot(world.xz,normalize(vec2(-N.z,N.x)+1e-4)),pos.y),1.-smoothstep(40.,160.,d));alb*=mix(1.,.45+1.05*k.z,smoothstep(.90,.76,N.y));}
+   if(white)emit+=close_*step(.985,noise(floor(world.xz*61.)+floor(v.xz*9.)))*.35*sunE*facing;
+  }else if(crown&&min(col.r,min(col.g,col.b))<.70){
    // A flat roof: sheets of bitumen with lapped seams, worn, patched and
    // stained where the rain stands.
    float seen=1.-smoothstep(16.,70.,d),far_=1.-smoothstep(120.,320.,d);
@@ -1508,7 +1573,7 @@ void main(){
  float range=car.y-pc.action.w;
  vec3 mist=vec3(0.);
  if(range>0.&&range<142.&&abs(car.x)<30.&&(real?pos.y-pc.climate.w<6.2:pos.y<7.)&&mat!=3u&&!(REAL&&water)){
-  float high=pc.params.z,spacing=pc.params.w;
+  float high=fract(pc.params.z),spacing=fract(pc.params.w);
   float fall=pos.y-pc.climate.w;
   float width=.27+range*.196;
   vec2 lateral=(car.x+vec2(spacing,-spacing))/width;
@@ -1527,16 +1592,46 @@ void main(){
   extra+=led*cone*(road?4.6+1.8*wet:mix(2.3*(.25+.75*abs(dot(N,vec3(dir.x,0.,dir.y)))),4.4,smoothstep(.6,.95,N.y)));
   mist=led*(cone-flood*.8/(1.+.0021*range*range)*lamps)*(.012+.11*rain)*smoothstep(3.,13.,range);
  }
+ // In the air the main beam is a searchlight: narrow, and it reaches half a mile.
+ float flying=REAL?floor(pc.params.z)/31.:0.;
+ if(flying>0.&&mat!=3u&&under_.y>2.&&!(ridge&&code>=8.)){
+  vec3 beam=vec3(under_.x,pos.y-pc.climate.w,under_.y-2.);float far_=length(beam),along=dot(beam/max(far_,.01),vec3(0.,-.17,.985));
+  float core=smoothstep(.962,.995,along),halo_=smoothstep(.86,.985,along);
+  float reach=(core*30.+halo_*7.)*flying*(1.-.72*day)/(1.+far_*far_*.000022)*(1.-smoothstep(900.,1300.,far_));
+  extra+=vec3(.93,.97,1.)*reach*(water?.10:.35+.65*max(0.,dot(N,-beam/max(far_,.01))));spec+=vec3(.93,.97,1.)*reach*(water?.012:.002);
+ }
+ // The landing lights: down from the belly and a little ahead, a pool that
+ // tightens and brightens as the ground comes up.
+ float down=REAL?floor(pc.params.w)/63.:0.;
+ if(down>0.&&mat!=3u&&pos.y<pc.climate.w+.3){
+  vec3 beam=vec3(under_.x,pos.y-pc.climate.w-.15,under_.y-.6);float far_=length(beam);
+  float inside=smoothstep(.58,.94,dot(beam/max(far_,.01),vec3(0.,-.70,.714)));
+  vec3 pool_=vec3(1.,.965,.89)*down*inside*(1.-.45*day)*(.25+.75*max(N.y,0.))/(1.+.0014*far_*far_);
+  extra+=pool_*(water?2.:17.);spec+=pool_*(water?.16:.03+.10*damp);
+ }
  // Sun on a wet road after rain: a thin vapour drifts low over the asphalt.
  float vapour=0.;
  if(road&&day>.05&&rain<.3&&soak>.03&&damp>0.&&overcast<1.){
   float drift=fb(world.xz*vec2(.11,.17)+vec2(pc.lens.z*.21,-pc.lens.z*.13))*.6+fb(world.xz*.47-pc.lens.z*.34)*.4;
   vapour=day*(1.-overcast)*(1.-rain/.3)*smoothstep(.03,.30,soak)*damp*smoothstep(.42,.80,drift)*(1.-exp(-d*.035))*exp(-d*.010)*.26;
  }
+ // From the air a lit town shines back from its yards and pavements.
+ if(soil&&!ridge&&d>220.)emit+=vec3(1.,.68,.38)*lamps*smoothstep(220.,700.,d)*(1.-smoothstep(.0,.8,n.x))*.034*(.35+1.3*fb(world.xz*.045));
  vec3 E=ambientLight(N,up,sunE)*ao+sunE*facing+extra;
  c=develop(alb*E+spec+mist)+emit;
  c=mix(c,haze(.10),vapour);
- fog=max(fog,wide?smoothstep(4400.,6200.,d):smoothstep(640.,862.,d));
+ if(code>=1.){
+  // Great mountains stand out of the haze: the air grows thinner with height.
+  float clear=1.-exp(-d*(1.-.45*smoothstep(90.,900.,pc.eye.y-pos.y))*(.000030+.00016*overcast+.0004*rain)*(1.-.45*smoothstep(200.,1800.,pos.y)));
+  fog=mix(min(fog,clear*1.6),clear,smoothstep(1500.,5000.,d));
+  // The land around a city comes out of the haze only as one rises.
+  if(ridge&&(code>=8.||col.b>.3785))fog=max(fog,smoothstep(3000.,6200.,d)*(1.-smoothstep(25.,220.,pc.eye.y-pos.y)));
+ }else{
+  // From high up one looks through less of the haze that lies on the ground.
+  float aloft=REAL?smoothstep(90.,700.,pc.eye.y-pos.y):0.;fog*=1.-.62*aloft;
+  float end=wide?smoothstep(4400.,6200.,d):smoothstep(640.,862.,d);if(material==36u||water)end*=1.-aloft;
+  fog=max(fog,end);
+ }
  c=mix(c,haze(sun*.81)*(1.-.13*day*smoothstep(200.,700.,d)*(road?0.:1.)),fog)+vec3(.26,.104,.051)*sun*(1.-exp(-d*.025))*dusk;
  frag=vec4(c,aux);
 }

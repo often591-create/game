@@ -151,6 +151,24 @@ vec3 spill(vec2 d,vec3 l,vec3 r,vec3 t,vec3 b){
  glow+=bloom(dx*2.,dy*2.,.71)*.27+bloom(d*5.65,a*5.65,.72)*.25;
  return glow*(.85*.155);
 }
+// How far a pixel is, from what the scene left in alpha; the road by its row.
+float farness(vec2 at,float a){
+ float horizon=.5-.5*(.154+pc.lens.w),z=1e4;
+ if(a>.99||a<.355)z=at.y>horizon+.004?3.2*pc.lens.x/(2.*(at.y-horizon)):1e4;
+ else if(a<.95)z=3.2*pc.lens.x*.56/max(a-.36,.0004);
+ return smoothstep(16.,130.,z);
+}
+// A lens wide open, for photographs: the car stays sharp, lights far behind it
+// open into discs. Nothing near is smeared into the distance.
+vec3 lens(vec3 c,float a){
+ float f=farness(uv,a);if(f<.02)return c;
+ vec2 r=f*.0062*vec2(1./pc.lens.y,1.);vec3 sum=c*c*c;float w=1.;float turn=6.2832*fract(52.9829*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+ for(int i=0;i<28;i++){
+  float t=turn+float(i)*2.39996,q=sqrt((float(i)+.5)/28.);vec2 at=uv+r*q*vec2(cos(t),sin(t));if(at.y<0.||at.y>1.)continue;
+  vec4 s=sceneAt(at);float g=smoothstep(.15,.6,farness(at,s.a)/max(f,.05));sum+=s.rgb*s.rgb*s.rgb*g;w+=g;
+ }
+ return pow(sum/w,vec3(1./3.));
+}
 #ifdef GLOW_ONLY
 void main(){
  vec2 d=1./(vec2(textureSize(scene,0))*pc.params.w);
@@ -180,6 +198,7 @@ void main(){
   dir*=d/(max(abs(dir.x),abs(dir.y))+.025);
   c+=.72*(.5*(sampleAt(uv+dir*.73)+sampleAt(uv-dir*.73))-base);
  }
+ if(fract(pc.base.x)>.1)c=lens(c,scenePixel.a);
  c=solarScatter(wetRoad(c,scenePixel.a));
  float rain=mod(pc.climate.y,256.)/255.;
  if(rain>.015){
@@ -201,6 +220,11 @@ void main(){
   c+=vec3(.04,.28,.48)*pow(length(q)*1.31,4.);
  }
  c=(c-.30)*1.05+.30;c*=1.-.34*dot(q,q);
+ // As film is timed: shadows a little towards teal, lights towards amber, and
+ // a shoulder that lets bright skies and snow keep their drawing.
+ {float l=dot(c,vec3(.30,.59,.11)),lo=1.-smoothstep(.0,.42,l),hi=smoothstep(.38,.92,l);
+  c=mix(vec3(l),c,1.07)+lo*vec3(-.006,.004,.012)+hi*vec3(.016,.005,-.014);
+  vec3 above=max(c-.80,0.);c=min(c,.80)+above/(1.+1.9*above);}
  c+=vec3(1.,.05,.02)*pc.action.w*dot(q,q)*3.;
  // Photo modes use exposure stops in approximate linear light.
  if(pc.base.y!=0.)c*=exp2(pc.base.y/2.2);

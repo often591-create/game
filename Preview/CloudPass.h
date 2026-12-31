@@ -166,7 +166,7 @@ void updateClouds(Frame frame,float wind,bool refresh){
  const uint32_t shown[2]={c.older,c.newer};
  for(int i=0;i<2;i++){
   const Frame& f=c.snapshot[shown[i]];
-  s.origin[i][0]=(f.eye[0]+f.base[2])*.001f;s.origin[i][1]=f.eye[1]*.001f;
+  s.origin[i][0]=(f.eye[0]+f.base[2])*.001f;s.origin[i][1]=std::min(f.eye[1],700.f)*.001f;
   s.origin[i][2]=(f.eye[2]+f.base[3])*.001f;s.origin[i][3]=f.action[2];
  }
  s.info[0]=float(c.older);s.info[1]=float(c.newer);

@@ -66,12 +66,17 @@ struct City {
  int id=0;uint32_t version=0;std::vector<std::array<float,5>> places;
  float heartX=-600,heartZ=700,paved=1300; // Within this all ground is paved from wall to wall.
  bool left=false; // Cars keep to the left, as in Japan and Hong Kong.
+ // What grows and lies beside the road, and from which height on there is snow.
+ enum Lands {Lush,Desert,Steppe,Winter,Alpine,Mountain};int land=Lush;float snowline=1e9f,scale=.02f,peak=0;
+ // Ground as the shader knows it: the kind of land, and in the fraction how much
+ // snow lies there. 0 is the green hills of the south.
+ float ground_(float y)const{return land?land+.02f+.93f*sat((y-snowline)/(.10f*snowline+60.f)+.5f):0.f;}
  // The first five numbers: middle and radius of the paved heart, 1 for traffic on
- // the left, one spare. Then the places.
+ // the left, land*100000 plus the snowline in metres above the water. Then the places.
  void settle(int which,const float* p,size_t n){
-  id=which;places.clear();heartX=-600;heartZ=700;paved=1300;left=false;
+  id=which;places.clear();heartX=-600;heartZ=700;paved=1300;left=false;land=Lush;snowline=1e9f;
   if(!which||n<10||n%5){id=0;for(const auto& q:Places)places.push_back({q[0],q[1],q[2],q[3],q[4]});return;}
-  heartX=p[0];heartZ=p[1];paved=std::max(0.f,p[2]);left=p[3]>.5f;for(size_t i=5;i<n;i+=5)places.push_back({p[i],p[i+1],p[i+2],p[i+3],p[i+4]});
+  heartX=p[0];heartZ=p[1];paved=std::max(0.f,p[2]);left=p[3]>.5f;{const int k=int(p[4]+.5f);land=std::clamp(k/100000,0,5);if(land&&k%100000)snowline=float(k%100000)*Tall;}for(size_t i=5;i<n;i+=5)places.push_back({p[i],p[i+1],p[i+2],p[i+3],p[i+4]});
  }
  int nx=0,nz=0;float x0=0,z0=0,cell=5,level=0;
  std::vector<int16_t> heights;std::vector<uint8_t> cover;
@@ -88,7 +93,8 @@ struct City {
  bool load(const uint8_t* p,size_t size){
   auto take=[&](void* to,size_t n){if(size<n)return false;std::memcpy(to,p,n);p+=n;size-=n;return true;};
   char magic[4];int h[11];float f[4];ready=false;version++;if(places.empty())settle(0,nullptr,0);
-  if(!take(magic,4)||std::memcmp(magic,"NDRC",4)||!take(h,44)||!take(f,16)||h[0]!=1)return false;
+  if(!take(magic,4)||std::memcmp(magic,"NDRC",4)||!take(h,44)||!take(f,16)||h[0]<1||h[0]>3)return false;
+  scale=h[0]==3?.15f:h[0]==2?.1f:.02f; // Mountains are stored in coarser steps.
   nx=h[1];nz=h[2];x0=f[0];z0=f[1];cell=f[2];level=f[3];
   auto fill=[&](auto& v,size_t n){v.resize(n);return take(v.data(),n*sizeof(v[0]));};
   std::vector<char> text;
@@ -99,6 +105,9 @@ struct City {
   for(int i:Q)if(i<0||size_t(i)>=P.size())return false;
   for(const auto& e:edges)if(e.first<0||e.count<2||size_t(e.first)+e.count>Q.size()||e.name<0||e.name>=h[9])return false;
   for(const auto& b:buildings)if(b.corner<0||b.tri<0||b.corners<3||size_t(b.corner)+b.corners>corners.size()||size_t(b.tri)+b.tris>tris.size())return false;
+  // What ClearStreets took away.
+  buildings.erase(std::remove_if(buildings.begin(),buildings.end(),[](const Building& b){return b.top<=b.base;}),buildings.end());
+  peak=0;for(int16_t v:heights)peak=std::max(peak,float(v)*scale*Tall);
   names.clear();for(size_t i=0;i<text.size();){names.emplace_back(&text[i]);i+=names.back().size()+1;}
   stretch();
   arms.assign(points.size(),{});
@@ -164,7 +173,7 @@ struct City {
   auto raise=[&](const Wall& w){walls.all.push_back(w);spread(walls.at,uint32_t(walls.all.size()-1),w.x0,w.z0,w.x1,w.z1,2.f);};
   // The Liberation Monument stands on steps 8.6 m around its middle. The outline
   // in the data is that of the whole place, and nothing visible is there.
-  for(const auto& b:buildings)if(b.style()==5&&b.corners>0){
+  if(!id)for(const auto& b:buildings)if(b.style()==5&&b.corners>0){
    float x=0,z=0,r=0;for(int k=0;k<b.corners;k++){x+=corners[b.corner+k][0]/b.corners;z+=corners[b.corner+k][1]/b.corners;}
    for(int k=0;k<b.corners;k++)r=std::max(r,std::hypot(corners[b.corner+k][0]-x,corners[b.corner+k][1]-z));
    if(r>8.6f)for(int k=0;k<b.corners;k++){auto& q=corners[b.corner+k];q[0]=x+(q[0]-x)*8.6f/r;q[1]=z+(q[1]-z)*8.6f/r;}
@@ -221,10 +230,10 @@ struct City {
  template<class F> void fence(int edge,int k,int side,F&& put)const{
   P3 a,b;if(parapet(edge,k,side,a,b)){put(a,b);return;}
   if(!edges[edge].tunnel())return;
-  constexpr int parts=6;bool on=false;P3 from{},last{};
+  constexpr int parts=12;bool on=false;P3 from{},last{};
   for(int i=0;i<=parts;i++){
    const float t=float(i)/parts;const P3 p{a.x+t*(b.x-a.x),a.y+t*(b.y-a.y),a.z+t*(b.z-a.z)};
-   const bool stands=terrain(p.x,p.z)>p.y+.25f&&!opens(edge,p.x,p.y,p.z,.35f);
+   const bool stands=terrain(p.x,p.z)>p.y+.25f&&!opens(edge,p.x,p.y,p.z,-.10f);
    if(stands&&!on){on=true;from=p;}else if(!stands&&on){on=false;if(from.x!=last.x||from.z!=last.z)put(from,last);}
    last=p;
   }
@@ -232,7 +241,7 @@ struct City {
  }
  // The wall of a tunnel, or of the cutting before it: no higher than the bank.
  float bank(const P3& a,const P3& b)const{return sat(std::max(terrain(a.x,a.z)-a.y,terrain(b.x,b.z)-b.y)+.7f,.9f,5.1f);}
- float sample(int i,int j)const{return heights[size_t(std::clamp(j,0,nz-1))*nx+std::clamp(i,0,nx-1)]*(.02f*Tall);}
+ float sample(int i,int j)const{return heights[size_t(std::clamp(j,0,nz-1))*nx+std::clamp(i,0,nx-1)]*(scale*Tall);}
  bool outside(float x,float z)const{return x<x0||z<z0||x>X1()||z>Z1();}
  // Beyond the edge of the map its last metres go on, then turn into hills.
  float beyond(float x,float z)const{
@@ -265,6 +274,15 @@ struct City {
  }
  // Grass beyond the edge, whatever its last field was.
  uint8_t covered(float x,float z)const{return outside(x,z)?uint8_t(1):cover[size_t(std::clamp(int((z-z0)/cell+.5f),0,nz-1))*nx+std::clamp(int((x-x0)/cell+.5f),0,nx-1)];}
+ // Whether people live around here: out in the open there are no street lamps
+ // and nobody walks.
+ bool settled(float x,float z)const{
+  if(!land)return true;const int i0=std::clamp(int((x-x0)/Bucket),0,bx-1),j0=std::clamp(int((z-z0)/Bucket),0,bz-1);
+  for(int j=std::max(0,j0-5);j<=std::min(bz-1,j0+5);j++)for(int i=std::max(0,i0-5);i<=std::min(bx-1,i0+5);i++)if(!roofs[size_t(j)*bx+i].empty())return true;
+  return false;
+ }
+ // How steep the broad shape of the land is, without its bumps.
+ std::array<float,2> lie(float x,float z,float r)const{return {(beyond(x+r,z)-beyond(x-r,z))/(2*r),(beyond(x,z+r)-beyond(x,z-r))/(2*r)};}
  bool inside(const Building& b,float x,float z)const{
   bool in=false;for(int k=0,j=b.corners-1;k<b.corners;j=k++){const auto& p=corners[b.corner+k];const auto& q=corners[b.corner+j];
    if((p[1]>z)!=(q[1]>z)&&x<(q[0]-p[0])*(z-p[1])/(q[1]-p[1])+p[0])in=!in;}

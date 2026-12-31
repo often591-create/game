@@ -21,7 +21,8 @@ import javax.net.ssl.HttpsURLConnection;
 // Cities that do not come with the game. The list and the files lie in the
 // branch "maps" of the project; a city is fetched once, when it is chosen, and
 // works without a network from then on. index.txt is for 0.76, which does not
-// know the towers of Landmarks.h.
+// know the towers of Landmarks.h; index2.txt is for 0.77 to 0.79, which know no
+// land but green hills.
 final class Towns {
  static final String FROM="https://raw.githubusercontent.com/often591-create/game/refs/heads/maps/";
  private static final long LARGEST=96L<<20;
@@ -33,7 +34,7 @@ final class Towns {
  private final Handler main=new Handler(Looper.getMainLooper());
  private final Context app;volatile List<Town> list=new ArrayList<>();private volatile boolean asking;
  volatile Runnable redraw=()->{};
- Towns(Context c){app=c.getApplicationContext();list=read(app.getSharedPreferences("drive",0).getString("towns2",""));}
+ Towns(Context c){app=c.getApplicationContext();list=read(app.getSharedPreferences("drive",0).getString("towns3",""));}
 
  // One city per line: number, name, note, file, size, SHA-256.
  private List<Town> read(String text){
@@ -60,10 +61,10 @@ final class Towns {
   new Thread(()->{
    HttpsURLConnection h=null;
    try{
-    h=open("index2.txt");ByteArrayOutputStream all=new ByteArrayOutputStream();
+    h=open("index3.txt");ByteArrayOutputStream all=new ByteArrayOutputStream();
     try(InputStream in=h.getInputStream()){byte[] b=new byte[8192];for(int n;(n=in.read(b))>0;){all.write(b,0,n);if(all.size()>65536)throw new IOException("list");}}
     String text=new String(all.toByteArray(),StandardCharsets.UTF_8);List<Town> found=read(text);
-    if(!found.isEmpty())main.post(()->{list=found;app.getSharedPreferences("drive",0).edit().putString("towns2",text).apply();redraw.run();});
+    if(!found.isEmpty())main.post(()->{list=found;app.getSharedPreferences("drive",0).edit().putString("towns3",text).apply();redraw.run();});
    }catch(IOException ignored){} // Without a network the last list stays.
    finally{if(h!=null)h.disconnect();asking=false;}
   },"towns").start();

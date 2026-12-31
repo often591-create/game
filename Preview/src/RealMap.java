@@ -107,7 +107,7 @@ final class RealMap extends Board {
  private float left,top,wide,high,midX,midZ,unit;
  // The part of the city that shows: all of it, or some kilometres around the choice.
  private void place(float W,float H){
-  Sheet s=show;wide=W-224;high=H-70;left=12;top=42;if(s==null)return;
+  Sheet s=show;wide=W-224;left=12;per=Math.max(1,(int)(wide/TAB));top=12+30*((towns.list.size()+per)/per);high=H-28-top;tall=H-28-side;if(s==null)return;
   float all=Math.min(wide/(s.x1-s.x0),high/(s.z1-s.z0));unit=whole?all:Math.max(all,wide/7000f);
   int i=Math.min(picked,s.at.length-1);float hx=wide/unit/2,hz=high/unit/2;
   midX=2*hx>=s.x1-s.x0?(s.x0+s.x1)/2:Math.max(s.x0+hx,Math.min(s.x1-hx,s.at[i][0]));
@@ -115,16 +115,20 @@ final class RealMap extends Board {
  }
  private float px(float x){return left+wide/2+(x-midX)*unit;}
  private float pz(float z){return top+high/2-(z-midZ)*unit;}
- private static final float TAB=88;
+ // The cities stand in rows of tabs, as many to a row as fit.
+ private static final float TAB=88;private int per=1;
+ private static final float side=42;private float tall; // The list of places keeps the full height.
+ private float tabX(int i){return left+i%per*TAB;}
+ private float tabY(int i){return 8+i/per*30;}
  private String tab(Towns.Town t){return t.percent>=0?t.name+" "+t.percent+"%":towns.here(t)?t.name:t.name+"  ↓"+Math.max(1,t.size>>20)+"MB";}
  void page(Canvas c,float W,float H,boolean here,float x,float z,float turn){
   c.drawColor(0xee060d19);place(W,H);Sheet s=show;
-  int n=0;boolean home=s==null||s.id==0;button(c,"重慶",left,top-34,TAB-6,28,home?PICK:CARD,home?GOLD:WHITE);
-  for(Towns.Town t:towns.list){n++;if(left+(n+1)*TAB>left+wide)break;boolean on=s!=null&&s.id==t.id;float a=left+n*TAB;
-   box(c,a,top-34,TAB-6,28,on?PICK:CARD,9);if(t.percent>=0)box(c,a,top-10,(TAB-6)*t.percent/100f,4,MINT,2);
-   word(c,tab(t),a+(TAB-6)/2,top-16,11.5f,on?GOLD:t.trouble.isEmpty()?WHITE:ROSE,true,M_);}
+  int n=0;boolean home=s==null||s.id==0;button(c,"重慶",tabX(0),tabY(0),TAB-6,27,home?PICK:CARD,home?GOLD:WHITE);
+  for(Towns.Town t:towns.list){n++;boolean on=s!=null&&s.id==t.id;float a=tabX(n),b=tabY(n);
+   box(c,a,b,TAB-6,27,on?PICK:CARD,9);if(t.percent>=0)box(c,a,b+23,(TAB-6)*t.percent/100f,4,MINT,2);
+   word(c,tab(t),a+(TAB-6)/2,b+18,tab(t).length()>8?10f:11.5f,on?GOLD:t.trouble.isEmpty()?WHITE:ROSE,true,M_);}
   float r=left+wide+12;
-  if(s==null){word(c,"正在讀地圖",left+wide/2,top+high/2,14,MUTED,false,M_);button(c,"返回",r+130,top-34,54,28,CARD,WHITE);return;}
+  if(s==null){word(c,"正在讀地圖",left+wide/2,top+high/2,14,MUTED,false,M_);button(c,"返回",r+130,side-34,54,28,CARD,WHITE);return;}
   RectF area=new RectF(left,top,left+wide,top+high);draw(c,s,area,midX*WIDE,midZ*WIDE,unit/WIDE);
   c.save();c.clipRect(area);
   for(int i=0;i<s.at.length;i++)if(i!=picked)pin(c,s,i);
@@ -136,13 +140,13 @@ final class RealMap extends Board {
   if(removable())button(c,"刪除下載",left+66,top+high-32,80,26,GLASS,ROSE);
   String said="";for(Towns.Town t:towns.list)if(!t.trouble.isEmpty())said=t.name+"："+t.trouble;
   word(c,said.isEmpty()?CREDIT:said,left+4,top+high+13,said.isEmpty()?8.5f:11,said.isEmpty()?MUTED:ROSE,false,L);
-  word(c,"真實"+s.name,r,top-14,18,WHITE,true,L);button(c,"返回",r+130,top-34,54,28,CARD,WHITE);
+  word(c,"真實"+s.name,r,side-14,18,WHITE,true,L);button(c,"返回",r+130,side-34,54,28,CARD,WHITE);
   int last=Math.min(s.place.length,first+PAGE);
-  for(int i=first;i<last;i++){float y=top+(i-first)*row();boolean on=i==picked;box(c,r,y,184,row()-3,on?PICK:CARD,6);
+  for(int i=first;i<last;i++){float y=side+(i-first)*row();boolean on=i==picked;box(c,r,y,184,row()-3,on?PICK:CARD,6);
    word(c,(i+1)+"  "+s.place[i],r+9,y+row()/2+3,11.5f,on?GOLD:WHITE,true,L);}
-  if(s.place.length>PAGE)button(c,"更多地點  "+(first/PAGE+1)+" / "+((s.place.length+PAGE-1)/PAGE),r,top+PAGE*row(),184,22,LINE,WHITE);
-  word(c,s.note[picked],r,top+high-38,10.5f,MUTED,false,L);
-  button(c,"從這裡出發",r,top+high-30,184,32,MINT,DARK);
+  if(s.place.length>PAGE)button(c,"更多地點  "+(first/PAGE+1)+" / "+((s.place.length+PAGE-1)/PAGE),r,side+PAGE*row(),184,22,LINE,WHITE);
+  word(c,s.note[picked],r,side+tall-38,10.5f,MUTED,false,L);
+  button(c,"從這裡出發",r,side+tall-30,184,32,MINT,DARK);
  }
  private void pin(Canvas c,Sheet s,int i){
   float a=px(s.at[i][0]),b=pz(s.at[i][1]);boolean on=i==picked;float h=on?8:whole?5:7;
@@ -150,22 +154,22 @@ final class RealMap extends Board {
  }
  private boolean removable(){Sheet s=show;return s!=null&&s.id!=0&&(drive==null||drive.id!=s.id);}
  private static final Paint.Align M_=Paint.Align.CENTER;
- private float row(){return Math.min(24,(high-82)/PAGE);}
+ private float row(){return Math.min(24,(tall-82)/PAGE);}
  // -2 nothing, -1 back, otherwise the place to start from.
  int touch(float tx,float ty,float W,float H){
   place(W,H);Sheet s=show;float r=left+wide+12;
-  if(in(tx,ty,r+120,top-40,80,38))return -1;
-  if(in(tx,ty,left,top-40,wide,38)){
-   int i=(int)((tx-left)/TAB);if(i==0){load(0,false);return -2;}
+  if(in(tx,ty,r+120,side-40,80,38))return -1;
+  if(tx>=left&&tx<left+per*TAB&&ty>=4&&ty<top-2){
+   int i=(int)((ty-6)/30)*per+(int)((tx-left)/TAB);if(i==0){load(0,false);return -2;}
    if(i<=towns.list.size()){Towns.Town t=towns.list.get(i-1);towns.fetch(t,q->{if(open)load(q.id,false);});redraw.run();}
    return -2;
   }
   if(s==null)return -2;
-  if(in(tx,ty,r,top+high-34,184,40))return picked;
+  if(in(tx,ty,r,side+tall-34,184,40))return picked;
   if(in(tx,ty,left,top+high-38,63,38)){whole=!whole;return -2;}
   if(removable()&&in(tx,ty,left+63,top+high-38,90,38)){Towns.Town t=towns.get(s.id);if(t!=null)towns.remove(t);show=null;load(0,false);return -2;}
-  if(s.place.length>PAGE&&in(tx,ty,r,top+PAGE*row(),184,24)){first=first+PAGE>=s.place.length?0:first+PAGE;return -2;}
-  if(tx>=r&&tx<=r+190&&ty>=top&&ty<top+row()*PAGE){int i=first+(int)((ty-top)/row());if(i<s.place.length)picked=i;}
+  if(s.place.length>PAGE&&in(tx,ty,r,side+PAGE*row(),184,24)){first=first+PAGE>=s.place.length?0:first+PAGE;return -2;}
+  if(tx>=r&&tx<=r+190&&ty>=side&&ty<side+row()*PAGE){int i=first+(int)((ty-side)/row());if(i<s.place.length)picked=i;}
   else if(in(tx,ty,left,top,wide,high)){float best=900;int hit=-1;for(int i=0;i<s.at.length;i++){float a=px(s.at[i][0])-tx,b=pz(s.at[i][1])-ty;if(a*a+b*b<best){best=a*a+b*b;hit=i;}}
    if(hit>=0){picked=hit;first=hit/PAGE*PAGE;}}
   return -2;

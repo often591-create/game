@@ -178,7 +178,10 @@ void prepareHorizon(bool real,const Visibility::View& view){
  const auto& far=Real::skyline();const int lx=cache.live.x,lz=cache.live.z,cx=far.CX-lx,cz=far.CZ-lz;
  const uint32_t shift=(uint32_t(cx)&255u)|((uint32_t(cz)&255u)<<8);
  unsigned gap=0;
+ // Streets and town beyond the detailed tiles are hidden from the ground.
+ const bool aloft=view.y-Real::city().terrain(sim.x,sim.z)>25.f;
  for(const auto& c:far.cells){
+  if(c.air&&!aloft){gap=1u<<20;continue;}
   if(!c.count||(std::abs(c.x-lx)<=4&&std::abs(c.z-lz)<=4)){gap=1u<<20;continue;}
   const float x=(c.x-lx)*Stream::width,z=(c.z-lz)*Stream::width;
   if(fine.classify(view,{x+c.x0,c.y0,z+c.z0,x+c.x1,c.y1,z+c.z1})!=Visibility::Keep){gap+=c.count;continue;}
