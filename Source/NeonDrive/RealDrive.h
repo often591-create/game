@@ -271,14 +271,16 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
   raised=mean;gradeNow=airborne?gradeNow:grade;tiltNow=airborne?0.f:tilt;
   dirt+=((onRoad||airborne||c.covered(float(X),float(Z))!=1?0.f:1.f)-dirt)*std::min(1.f,dt*6.f);
   if(dirt>.01f)body.u-=std::copysign(std::min(std::abs(body.u),std::min(8.5f,.0021f*body.u*body.u)*dirt*dt),body.u);
-  if(soaked&&alt<.2f){// It floats and drives on like a boat, until the driver finds a way ashore.
+  // Out in the world water lies at the height of the land.
+  const bool wetted=soaked&&(c.open?!airborne:alt<.2f);
+  if(wetted){// It floats and drives on like a boat, until the driver finds a way ashore.
    sinking+=dt;
    // On its floats it planes; without them it wallows.
    const float drag=.42f+(.11f-.42f)*hull,more=.018f+(.0105f-.018f)*hull;
    body.u*=std::exp(-(drag+more*std::abs(body.u))*dt);body.w*=std::exp(-(1.5f-.5f*hull)*dt);}else sinking=0;
   {// Both fold away in time for the wheels to stand on.
    const bool low=airborne&&clear<2.4f&&fall<0;
-   const float swim=(soaked&&alt<.2f&&sinking>.12f)||(gliding&&soaked&&clear<4.f)?1.f:0.f,fly=gliding&&!low?1.f:0.f;
+   const float swim=(wetted&&sinking>.12f)||(gliding&&soaked&&clear<4.f)?1.f:0.f,fly=gliding&&!low?1.f:0.f;
    hull=advance(hull,swim,dt/.6f);wing=advance(wing,fly,dt/(fly>0?.5f:.55f));
    const float v=std::abs(body.u),turn=body.r*v;
    const float toBank=gliding?sat(turn*.034f,-.62f,.62f):hull>0?sat(turn*.012f,-.13f,.13f)*hull+.012f*hull*std::sin(clock*1.7f):0.f;

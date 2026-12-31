@@ -750,7 +750,9 @@ struct Game {
   const auto o=Bends::sample(X,Z,regionX,regionZ);return std::max(-.12f,Wild::ground(X+o.x,Z+o.z,regionX,regionZ,wet));
  }
  // The river carries the car for a moment before it is fished out.
- float afloat(float bed)const{return std::max(bed,-.38f-.10f*std::min(1.f,sinking)+.44f*hull);}
+ float afloat(float bed)const{ // Out in the world the surface is where the land is.
+  if(real()&&Real::city().open)return bed+std::max(0.f,-.38f+.44f*hull);
+  return std::max(bed,-.38f-.10f*std::min(1.f,sinking)+.44f*hull);}
  // Height of the ground under a point of the straightened world.
  float height(float X,float Z,bool* wet=nullptr)const{
   if(wet)*wet=false;

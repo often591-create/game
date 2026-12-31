@@ -110,6 +110,17 @@ int main(){
   put(3.1f);const int before=g->nearMiss.passes;for(int i=0;i<60;i++)g->step(H,0,false,false,false);CHECK(g->nearMiss.passes>before&&g->nearMiss.pending>0);
   put(0.f);const float held=g->nearMiss.pending;for(int i=0;i<60;i++)g->step(H,0,true,false,false);std::printf("smash %.0f to %.0f, grade %d\n",held,g->nearMiss.pending,g->nearMiss.grade);CHECK(g->nearMiss.grade==NearMiss::Smash&&g->nearMiss.pending>held);
  }
+ // Out in the world a river may lie well above the base level: a boat there too.
+ {
+  auto kept=c.heights;const auto cover=c.cover;const bool was=c.open;
+  int16_t top=0;for(auto h:c.heights)top=std::max(top,h);
+  c.open=true;std::fill(c.heights.begin(),c.heights.end(),int16_t(top/4+1));std::fill(c.cover.begin(),c.cover.end(),uint8_t(2));
+  const float surface=c.terrain(-1400,-1700);CHECK(surface>1.f);
+  auto g=std::make_unique<Game>();g->reset();g->cruise=g->loose=true;g->trafficLevel=0;g->regionX=Real::Region;g->regionZ=0;g->realStand(-1400,-1700,.6f);g->alt=surface;g->body.u=4;
+  for(int i=0;i<150;i++)g->step(H,0,true,false,false);
+  CHECK(g->boat()&&g->hull>.99f&&std::abs(g->alt-surface)<.3f);
+  c.heights=kept;c.cover=cover;c.open=was;
+ }
  // On the river the car becomes a boat, over a drop a glider, and on a roof a car again.
  {
   auto fresh=[&](float X,float Z,float a,float u){auto g=std::make_unique<Game>();g->reset();g->cruise=g->loose=true;g->trafficLevel=0;g->regionX=Real::Region;g->regionZ=0;g->realStand(X,Z,a);g->body.u=u;return g;};
