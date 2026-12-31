@@ -80,7 +80,13 @@ static native void leave(boolean on);
  // Never stored, and off for the session once the player picks a size himself.
  volatile int eased=0;volatile boolean easing=true;int roomy=0,returned=0;
  // The size that suited last time is where the next drive starts.
- void keepSize(){getSharedPreferences("drive",0).edit().putInt("eased",eased).apply();}
+ // A city of real houses is another matter than the open road: each keeps its own.
+ private volatile boolean inTown;
+ void keepSize(){getSharedPreferences("drive",0).edit().putInt(inTown?"easedTown":"eased",eased).apply();}
+ void townSize(boolean town){
+  if(town==inTown)return;inTown=town;roomy=returned=0;if(!easing)return;
+  eased=Math.max(0,Math.min(3,getSharedPreferences("drive",0).getInt(town?"easedTown":"eased",town?Math.max(0,3-qualityIndex):0)));
+ }
  int sceneSize(){return Math.min(RENDER_HEIGHTS.length-1,qualityIndex+eased);}
  static final String[] STOPS={"都會商店街","階梯樓群","紅瓦小鎮","水田穀倉","山麓果園","夕照農場"};
  static final String[] STOP_TIME={"19:30","14:00","08:00","11:00","15:30","17:33"};
@@ -336,6 +342,7 @@ static native void leave(boolean on);
       }
       if(!step(p,steering,packed,cmd,status,rx,rz,region,
           still?photo.yaw:orbitYaw,still?photo.height:orbitHeight,still?photo.zoom:1))break;
+      townSize(region[0]==RealMap.REGION);
       boost.frame(now,cap,status[WAIT_MS],status[WAIT_MS+1],status[WAIT_MS+3]);
       // Only consecutive failures mean the device cannot continue.
       if(++good==300)failures=0;
@@ -353,7 +360,7 @@ static native void leave(boolean on);
        final boolean level=cap==60&&rate>59.3f; // At the limit the rate itself says no more.
        roomy=eased>0&&returned<(level?1:2)&&(level||rate*here*here/(above*above)>57)?roomy+1:0;
        if(roomy>=(level?8:armed?6:4)){roomy=0;returned++;eased--;keepSize();hud.post(()->hud.message("幀數充足，畫質調回上一級"));}
-       else if(rate<48&&sceneSize()<2||rate<40&&sceneSize()<3){do eased++;while(sceneSize()<3&&RENDER_HEIGHTS[sceneSize()]>=height);keepSize();hud.post(()->hud.message("幀數偏低，這次先改用"+(sceneSize()==1?" 1.5K ":sceneSize()==2?" 1080P ":" 900P ")+"算圖（設定可改回）"));}
+       else if(rate<(inTown?52:48)&&sceneSize()<2||rate<(inTown?52:44)&&sceneSize()<3){do eased++;while(sceneSize()<3&&RENDER_HEIGHTS[sceneSize()]>=height);keepSize();hud.post(()->hud.message("幀數偏低，這次先改用"+(sceneSize()==1?" 1.5K ":sceneSize()==2?" 1080P ":" 900P ")+"算圖（設定可改回）"));}
       }
       benchLog.sample(this,status);
       if(reports.enabled()){
@@ -1810,7 +1817,7 @@ static native void leave(boolean on);
     System.arraycopy(values,0,s,0,METRICS);
     rx=currentRegionX;rz=currentRegionZ;
    }
-   if(real()&&s[EDGE]>0&&!atEdge)message("到地圖邊緣了，自動帶你轉回來");
+   if(real()&&s[EDGE]>0&&!atEdge)message("離開地圖了  ·  前面是自由山野，想回城就開地圖選地點");
    atEdge=real()&&s[EDGE]>0;
    if(oldX!=rx||oldZ!=rz){
     current=layoutFor(real()?0:rx,real()?0:rz);if(real())paper.load(Math.max(0,townNow),true);

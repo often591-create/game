@@ -2,7 +2,12 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.77（開發中，尚未發布）
+## 原生 Vulkan 0.78（開發中，尚未發布）
+
+- **修正地圖邊緣轉向失靈**：0.76 的「自動轉回」會在離邊界 420 公尺內搶走方向盤，已整個拿掉。邊界外的山坡、樹林和水面現在可以一直開下去（18 公里），開車、飛行、水上都可以。
+- **市區與郊外各自記住合適的解析度**：不再把郊外的 1080p 帶進市區；市區低於 52 FPS 就降一級。
+
+## 原生 Vulkan 0.77
 
 - **新城市可下載**：東京（22 × 18.5 公里可行駛範圍，115,776 棟，靠左行駛）、首爾（84,900 多棟）。台北更新。清單是 `maps` 分支的 `index2.txt`。
 - **地標有自己的造型**：東京鐵塔、晴空塔、台北 101、首爾塔，遠近同一套，夜裡打燈（`Preview/Landmarks.h`）。

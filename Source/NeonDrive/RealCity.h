@@ -26,6 +26,7 @@ struct Seg {int edge,k;};          // Points k and k+1 of an edge.
 struct Wall {float x0,z0,x1,z1,low,high;}; // Solid from low to high.
 struct Arm {int edge;bool out;};   // An edge at a node, leaving along it or not.
 
+inline float rough(int i,int j){uint32_t h=uint32_t(i*73856093)^uint32_t(j*19349663);h*=2654435761u;h^=h>>15;return float(h>>8&0xffff)/65535.f;}
 struct Ground {float y=0,nx=0,ny=1,nz=0;int edge=-1,k=0;float t=0,lateral=0;bool wet=false;};
 
 // Where one can start: x, z, heading, hour, and whether it is off the road.
@@ -216,7 +217,28 @@ struct City {
   return e.tunnel()?g>my+1.2f:g<my-1.0f;
  }
  float sample(int i,int j)const{return heights[size_t(std::clamp(j,0,nz-1))*nx+std::clamp(i,0,nx-1)]*(.02f*Tall);}
+ bool outside(float x,float z)const{return x<x0||z<z0||x>X1()||z>Z1();}
+ // Beyond the edge of the map its last metres go on, then turn into hills.
+ float beyond(float x,float z)const{
+  const float ax=sat(x,x0+.02f,X1()-.02f),az=sat(z,z0+.02f,Z1()-.02f),out=std::hypot(x-ax,z-az);
+  float y=terrain(ax,az);if(out<=.05f)return y;
+  // Away from the edge only its broad shape counts, or every bump of the last
+  // metre would become a ridge, and every river bank a cliff.
+  float mean=0,river=0;for(float o:{-240.f,-140.f,-60.f,60.f,140.f,240.f})for(int k=0;k<2;k++){
+   const float q=terrain(sat(x+(k?o:0.f),x0+.02f,X1()-.02f),sat(z+(k?0.f:o),z0+.02f,Z1()-.02f));mean+=q/12;river+=sat(-q*.5f)/12;}
+  y+=(mean-y)*sat(out/160.f);
+  const float a=x*.0013f,b=z*.0013f;const int i=int(std::floor(a)),j=int(std::floor(b));float u=a-i,v=b-j;u=u*u*(3-2*u);v=v*v*(3-2*v);
+  const float hill=(rough(i,j)*(1-u)+rough(i+1,j)*u)*(1-v)+(rough(i,j+1)*(1-u)+rough(i+1,j+1)*u)*v;
+  const float t=sat(out/(800.f+1800.f*river));
+  return y+(22.f+210.f*hill*sat(out/2200.f)-y)*t*t*(3-2*t);
+ }
  float terrain(float x,float z,float* gx=nullptr,float* gz=nullptr)const{
+  if(outside(x,z)){
+   const float u=(x-x0)/cell,v=(z-z0)/cell;const int i=int(std::floor(u)),j=int(std::floor(v));const float s=u-i,t=v-j,X=x0+i*cell,Z=z0+j*cell;
+   const float a=beyond(X,Z),b=beyond(X+cell,Z),c=beyond(X,Z+cell),d=beyond(X+cell,Z+cell);float px,pz;
+   if(s>=t){px=b-a;pz=d-b;}else{px=d-c;pz=c-a;}
+   if(gx)*gx=px/cell;if(gz)*gz=pz/cell;return a+s*px+t*pz;
+  }
   const float u=sat((x-x0)/cell,0.f,nx-1.001f),v=sat((z-z0)/cell,0.f,nz-1.001f);const int i=int(u),j=int(v);const float s=u-i,t=v-j;
   const float a=sample(i,j),b=sample(i+1,j),c=sample(i,j+1),d=sample(i+1,j+1);
   // The same two triangles that are drawn.
@@ -225,7 +247,8 @@ struct City {
   if(gx)*gx=px/cell;if(gz)*gz=pz/cell;
   return y;
  }
- uint8_t covered(float x,float z)const{return cover[size_t(std::clamp(int((z-z0)/cell+.5f),0,nz-1))*nx+std::clamp(int((x-x0)/cell+.5f),0,nx-1)];}
+ // Grass beyond the edge, whatever its last field was.
+ uint8_t covered(float x,float z)const{return outside(x,z)?uint8_t(1):cover[size_t(std::clamp(int((z-z0)/cell+.5f),0,nz-1))*nx+std::clamp(int((x-x0)/cell+.5f),0,nx-1)];}
  bool inside(const Building& b,float x,float z)const{
   bool in=false;for(int k=0,j=b.corners-1;k<b.corners;j=k++){const auto& p=corners[b.corner+k];const auto& q=corners[b.corner+j];
    if((p[1]>z)!=(q[1]>z)&&x<(q[0]-p[0])*(z-p[1])/(q[1]-p[1])+p[0])in=!in;}

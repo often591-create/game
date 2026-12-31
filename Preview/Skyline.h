@@ -69,7 +69,7 @@ struct Skyline {
   for(int j=Z0;j<=Z1;j++)for(int i=X0;i<=X1;i++){
    const float mx=i*250.f+125,mz=j*250.f+125,ax=std::clamp(mx,c.x0,c.X1()),az=std::clamp(mz,c.z0,c.Z1()),out=std::hypot(mx-ax,mz-az);if(out<1.f||out>2000.f||rough(i*3,j*5)<.35f)continue;
    for(int n=0;n<3;n++){
-    const float r=rough(i*7+n,j*13+n*3),q=rough(i*11+n*5,j*3+n),x=mx-90+180*r,z=mz-90+180*q,y=beyond(c,x,z);if(y<9.f)continue;
+    const float r=rough(i*7+n,j*13+n*3),q=rough(i*11+n*5,j*3+n),x=mx-90+180*r,z=mz-90+180*q,y=c.beyond(x,z);if(y<9.f||std::hypot(x-ex,z-ez)<5600.f)continue; // Only where nobody gets before the next horizon.
     const uint32_t seed=uint32_t(r*65535)*2654435761u;const float tall=24.f+95.f*q*rough(n+i,j*5),w=9.f+9.f*rough(i+n*17,j);
     if(fake+54>FakeRoom)continue;fake+=54;town[key(i,j)].push_back({x,z,w,w*(.6f+r),3.f*q,y-6.f,y,y+tall,0,facades[(seed>>9)%10],seed});
    }
@@ -101,7 +101,7 @@ uint32_t begun=uint32_t(verts.size());
    Painter p{verts,CX*Stream::width,CZ*Stream::width};
    const float ox=i*250.f,oz=j*250.f;const bool inside=ox>=c.x0-1&&oz>=c.z0-1&&ox+251>c.x0&&ox+249<=c.X1()+1&&oz+249<=c.Z1()+1;
    const int n=inside?2:1;const float w=250.f/n;float low=1e9f,high=-1e9f;
-   auto h=[&](int a,int b){const float x=ox+a*w,z=oz+b*w;if(!inside)return beyond(c,x,z);float y=1e9f;for(int u=-1;u<=1;u++)for(int v=-1;v<=1;v++)y=std::min(y,beyond(c,x+u*45.f,z+v*45.f));return y;};
+   auto h=[&](int a,int b){const float x=ox+a*w,z=oz+b*w;if(!inside)return c.beyond(x,z);float y=1e9f;for(int u=-1;u<=1;u++)for(int v=-1;v<=1;v++)y=std::min(y,c.beyond(x+u*45.f,z+v*45.f));return y;};
    float grid[6][6];for(int b=0;b<=n;b++)for(int a=0;a<=n;a++){grid[b][a]=h(a,b);low=std::min(low,grid[b][a]);high=std::max(high,grid[b][a]);}
    if(high>0)for(int b=0;b<n;b++)for(int a=0;a<n;a++){
     const float x=ox+a*w,z=oz+b*w;const P3 q[4]={{x,grid[b][a],z},{x,grid[b+1][a],z+w},{x+w,grid[b+1][a+1],z+w},{x+w,grid[b][a+1],z}};

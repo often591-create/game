@@ -476,16 +476,6 @@ inline void road(Painter& p,const City& c,const Seg& s,int lod){
   }
  }
 }
-inline float rough(int i,int j){uint32_t h=uint32_t(i*73856093)^uint32_t(j*19349663);h*=2654435761u;h^=h>>15;return float(h>>8&0xffff)/65535.f;}
-// Beyond the edge of the map its last metres go on, then turn into hills.
-inline float beyond(const City& c,float x,float z){
- const float ax=std::clamp(x,c.x0+1,c.X1()-1),az=std::clamp(z,c.z0+1,c.Z1()-1),out=std::hypot(x-ax,z-az);
- float y=c.terrain(ax,az);if(out<=0)return y;
- const float a=x*.0013f,b=z*.0013f;const int i=int(std::floor(a)),j=int(std::floor(b));float u=a-i,v=b-j;u=u*u*(3-2*u);v=v*v*(3-2*v);
- const float hill=(rough(i,j)*(1-u)+rough(i+1,j)*u)*(1-v)+(rough(i,j+1)*(1-u)+rough(i+1,j+1)*u)*v;
- const bool river=c.covered(ax,az)==2&&y<0;const float bend=river?2600.f:800.f,t=sat(out/bend);
- return y+(22.f+210.f*hill*sat(out/2200.f)-y)*t*t*(3-2*t);
-}
 inline void earth(Painter& p,const City& c,int ix,int iz,int lod){
  const int step=lod?5:1,n=int(Stream::width/c.cell);
  const int i0=int(std::lround((ix*Stream::width-c.x0)/c.cell)),j0=int(std::lround((iz*Stream::width-c.z0)/c.cell));
@@ -551,15 +541,30 @@ inline void mesh(const Stream::TileRef& ref,std::vector<V>& out){
  const float x=p.ox+125,z=p.oz+125;
  if(!c.ready||x<c.x0||z<c.z0||x>c.X1()||z>c.Z1()){
   // Past the edge of the map its last metres go on and turn into hills.
-  const int n=ref.lod?5:10;const float w=250.f/n;float low=1e9f;
-  auto at=[&](int i,int j){const float X=p.ox+i*w,Z=p.oz+j*w;return P3{X,c.ready?beyond(c,X,Z):-1.f,Z};};
+  // The nearest have the very triangles the wheels stand on, see City::terrain.
+  const int n=ref.lod==0?25:ref.lod==1?10:5;const float w=250.f/n;float low=1e9f;
+  auto at=[&](int i,int j){const float X=p.ox+i*w,Z=p.oz+j*w;return P3{X,c.ready?c.terrain(X,Z):-1.f,Z};};
   for(int j=0;j<n;j++)for(int i=0;i<n;i++){
    const P3 q[4]={at(i,j),at(i,j+1),at(i+1,j+1),at(i+1,j)};for(const P3& k:q)low=std::min(low,k.y);
    if(std::max({q[0].y,q[1].y,q[2].y,q[3].y})<0)continue;
    for(int k:{0,1,2,0,2,3})p.out.push_back({q[k].x-p.ox,q[k].y,q[k].z-p.oz,0x5c5e60,1.f,0,0,36});
   }
+  if(c.ready&&ref.lod<2){
+   const size_t most=std::min(room,shared)-6;std::vector<V> one;
+   for(int j=0;j<28;j+=ref.lod+1)for(int i=0;i<28;i+=ref.lod+1){
+    const uint32_t seed=uint32_t((ref.x*28+i)*73856093)^uint32_t((ref.z*28+j)*19349663),h=seed*2654435761u>>5;
+    const float x=p.ox+(i+.2f+.6f*float(h&255)/255.f)*250.f/28,z=p.oz+(j+.2f+.6f*float(h>>8&255)/255.f)*250.f/28;
+    // Groves with open grass between them, wide enough to drive through.
+    if(rough(int(std::floor(x/70)),int(std::floor(z/70)))<.45f||(h>>16&7)>1)continue;
+    const float y=c.terrain(x,z);if(y<3.f)continue;
+    one.clear();Painter q{one,p.ox,p.oz};tree(q,{x,y,z},10.f+5.f*float(h>>18&15)/15.f,h,ref.lod?0:1); // High enough for the camera to pass below the leaves.
+    if(out.size()+one.size()>most)break;out.insert(out.end(),one.begin(),one.end());
+   }
+  }
   if(low<1.f)p.quad({p.ox,0,p.oz},{p.ox,0,p.oz+250},{p.ox+250,0,p.oz+250},{p.ox+250,0,p.oz},0x3f6b62,12);
-  return;
+  auto family=[](uint32_t k){k&=0xffu;return k==31||k==2||k==10||k==11?2:k==4||k==5||k==7?1:k==12?3:0;}; // As in Visibility::material.
+  std::vector<V> kept;kept.reserve(out.size());for(int f=0;f<4;f++)for(size_t i=0;i+2<out.size();i+=3)if(family(out[i].kind)==f)kept.insert(kept.end(),out.begin()+i,out.begin()+i+3);
+  out.swap(kept);return;
  }
  const Share& share=sharedOut(c);
  earth(p,c,ref.x,ref.z,ref.lod);

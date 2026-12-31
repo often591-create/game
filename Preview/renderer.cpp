@@ -2201,7 +2201,7 @@ struct Renderer {
    race.bronze,race.silver,race.gold,race.finish,
    real?float(sim.around.street):-1.f,sim.alt,float(sim.around.under),float(sim.around.over),
    float(sim.shots),float(sim.blasts),std::max(0.f,sim.tube),std::max(0.f,sim.stall),
-   !real?0.f:sim.gliding?2.f+std::max(0.f,sim.high):sim.hull>.4f?1.f:0.f,real&&sim.gliding?sim.fall:0.f,real?sim.turnedBack:0.f};
+   !real?0.f:sim.gliding?2.f+std::max(0.f,sim.high):sim.hull>.4f?1.f:0.f,real&&sim.gliding?sim.fall:0.f,real&&sim.outOfTown?1.f:0.f};
   static_assert(sizeof(data)==tw_neondrive_Main_METRICS*sizeof(float));
   memcpy(stats,data,sizeof(data));
  }

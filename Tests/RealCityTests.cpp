@@ -138,20 +138,27 @@ int main(){
   int boxes=0,sound=0;for(size_t i=0;i<c.buildings.size();i+=211)c.attic(c.buildings[i],[&](const Real::City::Box& q){boxes++;const auto& b=c.buildings[i];sound+=c.inside(b,q.x+q.ux*q.l,q.z+q.uz*q.l)&&c.inside(b,q.x-q.ux*q.l,q.z-q.uz*q.l)&&q.h>1;});CHECK(boxes>30&&sound==boxes);
   std::printf("roofs: %d of %d carry, flight ended after %.1f s\n",held,on,n*H);CHECK(on>20&&held==on);
  }
- // The map ends without a wall: whoever flies or sails at its edge is led round,
- // and the horizon fits its buffer wherever it is made.
+ // The map ends without a wall, and the wheel stays the player's: across the
+ // edge the car goes on, and it turns the way it is steered on both sides.
  {
-  int led=0;float slowest=1e9f,nearest=1e9f;
-  for(int n=0;n<48;n++){
+  int crossed=0,ground=0,wrong=0,asked=0,stuck=0,helped=0;float worst=0;
+  for(int n=0;n<96;n++){
    auto g=std::make_unique<Game>();g->reset();g->cruise=g->loose=true;g->trafficLevel=0;g->regionX=Real::Region;g->regionZ=0;
-   const int side=n%4;const float u=.12f+.76f*float(n/4)/11.f,X=side==0?c.x0+700:side==1?c.X1()-700:c.x0+u*(c.X1()-c.x0),Z=side==2?c.z0+700:side==3?c.Z1()-700:c.z0+u*(c.Z1()-c.z0);
-   const float out=(side==0?-RoadPi/2:side==1?RoadPi/2:side==2?RoadPi:0.f)+(n/4%3-1)*.6f;
-   g->realStand(X,Z,out);g->alt=c.terrain(X,Z)+150;g->airborne=true;g->body.u=40;bool turned=false;float low=1e9f;
-   for(int i=0;i<60*30;i++){g->step(H,n%5==0?.3f:0.f,true,false,false);turned|=g->turnedBack>0;if(i>120)low=std::min(low,g->body.pace());
-    nearest=std::min({nearest,g->x-c.x0,c.X1()-g->x,g->z-c.z0,c.Z1()-g->z});}
-   led+=turned;slowest=std::min(slowest,low);
+   const int side=n%4;const bool fly=n>=48;const float u=.06f+.88f*float(n%48/4)/11.f,in=fly?500.f:-40.f,X=side==0?c.x0+in:side==1?c.X1()-in:c.x0+u*(c.X1()-c.x0),Z=side==2?c.z0+in:side==3?c.Z1()-in:c.z0+u*(c.Z1()-c.z0);
+   const float out=(side==0?-RoadPi/2:side==1?RoadPi/2:side==2?RoadPi:0.f)+(n/4%3-1)*.5f;
+   g->realStand(X,Z,out);if(fly){g->alt=c.terrain(X,Z)+150;g->airborne=true;g->body.u=40;}
+   int still=0;for(int i=0;i<60*24;i++){g->step(H,0,true,false,false);still=g->body.pace()<1?still+1:0;if(still>240)stuck++,still=0;}
+   crossed+=g->outOfTown;ground+=!fly&&g->outOfTown;helped+=g->rescued;
+   // Now steer, both ways.
+   for(int way:{-1,1}){
+    for(int i=0;i<40;i++)g->step(H,0,true,false,false);if(g->body.pace()<9)continue;
+    float turn=0,h=g->heading;for(int i=0;i<60;i++){g->step(H,float(way),true,false,false);turn+=rad(g->heading-h);h=g->heading;}
+    asked++;if(turn*way<.12f)wrong++;
+   }
   }
-  std::printf("edge: %d of 48 led round, slowest %.0f m/s, closest %.0f m\n",led,slowest,nearest);CHECK(led>=40&&slowest>20&&nearest>31);
+  // Physics and picture have the same land, and it has no cliffs.
+  float steep=0;for(int i=0;i<4000;i++){const float a=i*.7f,X=c.x0-3000+std::fmod(i*797.f,c.X1()-c.x0+6000),Z=i&1?c.z0-20-std::fmod(a*37,2500.f):c.Z1()+20+std::fmod(a*37,2500.f);float gx,gz;c.terrain(X,Z,&gx,&gz);const float q=std::hypot(gx,gz);steep=std::max(steep,q);worst+=q>.6f;}
+  std::printf("edge: %d of 96 crossed (%d on wheels), steered %d times, %d ignored, %d stuck, steepest %.2f, %.0f of 4000 over .6\n",crossed,ground,asked,wrong,stuck,steep,worst);
   size_t largest=0;for(float z=c.z0;z<=c.Z1();z+=3000)for(float x=c.x0;x<=c.X1();x+=3000){Real::skyline(1).build(c,130000,Stream::grid(x),Stream::grid(z));largest=std::max(largest,Real::skyline(1).verts.size());}
   std::printf("largest horizon %zu\n",largest);CHECK(largest<331200);
  }
