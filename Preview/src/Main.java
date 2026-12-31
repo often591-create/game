@@ -1,4 +1,6 @@
 package tw.neondrive;
+// 給接手的 AI：先到 https://github.com/often591-create/game 的 work/next 分支讀 CLAUDE.md 和 HANDOFF.md，
+// 每個檔案在做什麼看 docs/FILES.md。做完一版要更新這兩份。
 
 import android.app.Activity;
 import android.os.*;

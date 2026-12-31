@@ -1,0 +1,76 @@
+# 檔案地圖：哪個檔案在做什麼
+
+手機上跑的是 `Preview/`（Vulkan 畫面＋Android 介面）加上 `Source/NeonDrive/*.h`（遊戲規則）。`NeonMode.*`、`EngineVoice.*`、`DriveTelemetry.*`、`PhotoJournal.*`、`Content/`、`Config/` 是舊的 UE 版，維持 0.15，不用動。
+
+## 真實城市
+| 檔案 | 用途 |
+|---|---|
+| `Source/NeonDrive/RealCity.h` | 城市資料格式與讀取：地面高度、道路、房子、碰撞、地點清單 `Places`（順序要和 RealMap.java 相同） |
+| `Source/NeonDrive/RealDrive.h` | 在城市裡開車、開船、飛行：上升下降、降落、撞牆、AI 車流 |
+| `Source/NeonDrive/Pilot.h` | 自動駕駛：找路、跟車、換道、空中盤旋 |
+| `Preview/RealMesh.h` | 把城市變成三角形：地面、道路、隧道、房子、路燈、樹 |
+| `Preview/Skyline.h` | 遠方看到的地形、樓、路網 |
+| `Preview/RealRail.h` | 高架鐵路、列車、長江索道 |
+| `Preview/Landmarks.h` | 各城市地標塔 |
+| `Preview/Walkers.h` | 行人 |
+| `Preview/Toppled.h` | 撞倒的路燈和樹 |
+| `Preview/src/RealMap.java` | 地圖頁：城市分頁、地點、出發、自動開過去 |
+| `Preview/src/Towns.java` | 從 GitHub `maps` 分支下載城市 |
+| `Tests/Tools/fetch_city.py` → `real_city.py` → `ClearStreets.cpp` → `real_rail.py` → `pack_town.py` | 做一座城市的順序；座標在 `cities.py`，地點在 `towns/` |
+| `Tests/Tools/AuditCity.cpp` | 全圖穿模檢查 |
+
+## 車和駕駛
+| 檔案 | 用途 |
+|---|---|
+| `Source/NeonDrive/RoadSim.h` | 核心 `Game`：每一步的更新、油門煞車倒車。會存檔，必須是可直接複製的資料 |
+| `Source/NeonDrive/Chassis.h` | 輪胎抓地、甩尾 |
+| `Source/NeonDrive/Gearbox.h` | 檔位和轉速 |
+| `Source/NeonDrive/CarMotion.h` | 車身傾斜、鏡頭跟隨（只影響畫面） |
+| `Source/NeonDrive/Combat.h`、`Preview/WarPaint.h` | 武器、損傷；凹痕、火、煙 |
+| `Source/NeonDrive/NearMiss.h`、`Race.h`、`Stage.h`、`Sprint.h`、`Duel.h`、`Pace.h` | 貼身超車、賽事、區間計時、400 公尺、對決、最佳紀錄 |
+| `Source/NeonDrive/Production.h`、`Preview/Garage.h`、`CarCache.h` | 車輛外型 |
+| `Preview/CraftGear.h` | 船身、機翼、引擎、擾流板、機腹燈 |
+
+## 原本的虛構世界
+| 檔案 | 用途 |
+|---|---|
+| `Source/NeonDrive/World.h`、`TileSpace.h`、`Bends.h`、`Wild.h` | 無限道路、很遠也準的座標、彎道、野外 |
+| `Countryside.h`、`Harbour.h`、`Highland.h`、`Northern.h`、`Neighbourhood.h`、`Plaza.h`、`Pavement.h` | 各區景物 |
+| `Scenic.h`、`TrafficClock.h` | 風景收藏、各時段車流 |
+| `Preview/Tour.h`、`TourMesh.h` | 線上路線巡遊 |
+
+## 畫面
+| 檔案 | 用途 |
+|---|---|
+| `Preview/renderer.cpp` | Vulkan 主程式：每幀流程、鏡頭、按鍵和指令、回傳給介面的數值 |
+| `Preview/street.frag`、`street.vert` | 地面、房子、樹葉、水、夜燈、光追反射 |
+| `Preview/post.frag` | 調色、拍照景深 |
+| `Preview/Clouds.glsl`、`CloudField.glsl`、`CloudPass.h`、`cloud.vert`、`skycopy.frag` | 雲和天空 |
+| `Preview/SunMap.h`、`sun.vert`、`LightCache.h`、`light.comp`、`BeamLayers.h`、`GlowPass.h` | 陰影、光照快取、光束、光暈 |
+| `Preview/Stream.h` | 地圖格的載入和換新，邊開邊準備前方 |
+| `Preview/Visibility.h`、`DrawPlan.h`、`DrawBatch.h` | 哪些要畫、遠近換細節 |
+| `Preview/Choice.h`、`Adaptive.h`、`RenderPolicy.h`、`GpuTiming.h` | 量耗時、自動選畫法 |
+| `Preview/Traffic.h`、`traffic.frag` | 其他車輛 |
+| `Preview/Spray.h`、`Wetness.h`、`Storm.h`、`Weather.h`、`TyreTrails.h`、`RoadMemory.h`、`Felled.h` | 水花、積水、雷電、天氣、胎痕、撞倒的東西 |
+| `Preview/SessionStore.h`、`PipelineStore.h` | 續玩存檔、著色器快取（每版要改 `build`） |
+
+## Android 介面（`Preview/src/`）
+| 檔案 | 用途 |
+|---|---|
+| `Main.java` | 主畫面、按鈕、選單、儀表；常數和 C++ 共用 |
+| `Motor.java`、`ShiftSounds.java`、`Effects.java` | 引擎、飛機、水聲、換檔和撞擊聲 |
+| `Pads.java`、`Wheel.java` | 按鍵位置、方向盤 |
+| `Garage.java`、`Tuning.java`、`Wallet.java`、`Events.java`、`Stages.java` | 車庫、改裝、金錢、賽事 |
+| `Opening.java`、`Film.java`、`PhotoMode.java`、`Postcards.java`、`Diary.java`、`Trip.java`、`CoDriver.java`、`CityMemory.java` | 開場、拍照、風景、日記、副駕 |
+| `Boost.java`、`BenchLog.java`、`BenchPower.java`、`PowerTest.java` | 效能提示、測試、功耗 |
+| `Source/NeonDrive/Android/DriveReport*.java` | 效能紀錄：存在手機、分享 |
+
+## 測試和打包
+| 檔案 | 用途 |
+|---|---|
+| `Tests/*.cpp` | 43 項自動測試，城市看 `RealCityTests.cpp` |
+| `Tests/Host/` | 在電腦上畫出畫面 |
+| `Tests/Tools/dev/` | 常用輔助腳本，先跑 `setup.sh` |
+| `Tests/VerifySunbreak.ps1`、`.github/workflows/` | 打包、簽章、核對版本；推 `release/**` 觸發 |
+| `Tests/Tools/*_sounds.py` | 製作聲音 |
+| `Receiver/` | 電腦端效能接收器 |
