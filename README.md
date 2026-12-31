@@ -2,7 +2,12 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 1.0（草稿，尚未發布）
+## 原生 Vulkan 1.01（草稿，尚未發布）
+
+- 邊開邊生成的地區：河面高於基準高度時，車子現在會切成船。
+- 遊戲中的城市地圖頁可以單指拖動、雙指縮放。
+
+## 原生 Vulkan 1.0
 
 - 可以開到中國、台灣、日本、韓國各地，邊開邊下載地圖（需要網路）；有全國地圖和城市搜尋。沒有房子資料的地方會自動生成，不是真的。
 - 按上升、下降時畫面不再跳。擾流板會依煞車、轉彎、落地動作。可以飛到雲上面。

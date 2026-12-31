@@ -125,13 +125,20 @@ final class RealMap extends Board {
   c.restore();
  }
  private float left,top,wide,high,midX,midZ,unit;
+ // Where a finger has dragged the view (NaN: it follows the chosen place) and
+ // how far two have zoomed it.
+ private float viewX=Float.NaN,viewZ,zoom=1,downX,downY,lastX,lastY,span;private boolean held,moved;private Sheet viewed;
+ void recentre(){viewX=Float.NaN;zoom=1;held=false;}
  // The part of the city that shows: all of it, or some kilometres around the choice.
  private void place(float W,float H){
   Sheet s=show;wide=W-224;left=12;per=Math.max(1,(int)(wide/TAB));top=12+30*((towns.list.size()+1+per)/per);high=H-28-top;tall=H-28-side;if(s==null)return;
+  if(viewed!=s){viewed=s;recentre();}
   float all=Math.min(wide/(s.x1-s.x0),high/(s.z1-s.z0));unit=whole?all:Math.max(all,wide/7000f);
+  unit=Math.max(all,Math.min(Math.max(all,wide/500f),unit*zoom));
   int i=Math.min(picked,s.at.length-1);float hx=wide/unit/2,hz=high/unit/2;
-  midX=2*hx>=s.x1-s.x0?(s.x0+s.x1)/2:Math.max(s.x0+hx,Math.min(s.x1-hx,s.at[i][0]));
-  midZ=2*hz>=s.z1-s.z0?(s.z0+s.z1)/2:Math.max(s.z0+hz,Math.min(s.z1-hz,s.at[i][1]));
+  float atX=Float.isNaN(viewX)?s.at[i][0]:viewX,atZ=Float.isNaN(viewX)?s.at[i][1]:viewZ;
+  midX=2*hx>=s.x1-s.x0?(s.x0+s.x1)/2:Math.max(s.x0+hx,Math.min(s.x1-hx,atX));
+  midZ=2*hz>=s.z1-s.z0?(s.z0+s.z1)/2:Math.max(s.z0+hz,Math.min(s.z1-hz,atZ));
  }
  private float px(float x){return left+wide/2+(x-midX)*unit;}
  private float pz(float z){return top+high/2-(z-midZ)*unit;}
@@ -189,12 +196,39 @@ final class RealMap extends Board {
   }
   if(s==null)return -2;
   if(in(tx,ty,r,side+tall-34,184,40))return onIt&&tx<r+92?DRIVE+picked:picked;
-  if(in(tx,ty,left,top+high-38,63,38)){whole=!whole;return -2;}
+  if(in(tx,ty,left,top+high-38,63,38)){whole=!whole;recentre();return -2;}
   if(removable()&&in(tx,ty,left+63,top+high-38,90,38)){Towns.Town t=towns.get(s.id);if(t!=null)towns.remove(t);show=null;load(0,false);return -2;}
   if(s.place.length>PAGE&&in(tx,ty,r,side+PAGE*row(),184,24)){first=first+PAGE>=s.place.length?0:first+PAGE;return -2;}
-  if(tx>=r&&tx<=r+190&&ty>=side&&ty<side+row()*PAGE){int i=first+(int)((ty-side)/row());if(i<s.place.length)picked=i;}
-  else if(in(tx,ty,left,top,wide,high)){float best=900;int hit=-1;for(int i=0;i<s.at.length;i++){float a=px(s.at[i][0])-tx,b=pz(s.at[i][1])-ty;if(a*a+b*b<best){best=a*a+b*b;hit=i;}}
-   if(hit>=0){picked=hit;first=hit/PAGE*PAGE;}}
+  if(tx>=r&&tx<=r+190&&ty>=side&&ty<side+row()*PAGE){int i=first+(int)((ty-side)/row());if(i<s.place.length){picked=i;viewX=Float.NaN;}}
   return -2;
+ }
+ // A finger on the map itself, not on its buttons: it drags, pinches or taps.
+ boolean grab(float tx,float ty,float W,float H){
+  held=false;Sheet s=show;if(s==null)return false;place(W,H);
+  if(!in(tx,ty,left,top,wide,high)||in(tx,ty,left,top+high-38,removable()?153:63,38))return false;
+  held=true;moved=false;span=0;downX=lastX=tx;downY=lastY=ty;return true;
+ }
+ void drag(float tx,float ty,float W,float H){
+  Sheet s=show;if(!held||s==null)return;span=0;
+  if(!moved&&Math.hypot(tx-downX,ty-downY)<6)return;
+  moved=true;place(W,H);viewX=midX-(tx-lastX)/unit;viewZ=midZ+(ty-lastY)/unit;lastX=tx;lastY=ty;
+ }
+ // Two fingers: what lies between them stays between them.
+ void pinch(float ax,float ay,float bx,float by,float W,float H){
+  Sheet s=show;if(!held||s==null)return;moved=true;
+  float d=(float)Math.hypot(bx-ax,by-ay),mx=(ax+bx)/2,my=(ay+by)/2;
+  if(span>1&&d>1){
+   place(W,H);float wx=midX+(lastX-left-wide/2)/unit,wz=midZ-(lastY-top-high/2)/unit,was=unit;
+   zoom*=d/span;place(W,H);zoom*=unit/(was*d/span); // No further than the view can go.
+   place(W,H);viewX=wx-(mx-left-wide/2)/unit;viewZ=wz+(my-top-high/2)/unit;
+  }
+  span=d;lastX=mx;lastY=my;
+ }
+ // One of two fingers came off: go on from the one that stays.
+ void rest(float tx,float ty){span=0;lastX=tx;lastY=ty;}
+ void lift(float tx,float ty,float W,float H){
+  Sheet s=show;if(!held||s==null)return;held=false;if(moved)return;
+  place(W,H);float best=900;int hit=-1;for(int i=0;i<s.at.length;i++){float a=px(s.at[i][0])-tx,b=pz(s.at[i][1])-ty;if(a*a+b*b<best){best=a*a+b*b;hit=i;}}
+  if(hit>=0){viewX=midX;viewZ=midZ;picked=hit;first=hit/PAGE*PAGE;}
  }
 }

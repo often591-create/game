@@ -821,7 +821,7 @@ static native void leave(boolean on);
   }
   void openPaper(){
    hold();paper.redraw=this::postInvalidate;paper.towns.redraw=this::postInvalidate;paper.towns.refresh();
-   paper.load(real()?Math.max(0,townNow):paper.show==null?0:paper.show.id,false);paper.open=true;consumed=true;
+   paper.load(real()?Math.max(0,townNow):paper.show==null?0:paper.show.id,false);paper.recentre();paper.open=true;consumed=true;
   }
   // Into a real city. One that was fetched is read first, off this thread.
   void enter(int id,int pick,String said){
@@ -2154,7 +2154,14 @@ static native void leave(boolean on);
     }
     invalidate();return true;
    }
-   if(paper.open){if(action==MotionEvent.ACTION_DOWN){consumed=true;paperTap(x,y);}invalidate();return true;}
+   if(paper.open){
+    if(action==MotionEvent.ACTION_DOWN){consumed=true;if(!paper.grab(x,y,W,H))paperTap(x,y);}
+    else if(action==MotionEvent.ACTION_MOVE){
+     if(ev.getPointerCount()>1)paper.pinch(x,y,(ev.getX(1)-offsetX)/k,(ev.getY(1)-offsetY)/k,W,H);else paper.drag(x,y,W,H);
+    }else if(action==MotionEvent.ACTION_POINTER_UP){int rem=ev.getActionIndex()==0?1:0;paper.rest((ev.getX(rem)-offsetX)/k,(ev.getY(rem)-offsetY)/k);}
+    else if(action==MotionEvent.ACTION_UP)paper.lift(x,y,W,H);
+    invalidate();return true;
+   }
    if(map){mapInput(ev,x,y);invalidate();return true;}
    if(powerTest.result!=null||powerTest.active){
     if(action==MotionEvent.ACTION_DOWN){
