@@ -278,7 +278,9 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
   size_t drives=0;for(const auto& [t,d]:data)for(const auto& l:d->lines)drives+=l.kind==5?l.p.size():0;
   // Drives and yards: only near, and in a great city only right around.
   const int reach=drives>60000?0:1;
-  for(const auto& [t,d]:data){const bool far=std::max(std::abs(t.x-middle.x),std::abs(t.y-middle.y))>reach;for(const auto& l:d->lines)if(!(far&&l.kind==5&&!(l.flags&6)))lines.push_back(&l);}
+  for(const auto& [t,d]:data){const bool far=std::max(std::abs(t.x-middle.x),std::abs(t.y-middle.y))>reach;for(const auto& l:d->lines)const bool edge=std::max(std::abs(t.x-middle.x),std::abs(t.y-middle.y))>1;
+   // In a great city the outer ring has only the streets one sees from there.
+   if(!(far&&l.kind==5&&!(l.flags&6))&&!(reach==0&&edge&&l.kind>=4&&!(l.flags&6)))lines.push_back(&l);}
  }
  auto key=[](int64_t x,int64_t y){return uint64_t(x)<<32^uint64_t(y);};
  std::unordered_map<uint64_t,int> use;use.reserve(400000);
@@ -561,7 +563,7 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
  }
  // The largest first, as in the files; a phone holds so many and no more.
  const float cx_=frame.x(r.atLon),cz_=frame.z(r.atLat);
- constexpr size_t Most=75000;
+ constexpr size_t Most=55000;
  if(houses.size()>Most){
   auto weight=[&](const Made& h){return (std::abs(area(h.ring))+40.f*(h.top-h.front))/(300.f+std::hypot(h.ring[0].x-cx_,h.ring[0].z-cz_));};
   std::vector<std::pair<float,int>> w;w.reserve(houses.size());for(size_t i=0;i<houses.size();i++)w.push_back({-weight(houses[i]),int(i)});
