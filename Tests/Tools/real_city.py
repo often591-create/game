@@ -8,10 +8,14 @@ from shapely import STRtree
 import shapely.ops
 src,out=sys.argv[1],sys.argv[2]
 from cities import CITIES
-C=CITIES[sys.argv[3] if len(sys.argv)>3 else 'chongqing'];LON,LAT=C['at'];X0,X1,Z0,Z1=C['box']
+C=CITIES[sys.argv[3] if len(sys.argv)>3 else 'chongqing'];LON,LAT=C['at'];X0,X1,Z0,Z1=C['box'];LOW=C.get('low',False)
 KX,KZ=111320*np.cos(np.radians(LAT)),110860;WEST,NORTH=int(np.floor(LON)),int(np.floor(LAT))+1 # The square degree of dem.tif.
 CELL=5
-P=lambda n:pq.read_table(f'{src}/{n}.parquet').to_pylist()
+def P(n): # Row by row, and only what is asked for: a big city has a million rows.
+    f=pq.ParquetFile(f'{src}/{n}.parquet');keep=[c for c in COLUMNS[n] if c in f.schema_arrow.names]
+    for b in f.iter_batches(4096,columns=keep):yield from b.to_pylist()
+COLUMNS={'segment':['id','geometry','subtype','class','access_restrictions','road_flags','level_rules','connectors','names'],'water':['geometry','subtype','class'],'land_use':['geometry','subtype','class'],
+ 'building':['id','geometry','names','height','num_floors','min_height','has_parts','is_underground'],'building_part':['id','geometry','names','height','num_floors','min_height']}
 def local(g):return shapely.transform(shapely.from_wkb(g),lambda c:np.stack([(c[:,0]-LON)*KX,(c[:,1]-LAT)*KZ],1))
 box=shapely.box(X0,Z0,X1,Z1)
 def rnd(k):return int(hashlib.md5(str(k).encode()).hexdigest()[:8],16)/2**32
@@ -24,7 +28,7 @@ raw=d[r1:r2,c1:c2].astype(float)
 low=nd.grey_opening(nd.median_filter(raw,3),size=(6,6));low=nd.gaussian_filter(low,1.1)
 R,C=(NORTH-(LAT+gz/KZ))*3600-r1-.5,(LON+gx/KX-WEST)*3600-c1-.5
 H=nd.map_coordinates(low,np.meshgrid(R,C,indexing='ij'),order=1)
-water=shapely.union_all([shapely.make_valid(local(w['geometry'])) for w in P('water') if w['subtype'] in('river','lake','water','reservoir') or w['class'] in('river','lake')])
+water=shapely.union_all([shapely.make_valid(local(w['geometry'])) for w in P('water') if w['subtype'] in('river','lake','water','reservoir','ocean','canal') or w['class'] in('river','lake')])
 water=shapely.intersection(shapely.union_all([g for g in getattr(water,'geoms',[water]) if g.geom_type=='Polygon' and g.area>20000]),box)
 def raster(poly):
     import cv2
@@ -48,6 +52,7 @@ def node(k,xy):
     return nodes[k]
 for s in P('segment'):
     if s['subtype']!='road' or s['class'] not in KIND:continue
+    if LOW and s['class']=='service' and not (s['names'] or {}).get('primary'):continue # Yards and drives: too many to keep.
     g=local(s['geometry'])
     if not g.intersects(box):continue
     L=g.length
@@ -209,7 +214,7 @@ flats=[shapely.buffer(shapely.linestrings(pts[e['ids']]),e['w']/2+1.6,cap_style=
 ftree=STRtree(flats)
 deck=[(shapely.buffer(shapely.linestrings(pts[[a,b]]),e['w']/2+1.2,cap_style='flat'),min(y[a],y[b]),e['br']) for e,a,b in seg if (e['br'] or e['tu'])]
 dtree=STRtree([q[0] for q in deck]);bl=[];parts=collections.defaultdict(list)
-rows_=P('building');bp=P('building_part')
+rows_=P('building');bp=list(P('building_part'))
 ptree=STRtree([local(p['geometry']) for p in bp])
 # Landmarks: height above the lower street, and a style for the painter.
 MARKS={'洪崖洞':(66,1),'重庆市人民大礼堂':(21,2),'人民大礼堂':(56,2),'重庆国泰艺术中心':(38,3),'重庆来福士广场':(34,4),'重庆大剧院':(58,4),'抗战胜利纪功碑暨人民解放纪念碑':(27.5,5),'水晶连廊':(276.5,6)}
@@ -236,6 +241,7 @@ def add(g,h,key,known,fl,style=0,foot=0):
         if style==1:top=b+1+h
         if foot:b=float(gy.mean())+foot
         bl.append((c,b,top,front,rnd(key),known,q.area,style))
+small=collections.defaultdict(list) # Where low houses stand wall to wall, those of one plot are drawn as one.
 for x in rows_:
     g=shapely.make_valid(local(x['geometry']))
     if not g.intersects(box) or not box.contains(g.centroid) or x['is_underground']:continue
@@ -248,6 +254,7 @@ for x in rows_:
     if nm in MARKS:h,style=MARKS[nm];known=True
     elif h and nm[:1]=='T' and nm.endswith('塔楼'):style=7 # The sails of Raffles City.
     if h is None and x['num_floors']:h=x['num_floors']*3.15+1.5;known=True
+    if LOW and not style and g.area<LOW and (h or 0)<13:small[int(c.x//24),int(c.y//24)].append((g,h,k));continue
     if h is None:
         core=np.hypot(c.x,c.y);u=rnd(k+'h');mbr=shapely.minimum_rotated_rectangle(g).area;fat=a/max(1,mbr)
         if a<130:h=6+u*13
@@ -256,6 +263,14 @@ for x in rows_:
         elif a<5000:h=16+34*u if core<1300 else 10+20*u
         else:h=9+12*u
     add(g,h,k,known,x['num_floors'],style,(x['min_height'] or (250 if style==6 else 0)))
+for plot in small.values():
+    # Neighbours within a step of each other; the wall of the joint house is simple.
+    j=shapely.buffer(shapely.union_all([shapely.buffer(g,.9,join_style='mitre') for g,_,_ in plot]),-.9,join_style='mitre')
+    for q in getattr(j,'geoms',[j]):
+        if q.geom_type!='Polygon' or q.area<30:continue
+        inside_=[(h,k) for g,h,k in plot if q.contains(g.centroid)];hs=sorted(h for h,_ in inside_ if h);k=inside_[0][1] if inside_ else plot[0][2]
+        add(shapely.simplify(q,1.4),hs[len(hs)//2] if hs else 5.8+3.1*int(rnd(k+'h')*2.4),k,bool(hs),0)
+small.clear()
 for x in bp:
     g=shapely.make_valid(local(x['geometry']))
     nm=(x['names'] or {}).get('primary') or '';m=MARKS.get(nm,(0,0))
