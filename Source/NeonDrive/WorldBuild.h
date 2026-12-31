@@ -461,9 +461,12 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
  std::vector<Made> houses;
  // Segments of road by 40 m squares, so that no house stands in a street.
  std::unordered_map<uint64_t,std::vector<std::array<float,5>>> taken;
+ // Points of road by the same squares, with their height, for houses that lie across one.
+ std::unordered_map<uint64_t,std::vector<std::array<float,3>>> marks;
  auto square_=[](float x,float z){return uint64_t(uint32_t(int(std::floor(x/40))))<<32|uint32_t(int(std::floor(z/40)));};
  for(const auto& e:roads){
   if(e.flags&4)continue;const float half=e.width*.5f;
+  for(int p:e.ids)marks[square_(pts[p].x,pts[p].z)].push_back({pts[p].x,pts[p].z,y[p]});
   for(size_t i=0;i+1<e.ids.size();i++){
    const P2 a=pts[e.ids[i]],b=pts[e.ids[i+1]];const float r_=half+3;
    for(int u=int(std::floor((std::min(a.x,b.x)-r_)/40));u<=int(std::floor((std::max(a.x,b.x)+r_)/40));u++)for(int v=int(std::floor((std::min(a.z,b.z)-r_)/40));v<=int(std::floor((std::max(a.z,b.z)+r_)/40));v++)
@@ -481,6 +484,19 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
   const float mean=sum/q.size();float b=lo-1.f,top=mean+height;if(low>0)b=mean+low;
   if(top-hi<2.f)top=hi+2.6f;
   houses.push_back({std::move(q),b,top,hi,(seed<<4)|uint32_t(known)});
+ };
+ // Whether a street runs through the inside of this outline below its roof.
+ auto across=[&](const std::vector<P2>& q,float top){
+  float ax=1e9f,az=1e9f,bx=-1e9f,bz=-1e9f;for(const P2& p:q){ax=std::min(ax,p.x);bx=std::max(bx,p.x);az=std::min(az,p.z);bz=std::max(bz,p.z);}
+  if(bx-ax>600||bz-az>600)return true;
+  for(int u=int(std::floor(ax/40));u<=int(std::floor(bx/40));u++)for(int v=int(std::floor(az/40));v<=int(std::floor(bz/40));v++){
+   const auto it=marks.find(uint64_t(uint32_t(u))<<32|uint32_t(v));if(it==marks.end())continue;
+   for(const auto& m:it->second){
+    if(m[2]>top+1.f)continue;bool in=false;for(size_t k=0,j=q.size()-1;k<q.size();j=k++)if((q[k].z>m[1])!=(q[j].z>m[1])&&m[0]<(q[j].x-q[k].x)*(m[1]-q[k].z)/(q[j].z-q[k].z)+q[k].x)in=!in;
+    if(in)return true;
+   }
+  }
+  return false;
  };
  const Tile inner=middle;
  std::vector<int> count(data.size(),0);
@@ -500,6 +516,7 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
    const uint32_t seed=hash(h.ring[0].first,h.ring[0].second);
    float height=h.height;bool known=height>0&&std::abs(height-5.f)>.01f; // 5 is what the tiles say when nobody knows.
    if(!known){const float u=float(seed&1023)/1023.f,s=std::abs(a);height=s<130?4.5f+u*5:s<260?6+u*9:s<1500?9+u*u*24:s<5000?9+u*14:7+u*7;}
+   if(h.min<4.f&&across(q,ground(cx,cz)+height))continue;
    add(q,height,h.min,seed>>8,known);
   }
  }
@@ -577,8 +594,8 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
  // --- what kind of land, and how it looks to the horizon
  c.id=1000;c.open=true;c.originLon=r.lon;c.originLat=r.lat;
  c.heartX=1e9f;c.heartZ=1e9f;c.paved=0;
- c.left=r.atLon>127.9&&r.atLat>24.f&&r.atLat<46.f&&!(r.atLat>33.f&&r.atLon<129.6); // Japan keeps to the left.
- if(r.atLon>122.9&&r.atLat<31.f)c.left=true; // The southern islands of Japan.
+ // Japan keeps to the left, with its southern islands.
+ c.left=(r.atLon>=129.5&&r.atLat<41.5)||(r.atLon>=139.&&r.atLat<46.)||(r.atLon>122.9&&r.atLat<31.);
  {
   const float above=ground(cx_,cz_)+base;const bool tibet=above>2800.f,dry=r.atLon<105.&&r.atLat>36.;
   c.land=tibet?City::Alpine:dry?(r.atLon<95.?City::Desert:City::Steppe):r.atLat>44.?City::Winter:City::Lush;
@@ -595,8 +612,17 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
    c.far_[size_t(j)*c.farN+i]=std::max(-20.f,m-base)*Real::Tall;
   }
  }
- c.places.push_back({cx_*Real::Wide,cz_*Real::Wide,0,15.f,0});
  c.finish();
+ // Where one starts: on the nearest proper street on the ground.
+ {
+  const float X=cx_*Real::Wide,Z=cz_*Real::Wide;float best=1e9f;std::array<float,5> place{X,Z,0,15.f,0};
+  for(const auto& e:c.edges){
+   if((e.flags&6)||e.kind>4||e.count<6)continue;
+   const int k=e.count/2;const auto& a=c.at(e,k);const auto& b=c.at(e,k+1);const float d=std::hypot(a.x-X,a.z-Z)+(e.kind>3?40.f:0.f);
+   if(d<best){best=d;place={a.x,a.z,std::atan2(b.x-a.x,b.z-a.z),15.f,0};}
+  }
+  c.places.push_back(place);
+ }
  result->city=std::move(made);return result;
 }
 }}
