@@ -2,7 +2,15 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.76（開發中，尚未發布）
+## 原生 Vulkan 0.77（開發中，尚未發布）
+
+- **新城市可下載**：東京（22 × 18.5 公里可行駛範圍，115,776 棟，靠左行駛）、首爾（84,900 多棟）。台北更新。清單是 `maps` 分支的 `index2.txt`。
+- **地標有自己的造型**：東京鐵塔、晴空塔、台北 101、首爾塔，遠近同一套，夜裡打燈（`Preview/Landmarks.h`）。
+- **開場改成遊戲實拍短片**：四個鏡頭由遊戲自己的引擎錄製（`Preview/assets/opening.mp4`）。手機播不了時退回原本手繪的開場。
+- **按「繼續」不再重建畫面**：資源和前幾格畫面在開場後面先跑完；換解析度就地進行；上次適合的解析度會記住。
+- 製作工具：`fetch_city.py` 一次抓齊原始資料，密集民宅合併，補上海灣與森林。
+
+## 原生 Vulkan 0.76
 
 - **重慶擴大到 16 × 13 公里**（原本 6 × 4.25），遊戲內可行駛範圍 32 × 26 公里：觀音橋、南坪、楊家坪、南濱路、南山、紅岩村都是真實道路與樓房位置，共 66,324 棟。新增 11 個起點。
 - **地圖沒有牆了**：快到邊緣時車會自己轉回來並提示，不撞擊、不減速。邊界外接著連綿的山。
