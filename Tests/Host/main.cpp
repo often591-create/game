@@ -120,6 +120,8 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
    if(getenv("HOLES")&&i==5){auto&g=R->sim;auto&e=g.cars[0];g.armed=false;for(auto&q:g.cars)if(&q!=&e&&q.type==0&&std::hypot(q.x-g.x,q.z-g.z)<40)q.type=3;e=ND::Entity{};e.type=0;e.edge=0;e.dir=g.angle;const float s=std::sin(g.angle),c=std::cos(g.angle);e.x=g.x+s*7+c*2;e.z=g.z+c*7-s*2;e.y=g.alt;e.wreck=9;e.home=e.dir;for(int q=0;q<11;q++)g.pierce(e,g.x,g.alt+1,g.z);}
    if(getenv("AT")&&i==4){float a,b;sscanf(getenv("AT"),"%f,%f",&a,&b);R->sim.teleport(a,b,0);R->sim.loose=true;}
    if(getenv("PUT")&&i==6){float a,b,d=0,v=0,y=-1e9f;sscanf(getenv("PUT"),"%f,%f,%f,%f,%f",&a,&b,&d,&v,&y);auto&g=R->sim;g.sx=a;g.sz=b;g.x=a;g.z=b;g.heading=g.angle=d;g.body.u=g.speed=v;g.loose=true;if(y>-1e8f){g.alt=y;g.fall=0;g.airborne=false;}}
+   // HIGH=metres: fly there, for looking down from a height.
+   if(getenv("HIGH")&&i>6){auto&g=R->sim;g.alt=atof(getenv("HIGH"));g.fall=0;g.airborne=true;}
    if(getenv("ALT")&&i%10==0)printf("i %d alt %.2f sink %.2f air %d wet %d u %.1f\n",i,R->sim.alt,R->sim.sinking,R->sim.airborne,R->sim.soaked,R->sim.body.u);
    if(getenv("WALL")&&i==8){auto&g=R->sim;float v=20,away=12;sscanf(getenv("WALL"),"%f,%f",&v,&away);ND::Game::Face best;float far=1e9f;for(int k=0;k<120;k++){ND::Game::Face q;const float a=k*.05236f,d=g.reachTo(g.x,(g.real()?g.alt:0.f)+1.2f,g.z,std::sin(a),std::cos(a),120.f,&q);if(q.any&&q.high>(g.real()?g.alt:0.f)+3&&q.left+q.right>5&&d>5&&d<far){far=d;best=q;}}
     if(best.any){const float s=(best.right-best.left)*.5f*.6f;g.x=float(g.sx=best.x+best.nz*s+best.nx*away);g.z=float(g.sz=best.z-best.nx*s+best.nz*away);g.heading=g.angle=std::atan2(-best.nx,-best.nz);if(g.real())g.alt=ND::Real::city().ground(g.x,g.z,g.alt,8).y;g.body.u=v;g.body.w=g.body.r=0;g.speed=v;g.loose=true;printf("wall %.1f m, face %.1f+%.1f high %.1f\n",far,best.left,best.right,best.high);}else puts("no wall");}
@@ -132,6 +134,7 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
    float turned=yaw,lifted=pitch,near_=zoom;
    // CAM=yaw,yaw,lift,lift,zoom,zoom: a camera that moves from the first saved frame to the last.
    if(const char* cam=getenv("CAM")){float q[6];if(sscanf(cam,"%f,%f,%f,%f,%f,%f",q,q+1,q+2,q+3,q+4,q+5)==6){const float u=std::clamp(float(k)/std::max(1,(n-1)*every),0.f,1.f),e=u*u*(3-2*u)*.6f+u*.4f;turned=q[0]+(q[1]-q[0])*e;lifted=q[2]+(q[3]-q[2])*e;near_=q[4]+(q[5]-q[4])*e;R->filming=true;if(getenv("BACKED"))R->filmBack=atof(getenv("BACKED"));}}
+   if(getenv("DIVE"))R->realPitch=atof(getenv("DIVE"));
    R->render(steerNow,keysNow,0,st,0,0,turned,lifted,near_);
    if(grab){char b[32];snprintf(b,32,"_%03d.final",k/every);save(std::string(v[2])+b,shot,0,0);}}
   if(getenv("KEEP")){R->rubber.dirty=true;R->rubber.save(getenv("KEEP"));}
