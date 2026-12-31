@@ -404,12 +404,13 @@ inline float roadside(const City& c,float x,float z,float y){
 }
 inline float houseAt(const City& c,float x,float z){
  // Distance to the nearest wall, and minus one inside a building.
- float best=99;int crossings=0;
+ float best=99;
  for(const auto& w:c.walls[c.bucket(x,z)]){
   if(w.high-w.low<2.5f)continue; // A parapet.
   const float vx=w.x1-w.x0,vz=w.z1-w.z0,t=sat(((x-w.x0)*vx+(z-w.z0)*vz)/std::max(1e-4f,vx*vx+vz*vz));best=std::min(best,std::hypot(x-w.x0-t*vx,z-w.z0-t*vz));
  }
- (void)crossings;return best;
+ if(best>.3f)for(int b:c.roofs[c.bucket(x,z)])if(c.inside(c.buildings[b],x,z))return -1; // Also in the middle of a big hall, far from any wall.
+ return best;
 }
 // Vertices of a tree with light leaves, and at most with all of them.
 constexpr int LightCost=3+36+7*(36+17*6);
@@ -433,6 +434,37 @@ inline void furnish(Painter& p,const City& c,const Seg& s,std::vector<Tree>* tre
    // An empty triangle at the foot tells the renderer what stands here.
    if(light){for(int i=0;i<3;i++)p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,uint32_t(e.bridge()),rx,rz,2.f*side,Level::Foot});lamp(p,q,rx,rz,float(side),e.bridge());}
    else trees->push_back({q,5.4f,uint32_t(n*7919+side*131+s.edge*2713)*2654435761u>>8,3});
+  }
+ }
+}
+inline void woods(const City& c,const Stream::TileRef& ref,std::vector<Tree>& trees){
+ const float ox=ref.x*Stream::width,oz=ref.z*Stream::width;
+ // Woods on the slopes and in the parks.
+ const int every=ref.lod==0?1:ref.lod==1?2:4;
+ if(ref.lod<2)for(int j=0;j<28;j+=every)for(int i=0;i<28;i+=every){
+  const uint32_t seed=uint32_t((ref.x*28+i)*73856093)^uint32_t((ref.z*28+j)*19349663);const uint32_t h=seed*2654435761u>>5;
+  const float x=ox+(i+.2f+.6f*float(h&255)/255.f)*Stream::width/28,z=oz+(j+.2f+.6f*float(h>>8&255)/255.f)*Stream::width/28,y=c.terrain(x,z);
+  if(y<2.f||c.covered(x,z)==2)continue;
+  const bool park=c.covered(x,z)==1;if(!park&&(h>>16&3)==0)continue;
+  // Where the land is not green by itself: a few trees in the open, spruce on
+  // the shaded slopes below the snow, none among the dunes.
+  if(c.land&&c.land!=City::Winter&&!park){
+   if(y>.80f*c.snowline)continue;
+   float ax=0,az=0;c.terrain(x,z,&ax,&az);const float grove=rough(int(std::floor(x/90)),int(std::floor(z/90)));
+   if(c.land==City::Desert)continue;
+   if(c.land==City::Steppe&&(h>>13&63)>1)continue;
+   if(c.land==City::Alpine&&(std::hypot(ax,az)<.10f||az>.05f||grove<.40f))continue;
+   if(c.land==City::Mountain&&grove<.22f)continue;
+  }
+  if(!park){float gx=0,gz=0;c.terrain(x,z,&gx,&gz);if(std::hypot(gx,gz)<.16f&&(h>>22&7)!=0)continue;}
+  if(c.blocks(x,y,z,11.f,2.5f)||roadside(c,x,z,y)<(park?3.5f:7.f)||houseAt(c,x,z)<3.6f)continue;
+  const float size=6.f+4.5f*float(h>>18&15)/15.f;
+  if(ref.lod)trees.push_back({{x,y,z},size,h,0,0});
+  else{
+   // A square or a lawn can be driven on, however far the street is: only
+   // slopes are left to the woods. Trees on the flat come after those at a street.
+   float gx=0,gz=0;c.terrain(x,z,&gx,&gz);const float road=roadside(c,x,z,y);
+   trees.push_back({{x,y,z},size,h,3,std::hypot(gx,gz)<.22f?std::min(road,9.f):road});
   }
  }
 }
@@ -474,7 +506,8 @@ inline void road(Painter& p,const City& c,const Seg& s,int lod){
    for(const P3& q:side>0?std::array<P3,6>{i0,i1,o1,i0,o1,o0}:std::array<P3,6>{o0,o1,i1,o0,i1,i0})p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,0x3c3e41,0,0,0,36});
   }
   if(shut&&(lod==0||e.bridge())){
-   const P3 i0=L(w0,h),i1=R(w0,h),o0=L(w1,h),o1=R(w1,h);
+   const float rim=e.tunnel()?side*(half+verge+.15f):w1; // As wide as the ground was cut, also where no wall stands.
+   const P3 i0=L(w0,h),i1=R(w0,h),o0=L(rim,h),o1=R(rim,h);
    for(const P3& q:side>0?std::array<P3,6>{i0,i1,o1,i0,o1,o0}:std::array<P3,6>{o0,o1,i1,o0,i1,i0})p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,0x565759,0,0,0,36});
    if(lod==0&&lifted){if(side>0)p.quad(L(w0,0),R(w0,0),i1,i0,0x8c8e90);else p.quad(i0,i1,R(w0,0),L(w0,0),0x8c8e90);}
    if(lod==0&&!e.bridge()&&!e.tunnel()){// Where the slope falls away, or a lower street was cut into it, a
@@ -678,40 +711,29 @@ std::vector<Tree> trees;
   for(int f=0;f<4;f++)for(size_t i=0;i+2<kept.size();i+=3)if(family(kept[i].kind)==f)out.insert(out.end(),kept.begin()+i,kept.begin()+i+3);
   kept.swap(out);out.clear();
  }
- // Woods on the slopes and in the parks.
- const int every=ref.lod==0?1:ref.lod==1?2:4;
- if(ref.lod<2)for(int j=0;j<28;j+=every)for(int i=0;i<28;i+=every){
-  const uint32_t seed=uint32_t((ref.x*28+i)*73856093)^uint32_t((ref.z*28+j)*19349663);const uint32_t h=seed*2654435761u>>5;
-  const float x=p.ox+(i+.2f+.6f*float(h&255)/255.f)*Stream::width/28,z=p.oz+(j+.2f+.6f*float(h>>8&255)/255.f)*Stream::width/28,y=c.terrain(x,z);
-  if(y<2.f||c.covered(x,z)==2)continue;
-  const bool park=c.covered(x,z)==1;if(!park&&(h>>16&3)==0)continue;
-  // Where the land is not green by itself: a few trees in the open, spruce on
-  // the shaded slopes below the snow, none among the dunes.
-  if(c.land&&c.land!=City::Winter&&!park){
-   if(y>.80f*c.snowline)continue;
-   float ax=0,az=0;c.terrain(x,z,&ax,&az);const float grove=rough(int(std::floor(x/90)),int(std::floor(z/90)));
-   if(c.land==City::Desert)continue;
-   if(c.land==City::Steppe&&(h>>13&63)>1)continue;
-   if(c.land==City::Alpine&&(std::hypot(ax,az)<.10f||az>.05f||grove<.40f))continue;
-   if(c.land==City::Mountain&&grove<.22f)continue;
-  }
-  if(!park){float gx=0,gz=0;c.terrain(x,z,&gx,&gz);if(std::hypot(gx,gz)<.16f&&(h>>22&7)!=0)continue;}
-  if(c.blocks(x,y,z,11.f,2.5f)||roadside(c,x,z,y)<(park?3.5f:7.f)||houseAt(c,x,z)<3.6f)continue;
-  const float size=6.f+4.5f*float(h>>18&15)/15.f;
-  if(ref.lod){if(!add([&](Painter& q){tree(q,{x,y,z},size,h,0);}))break;}
-  else{
-   // A square or a lawn can be driven on, however far the street is: only
-   // slopes are left to the woods. Trees on the flat come after those at a street.
-   float gx=0,gz=0;c.terrain(x,z,&gx,&gz);const float road=roadside(c,x,z,y);
-   trees.push_back({{x,y,z},size,h,3,std::hypot(gx,gz)<.22f?std::min(road,9.f):road});
-  }
- }
+ std::vector<Tree> woods_;woods(c,ref,ref.lod?woods_:trees);
+ for(const auto& t:woods_)if(!add([&](Painter& q){tree(q,t.at,t.size,t.seed,0);}))break;
  // Rays, and everything up to the first near tree, see the middle level. What
  // comes after it is only ever drawn, never traced.
  // Fine leaves go to the trees one drives past. Deep in the woods, where no
  // street comes near, the light version does at any distance.
  std::stable_sort(trees.begin(),trees.end(),[](const Tree& a,const Tree& b){return a.road<b.road;});
  size_t n=0;while(n<trees.size()&&trees[n].road<Deep)n++;
+ {
+  // A tree one passes closely must have its near leaves. Where a tile cannot
+  // hold them for all, it holds fewer trees: first deep in the woods, then
+  // between the row at the street and the woods.
+  const size_t left=room-std::min(room,kept.size()),each=600+LightCost,rich=std::min<size_t>(n,44)*800;
+  size_t deep=trees.size()-n;const size_t spare=left>n*each+rich?(left-n*each-rich)/141:0;
+  const size_t few=std::min(deep,std::max<size_t>(spare,160));
+  auto thin=[&](size_t from,size_t to,size_t keep){ // Evenly, not from one end.
+   size_t w=from;const size_t all=to-from;for(size_t i=0;i<all;i++)if((i+1)*keep/std::max<size_t>(1,all)>i*keep/std::max<size_t>(1,all))trees[w++]=trees[from+i];
+   trees.erase(trees.begin()+w,trees.begin()+to);return w-from;};
+  if(few<deep)deep=thin(n,trees.size(),few);
+  const size_t most=(left-std::min(left,deep*141+rich))/each;
+  if(n>most){size_t row=0;while(row<n&&trees[row].road<3.f)row++;
+   if(row<most)n=row+thin(row,n,most-row);else{thin(row,n,0);n=thin(0,row,most);}}
+ }
  size_t cost=0;for(const auto& t:trees)cost+=t.road<Deep?600:141;while(n&&kept.size()+cost>shared){n--;cost-=459;} // A full tile gets fewer levels.
  for(size_t i=0;i<trees.size();i++){const auto& t=trees[i];if(!add([&](Painter& q){if(i<n)levelled(q,t.at,t.size,t.seed,1,Level::Mid);else if(i&1)levelled(q,t.at,t.size,t.seed,0,Level::Thin,true);else tree(q,t.at,t.size,t.seed,0,true);}))break;}
  limit=room;

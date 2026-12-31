@@ -34,7 +34,7 @@ final class Towns {
  private final Handler main=new Handler(Looper.getMainLooper());
  private final Context app;volatile List<Town> list=new ArrayList<>();private volatile boolean asking;
  volatile Runnable redraw=()->{};
- Towns(Context c){app=c.getApplicationContext();list=read(app.getSharedPreferences("drive",0).getString("towns3",""));}
+ Towns(Context c){app=c.getApplicationContext();list=read(app.getSharedPreferences("drive",0).getString("towns4",""));}
 
  // One city per line: number, name, note, file, size, SHA-256.
  private List<Town> read(String text){
@@ -61,10 +61,10 @@ final class Towns {
   new Thread(()->{
    HttpsURLConnection h=null;
    try{
-    h=open("index3.txt");ByteArrayOutputStream all=new ByteArrayOutputStream();
+    h=open("index4.txt");ByteArrayOutputStream all=new ByteArrayOutputStream();
     try(InputStream in=h.getInputStream()){byte[] b=new byte[8192];for(int n;(n=in.read(b))>0;){all.write(b,0,n);if(all.size()>65536)throw new IOException("list");}}
     String text=new String(all.toByteArray(),StandardCharsets.UTF_8);List<Town> found=read(text);
-    if(!found.isEmpty())main.post(()->{list=found;app.getSharedPreferences("drive",0).edit().putString("towns3",text).apply();redraw.run();});
+    if(!found.isEmpty())main.post(()->{list=found;app.getSharedPreferences("drive",0).edit().putString("towns4",text).apply();redraw.run();});
    }catch(IOException ignored){} // Without a network the last list stays.
    finally{if(h!=null)h.disconnect();asking=false;}
   },"towns").start();

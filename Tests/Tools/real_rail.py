@@ -43,7 +43,7 @@ for kind,name,q in rails:
             if D<w/2+2.2:
                 v=P[b][[0,2]]-P[a][[0,2]];u=q[min(n-1,i+1)]-q[max(0,i-1)];par=abs(v@u)/(np.hypot(*v)*np.hypot(*u)+1e-6)
                 # On the double deck bridges the trains run under the cars.
-                if name!='2号线' and fl&2 and par>.96:fix[i]=y-7.4
+                if name!='2号线' and fl&2 and par>.96 and y-g[i]>13.:fix[i]=y-7.4
                 elif np.isnan(fix[i]):low[i]=max(low[i],y+6.6)
     ends=[g[0]+(1 if g[0]>0 else 14),g[-1]+(1 if g[-1]>0 else 14)];need={}
     for it in range(40):

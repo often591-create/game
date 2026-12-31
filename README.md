@@ -2,7 +2,17 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.80（開發中，尚未發布）
+## 原生 Vulkan 0.81（開發中，尚未發布）
+
+全圖穿模檢查：十一張地圖的每一段路、每一棵樹、每一盞路燈和每一段高架鐵路都用 `Tests/Tools/AuditCity.cpp` 查過。
+
+- 互相穿過的路分開：岔路口還沒分清的兩條路算同一面，其餘的上下錯開；太陡的路段放緩。
+- 大房子中央不再種樹；隧道口 10 公分的細縫補上。
+- 高架鐵路不再穿過房子（李子壩除外，那裡是真的），重慶 3 號線不再鑽進新溉大道的路面。
+- 路邊每棵樹都有近距離的細樹葉，走近時看得到一片片小葉子。
+- 十張下載地圖都重做，要重新下載。
+
+## 原生 Vulkan 0.80
 
 - **七張新地圖**：賽里木湖、庫木塔格沙漠、海拉爾草原、哈爾濱（結冰的松花江可以開）、上海、香港、富士山與河口湖。沙漠、草原、雪地、高山草甸各有自己的地面和樹；遠山最遠看到幾十公里外。
 - **水上**：流線快艇船身。**空中**：引擎吊在機翼兩側，不限高度，減速時升起擾流板，接近地面時機腹燈照亮下方；主燈是照到一公里外的探照燈。高空看得到整座城市的路網和路燈。

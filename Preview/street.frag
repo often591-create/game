@@ -1456,6 +1456,19 @@ void main(){
    alb*=max(.10,shade)*mix(vec3(1.),vec3(1.24,1.10,.62),smoothstep(.5,.95,clump)*.7);
    if(c.g>c.r*1.3)alb*=mix(vec3(1.),vec3(1.55,1.,.52),smoothstep(.62,.82,c.b/max(c.g,.01)));
    ao=.50+.50*smoothstep(-.7,.75,N.y);
+   float blade=1.-smoothstep(9.,26.,d);
+   if(blade>0.&&max(c.r,c.b)<c.g*.97){
+    // Up close one card is a twig full of leaves: small ovals, each with its own
+    // green and its own turn to the light, a rib, and dark air between them.
+    vec3 plane=abs(cross(dFdx(pos),dFdy(pos)));
+    vec2 q=(plane.y>max(plane.x,plane.z)?world.xz:plane.x>plane.z?world.zy:world.xy)*8.,cell_=floor(q),rib=vec2(0.);float best=9.,tone_=0.;
+    for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+     vec2 o=vec2(i,j)+cell_;float r1=noise(o),r2=noise(o+37.7),t=r1*6.283;vec2 e=q-o-.5-.36*(vec2(r1,r2)-.5)*2.,g=vec2(e.x*cos(t)+e.y*sin(t),(e.y*cos(t)-e.x*sin(t))*2.);
+     float m=dot(g,g)+.12*r2;if(m<best){best=m;tone_=r2;rib=g;}
+    }
+    float body=1.-smoothstep(.34,.66,best),vein=1.-.22*(1.-smoothstep(.02,.10,abs(rib.y)));
+    alb*=mix(1.,mix(.36,(.84+.62*tone_)*vein,body),blade);ao*=mix(1.,mix(.55,1.,body),blade);
+   }
    float through=pow(max(dot(v,sunDir),0.),3.);
    facing=facing*.78+(.16+.55*through)*cloudSun*smoothstep(-.25,.35,dot(N,sunDir)+through);
   }else{

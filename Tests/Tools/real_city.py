@@ -148,24 +148,72 @@ def twins(ea,eb): # The two halves of one bridge, whatever level the map gives t
     a,b=ea[0],eb[0]
     if not(a['br'] and b['br'] and a['name'] and a['name']==b['name']):return False
     v=pts[ea[2]]-pts[ea[1]];w=pts[eb[2]]-pts[eb[1]];return abs(v@w)>.96*np.hypot(*v)*np.hypot(*w)
+# How far it is by road from one stretch to another. Two that part at a fork are
+# one surface until they are clear of each other; two that lie over each other
+# with no way between them nearby are two decks.
+net=collections.defaultdict(list)
+for _,p_,q_ in seg:
+    l=float(np.hypot(*(pts[p_]-pts[q_])));net[p_].append((q_,l));net[q_].append((p_,l))
+reach_={}
+def reach(i,most=130.):
+    if i not in reach_:
+        import heapq as hq
+        o={i:(0.,i)};h=[(0.,i)]
+        while h:
+            d,k=hq.heappop(h)
+            if d>o[k][0]:continue
+            for j,l in net[k]:
+                if d+l<most and d+l<o.get(j,(1e9,0))[0]:o[j]=(d+l,k);hq.heappush(h,(d+l,j))
+        reach_[i]=o
+    return reach_[i]
+def apart(ea,eb):
+    best=1e9
+    for i in ea[1:]:
+        o=reach(i)
+        for k in eb[1:]:
+            if k not in o or o[k][0]>=best:continue
+            best=far=o[k][0];n=k;back=far<30
+            # From one arm of a fork to the other the way turns round on the spot.
+            # A ramp that winds up over itself never does: that is two decks.
+            while n!=i and not back:
+                m=o[n][1]
+                if m!=i:
+                    u=pts[m]-pts[n];v=pts[o[m][1]]-pts[m];back=u@v<-.4*np.hypot(*u)*np.hypot(*v)
+                n=m
+            if not back:best=1e8
+    return best
+def upon(a,b): # Where the middle of a comes to lie on b: along it, and beside it in half widths.
+    m=(pts[seg[a][1]]+pts[seg[a][2]])/2;p=pts[seg[b][1]];v=pts[seg[b][2]]-p;t=(m-p)@v/max(1e-3,v@v)
+    return t,np.hypot(*(m-p-t*v))/max(1e-3,wd[b]/2)
+def stacked(a,b):return seg[a][0]['lev']!=seg[b][0]['lev'] and min(upon(a,b)[1] if -.2<upon(a,b)[0]<1.2 else 9,upon(b,a)[1] if -.2<upon(b,a)[0]<1.2 else 9)<.8
 rank=lambda e:e['lev'] if e['lev'] else (1 if e['br'] else -1 if e['tu'] else 0)
 for a,b in zip(A,Bb):
     ea,eb=seg[a],seg[b]
     if a==b or {ea[1],ea[2]}&{eb[1],eb[2]}:continue
     ra,rb=rank(ea[0]),rank(eb[0])
-    if ra<=rb or twins(ea,eb):continue
+    if ra<=rb or twins(ea,eb) and not stacked(a,b):continue
     # Neighbours a few metres from their fork are still one road.
     if shapely.distance(lines[a],lines[b])>(wd[a]+wd[b])/2-.6:continue
+    if apart(ea,eb)<120:continue
     over[(a,b)]=1
 # Carriageways side by side on one level share their height where they touch.
-tied=0
+tied=0;one=0;ties=[];lap=[]
+mid=shapely.points(np.array([(pts[p_]+pts[q_])/2 for _,p_,q_ in seg]))
+for a,b in zip(*tree.query(shapely.buffer(mid,8.),predicate='intersects')):
+    ea,eb=seg[a],seg[b]
+    if a==b or ea[0] is eb[0] or {ea[1],ea[2]}&{eb[1],eb[2]}:continue
+    t,o_=upon(a,b)
+    if not(-.05<=t<=1.05 and o_<=1.15):continue
+    near_=apart(ea,eb)<120;lap.append((a,b,t,near_))
+    if near_:eq([(ea[1],.5),(ea[2],.5),(eb[1],t-1),(eb[2],-t)],0,4);one+=1
+print('one surface at forks',one)
 A2,B2=tree.query(shapely.buffer(lines,wd/2+7.,cap_style='flat'),predicate='intersects')
 for a,b in zip(A2,B2):
     ea,eb=seg[a],seg[b]
-    if a==b or {ea[1],ea[2]}&{eb[1],eb[2]} or rank(ea[0])!=rank(eb[0]) and not twins(ea,eb):continue
+    if a==b or {ea[1],ea[2]}&{eb[1],eb[2]} or rank(ea[0])!=rank(eb[0]) and (not twins(ea,eb) or stacked(a,b)):continue
     m=(pts[eb[1]]+pts[eb[2]])/2;v=pts[ea[2]]-pts[ea[1]];t=(m-pts[ea[1]])@v/max(1e-3,v@v)
     if t<-.05 or t>1.05 or np.hypot(*(m-pts[ea[1]]-t*v))>(wd[a]+wd[b])/2+(3. if twins(ea,eb) else .3):continue
-    t=min(1,max(0,t));eq([(ea[1],1-t),(ea[2],t),(eb[1],-.5),(eb[2],-.5)],0,5);tied+=1
+    t=min(1,max(0,t));ties.append((id(ea[0]),id(eb[0]),[(ea[1],1-t),(ea[2],t),(eb[1],-.5),(eb[2],-.5)]));tied+=1
 print('tied',tied)
 fork=set(n for n,k in deg.items() if k>=3)
 def near_fork(i,r):return any(np.hypot(*(pts[i]-pts[f]))<r for f in list(fork)[:0])
@@ -185,12 +233,18 @@ while heap:
     for j,l in along[i]:
         if d_+l<way[j]:way[j]=d_+l;heapq.heappush(heap,(d_+l,j))
 cover_=np.where(low_&~high_,np.minimum(7.2,.085*np.minimum(way,1e6)),0)
+la,lb=np.array([[seg[q[0]][1],seg[q[0]][2],seg[q[1]][1],seg[q[1]][2]] for q in lap]).reshape(-1,4),np.array([q[2] for q in lap]);split={};stick={}
 base=(list(I),list(J),list(V),list(B),rows);y=None;active={}
-for it in range(14):
+for it in range(22):
     I,J,V,B,rows=list(base[0]),list(base[1]),list(base[2]),list(base[3]),base[4]
     for (a,b),(need,w) in active.items():
         eq([(seg[a][1],.5),(seg[a][2],.5),(seg[b][1],-.5),(seg[b][2],-.5)],need,w)
     for i,w in list(active_w.items()) if it else []:eq([(i,1)],i_need[i],w)
+    for i,j,cs in ties:
+        if (i,j) not in split and (j,i) not in split:eq(cs,0,5)
+    for k_,w in stick.items():a,b,t,_=lap[k_];eq([(seg[a][1],.5),(seg[a][2],.5),(seg[b][1],t-1),(seg[b][2],-t)],0,w)
+    for k_,(up,w) in list(push.items()) if it else []:a,b,t,_=lap[k_];eq([(seg[a][1],.5),(seg[a][2],.5),(seg[b][1],t-1),(seg[b][2],-t)],up*5.8,w)
+    for k_,(b_,w) in list(gentle.items()) if it else []:eq([(pa[k_],1),(pb[k_],-1)],b_,w)
     M=sp.csr_matrix((V,(I,J)),shape=(rows,N));y=sl.spsolve((M.T@M).tocsc(),M.T@np.array(B))
     if not it:active_w={};i_need={}
     bad=0
@@ -204,8 +258,33 @@ for it in range(14):
             if e['br'] and overwater[i] and y[i]<13:active_w[i]=min(3,active_w.get(i,.2)*1.5);i_need[i]=15
             if e['br'] and not overwater[i] and y[i]<G[i]-.4 and not e['lev']<0:active_w[i]=min(2,active_w.get(i,.2)*1.5);i_need[i]=G[i]+.8
             if e['tu'] and not high_[i] and y[i]>G[i]-cover_[i]+.3:active_w[i]=min(2,active_w.get(i,.1)*1.5);i_need[i]=G[i]-cover_[i]-.3
+    # What still cuts through one another: one surface near a fork, two decks elsewhere.
+    if not it:push={};gentle={};pa=np.array([q[1] for q in seg]);pb=np.array([q[2] for q in seg]);pl=np.maximum(1,np.hypot(*(pts[pa]-pts[pb]).T))
+    # No street is a wall: past 38 in a hundred it gives way.
+    if it>=3:
+        rise=(y[pa]-y[pb])/pl
+        for k_ in np.nonzero(abs(rise)>.38)[0]:gentle[k_]=(np.sign(rise[k_])*.33*pl[k_],min(12,gentle.get(k_,(0,.4))[1]*1.6))
+    cutting=0
+    if len(lap):
+        dy=(y[la[:,0]]+y[la[:,1]])/2-(1-lb)*y[la[:,2]]-lb*y[la[:,3]];hit=np.nonzero((abs(dy)>.8)&(abs(dy)<4.4))[0];cutting=int(((abs(dy)>.9)&(abs(dy)<3.6)).sum())
+        if it>=4:
+            vote=collections.Counter()
+            for k_ in hit:
+                a,b,t,near_=lap[k_]
+                if near_:stick[k_]=min(30,stick.get(k_,3)*1.6)
+                else:
+                    ea,eb=seg[a][0],seg[b][0];i,j=id(ea),id(eb);g=(min(i,j),max(i,j));o_=rank(ea)-rank(eb)
+                    vote[g]+=(1 if i<j else -1)*(np.sign(o_)*100 if o_ else dy[k_])
+            for g,v in vote.items():
+                if g not in split:split[g]=1 if v>0 else -1
+            for k_ in range(len(lap)):
+                a,b,t,near_=lap[k_];i,j=id(seg[a][0]),id(seg[b][0]);g=(min(i,j),max(i,j))
+                if near_ or g not in split:continue
+                up=split[g]*(1 if i<j else -1)
+                if up*dy[k_]<5.:push[k_]=(up,min(12.,push.get(k_,(0,.6))[1]*1.5))
+    print('cutting',cutting,'pushed',len(push),'stuck',len(stick))
     print('pass',it,'too low',bad,'of',len(over))
-    if bad<len(over)*.01:break
+    if bad<len(over)*.001 and cutting<12 and it>5:break
 slope=np.array([abs(y[a]-y[b])/max(1,np.hypot(*(pts[a]-pts[b]))) for _,a,b in seg]);print('slope pct 50/95/99/max',np.round(100*np.percentile(slope,[50,95,99,100]),1))
 gd=~free;print('ground road vs terrain: 50/95/max',np.round(np.percentile(abs(y-G)[gd],[50,95,100]),1))
 # --- the ground meets the roads that run on it
