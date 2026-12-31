@@ -21,6 +21,12 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - name: The handoff speaks of this version
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          python Tests/CheckHandoff.py
+          if($LASTEXITCODE){throw 'HANDOFF.md or docs/FILES.md was not updated'}
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

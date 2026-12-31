@@ -26,6 +26,7 @@
 | `Source/NeonDrive/Chassis.h` | 輪胎抓地、甩尾 |
 | `Source/NeonDrive/Gearbox.h` | 檔位和轉速 |
 | `Source/NeonDrive/CarMotion.h` | 車身傾斜、鏡頭跟隨（只影響畫面） |
+| `Source/NeonDrive/DrivePose.h`、`Headlights.h` | 把車擺到路上的位置和方向；遠近燈自動切換 |
 | `Source/NeonDrive/Combat.h`、`Preview/WarPaint.h` | 武器、損傷；凹痕、火、煙 |
 | `Source/NeonDrive/NearMiss.h`、`Race.h`、`Stage.h`、`Sprint.h`、`Duel.h`、`Pace.h` | 貼身超車、賽事、區間計時、400 公尺、對決、最佳紀錄 |
 | `Source/NeonDrive/Production.h`、`Preview/Garage.h`、`CarCache.h` | 車輛外型 |
@@ -37,6 +38,7 @@
 | `Source/NeonDrive/World.h`、`TileSpace.h`、`Bends.h`、`Wild.h` | 無限道路、很遠也準的座標、彎道、野外 |
 | `Countryside.h`、`Harbour.h`、`Highland.h`、`Northern.h`、`Neighbourhood.h`、`Plaza.h`、`Pavement.h` | 各區景物 |
 | `Scenic.h`、`TrafficClock.h` | 風景收藏、各時段車流 |
+| `WorldTypes.h`、`DriveVertex.h` | 共用的小型資料型別、頂點格式 |
 | `Preview/Tour.h`、`TourMesh.h` | 線上路線巡遊 |
 
 ## 畫面
@@ -45,7 +47,9 @@
 | `Preview/renderer.cpp` | Vulkan 主程式：每幀流程、鏡頭、按鍵和指令、回傳給介面的數值 |
 | `Preview/street.frag`、`street.vert` | 地面、房子、樹葉、水、夜燈、光追反射 |
 | `Preview/post.frag` | 調色、拍照景深 |
-| `Preview/Clouds.glsl`、`CloudField.glsl`、`CloudPass.h`、`cloud.vert`、`skycopy.frag` | 雲和天空 |
+| `Preview/post.vert`、`city.comp` | 全螢幕三角形、畫面前的計算著色器 |
+| `Preview/Mesh.h`、`SignGlyphs.h` | 虛構世界的地圖格和植物模型、招牌字形 |
+| `Preview/Clouds.glsl`、`CloudField.glsl`、`CloudChannels.h`、`CloudPass.h`、`cloud.vert`、`skycopy.frag` | 雲和天空 |
 | `Preview/SunMap.h`、`sun.vert`、`LightCache.h`、`light.comp`、`BeamLayers.h`、`GlowPass.h` | 陰影、光照快取、光束、光暈 |
 | `Preview/Stream.h` | 地圖格的載入和換新，邊開邊準備前方 |
 | `Preview/Visibility.h`、`DrawPlan.h`、`DrawBatch.h` | 哪些要畫、遠近換細節 |
@@ -60,6 +64,7 @@
 | `Main.java` | 主畫面、按鈕、選單、儀表；常數和 C++ 共用 |
 | `Motor.java`、`ShiftSounds.java`、`Effects.java` | 引擎、飛機、水聲、換檔和撞擊聲 |
 | `Pads.java`、`Wheel.java` | 按鍵位置、方向盤 |
+| `Board.java`、`RouteDialog.java` | 各頁共用的繪圖、線上路線輸入 |
 | `Garage.java`、`Tuning.java`、`Wallet.java`、`Events.java`、`Stages.java` | 車庫、改裝、金錢、賽事 |
 | `Opening.java`、`Film.java`、`PhotoMode.java`、`Postcards.java`、`Diary.java`、`Trip.java`、`CoDriver.java`、`CityMemory.java` | 開場、拍照、風景、日記、副駕 |
 | `Boost.java`、`BenchLog.java`、`BenchPower.java`、`PowerTest.java` | 效能提示、測試、功耗 |
@@ -69,6 +74,7 @@
 | 檔案 | 用途 |
 |---|---|
 | `Tests/*.cpp` | 43 項自動測試，城市看 `RealCityTests.cpp` |
+| `Tests/CheckHandoff.py` | 打包前檢查 HANDOFF.md 和本檔有沒有更新，沒更新就停止打包 |
 | `Tests/Host/` | 在電腦上畫出畫面 |
 | `Tests/Tools/dev/` | 常用輔助腳本，先跑 `setup.sh` |
 | `Tests/VerifySunbreak.ps1`、`.github/workflows/` | 打包、簽章、核對版本；推 `release/**` 觸發 |
