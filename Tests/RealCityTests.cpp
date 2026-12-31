@@ -138,6 +138,7 @@ int main(){
   {int landed=0,again=0;for(int s=0;s<40;s++){Rng r{uint32_t(s*7919+13)};auto h=fresh(c.x0+(c.X1()-c.x0)*(.2f+.6f*r.next()),c.z0+(c.Z1()-c.z0)*(.2f+.6f*r.next()),r.next()*6.28f,90);h->alt+=90;h->airborne=true;for(int i=0;i<60*30&&(i<30||h->airborne);i++){h->climb=i<30?0:-1;h->step(H,0,false,false,false);}
     if(h->airborne)continue;landed++;bool up=false;for(int i=0;i<60*4;i++){h->climb=0;h->step(H,0,false,false,false);up|=h->gliding;}again+=up;}
    std::printf("landed %d of 40, took off by itself %d\n",landed,again);CHECK(landed>30&&again<=2);}
+  static_assert(std::is_trivially_copyable<Game>::value,"The session on disk is plain data");
   // The autopilot finds its way between places, and lets go when it is there.
   {int there=0,hits=0;for(int s=0;s<5;s++){const auto& a=c.places[s*4];auto h=std::make_unique<Game>();h->reset();h->cruise=h->loose=true;h->trafficLevel=0;h->regionX=Real::Region;h->regionZ=0;h->realPlace(a[0],a[1],a[2]);h->pilotStart((s*4+7)%int(c.places.size()));
     for(int i=0;i<60*60*30&&h->automatic;i++)h->pilot(H,false,false);there+=h->arrivals;hits+=h->impacts;}

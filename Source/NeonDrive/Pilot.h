@@ -4,7 +4,9 @@
 // the brake gives the car back at once.
 struct Step {float x,y,z,along,half,pace;int edge;bool back;};
 bool automatic=false;int goal=-1,arrivals=0,refusals=0,bumps=0;float goalX=0,goalZ=0,toGoal=-1;
-std::vector<Step> path;size_t at=0;
+// Kept apart from the car, whose state is saved as plain data. After a restart
+// the way is simply worked out again.
+static inline std::vector<Step> path;size_t at=0;
 float progress=0,pilotLane=.99f,pilotSide=0,laneWait=0,behind=0,lost=0,waited=0,pushOn=0,shy=0,letPass=0,spotX=0,spotZ=0,rooted=0,stale=0,record=1e9f,keepSpeed=0,floorAhead=-1e9f;int farEdge=-1,farPoint=0;bool wasFlying=false,circling=false,openEnd=false;
 void pilotStart(int spot){
  path.clear();at=0;automatic=true;bumps=impacts;shy=letPass=0;goal=-1;toGoal=-1;pilotLane=.99f;pilotSide=0;laneWait=behind=lost=waited=pushOn=0;floorAhead=-1e9f;circling=false;farEdge=-1;rooted=stale=0;record=1e9f;wasFlying=gliding;keepSpeed=std::max(60.f,body.pace());
@@ -100,6 +102,7 @@ void pilot(float dt,bool rise,bool sink){
  // Afloat there are no streets: straight for the place, or on.
  if(boat()&&path.empty()){int e,q;float t;if(!c.nearest(x,alt,z,e,q,t,60.f,1.f)){step(dt,goal>=0?towards(std::atan2(goalX-x,goalZ-z),1.6f):0.f,true,false,false);return;}}
  if(path.empty()){lost-=dt;if(lost<=0){lost=1.5f;if(!chart()&&!chart(true)){path.clear();refusals++;pilotEnd();}else{across();stale=0;progress=0;if(goal>=0&&std::hypot(goalX-path.back().x,goalZ-path.back().z)>400.f){refusals++;pilotEnd();}}}if(path.empty()){step(dt,0,false,body.pace()>1.f,false);return;}}
+ if(at+1>=path.size()){path.clear();at=0;step(dt,0,false,false,false);return;}
  // Where it is along the way.
  float off=1e9f;{size_t hit=at;for(size_t i=at;i+1<path.size()&&i<at+14;i++){const auto &a=path[i],&b=path[i+1];const float vx=b.x-a.x,vz=b.z-a.z,t=sat(((x-a.x)*vx+(z-a.z)*vz)/std::max(1e-3f,vx*vx+vz*vz)),d=std::hypot(x-a.x-t*vx,z-a.z-t*vz)+std::abs(a.y-alt)*.5f+.02f*(i-at);if(d<off){off=d;hit=i;}}at=hit;}
  if(off>path[at].half+14.f){lost+=dt;if(lost>14.f||off>130.f||(lost>1.f&&std::abs(path[at].y-alt)>4.f)){path.clear();lost=0;step(dt,0,false,true,false);return;}}else lost=0;
