@@ -398,7 +398,9 @@ inline void road(Painter& p,const City& c,const Seg& s,int lod){
  float run=0;for(int k=0;k<s.k;k++)run+=std::hypot(c.at(e,k+1).x-c.at(e,k).x,c.at(e,k+1).z-c.at(e,k).z);
  const float len=std::hypot(b.x-a.x,b.z-a.z);
  // Half width, plus 100 for one way, plus 200 without markings.
- const float form=half+(e.oneway()?100.f:0.f)+(plain?200.f:0.f);const uint32_t asphalt=e.bridge()?0x33363b:0x2c2f34;
+ // And 1000 under the ceiling of a tunnel.
+ const bool vault=e.tunnel()&&c.terrain(.5f*(a.x+b.x),.5f*(a.z+b.z))>.5f*(a.y+b.y)+5.f;
+ const float form=half+(e.oneway()?100.f:0.f)+(plain?200.f:0.f)+(vault?1000.f:0.f);const uint32_t asphalt=e.bridge()?0x33363b:0x2c2f34;
  auto lay=[&](const P3& q,float x,float z){p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,asphalt,x,z,form,31});};
  lay(L(-half,up),-half,run);lay(R(-half,up),-half,run+len);lay(R(half,up),half,run+len);
  lay(L(-half,up),-half,run);lay(R(half,up),half,run+len);lay(L(half,up),half,run);
@@ -419,6 +421,10 @@ inline void road(Painter& p,const City& c,const Seg& s,int lod){
   // Footways end where another road comes in.
   const float px=mx+.5f*(ax+bx)*side*(half+.3f),pz=mz+.5f*(az+bz)*side*(half+.3f);
   const float ex=mx+.5f*(ax+bx)*w1,ez=mz+.5f*(az+bz)*w1;const bool shut=!c.opens(s.edge,px,my,pz,.05f)&&!c.opens(s.edge,ex,my,ez,-.15f)&&!c.opens(s.edge,L(w1,0).x,a.y,L(w1,0).z,-.3f)&&!c.opens(s.edge,R(w1,0).x,b.y,R(w1,0).z,-.3f);
+  if(!shut&&lod==0&&e.tunnel()){ // The ground is cut away here too, so where tunnels fork the floor goes on.
+   const float far=side*(half+verge+.15f);const P3 i0=L(w0,-.03f),i1=R(w0,-.03f),o0=L(far,-.03f),o1=R(far,-.03f);
+   for(const P3& q:side>0?std::array<P3,6>{i0,i1,o1,i0,o1,o0}:std::array<P3,6>{o0,o1,i1,o0,i1,i0})p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,0x3c3e41,0,0,0,36});
+  }
   if(shut&&(lod==0||e.bridge())){
    const P3 i0=L(w0,h),i1=R(w0,h),o0=L(w1,h),o1=R(w1,h);
    for(const P3& q:side>0?std::array<P3,6>{i0,i1,o1,i0,o1,o0}:std::array<P3,6>{o0,o1,i1,o0,i1,i0})p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,0x565759,0,0,0,36});
@@ -430,17 +436,16 @@ inline void road(Painter& p,const City& c,const Seg& s,int lod){
     for(int i=1,n=int(len/3.f)+1;i<n;i++){const float t=float(i)/n,lim=c.skirt(s.edge,u.x+t*(v.x-u.x),u.y+t*(v.y-u.y),u.z+t*(v.z-u.z),dx,dz),here=f0+t*(f1-f0);if(lim<here-.6f){f0=std::min(f0,lim);f1=std::min(f1,lim);}}
     const P3 d0=L(w1,-f0),d1=R(w1,-f1);if(side>0)p.quad(o0,o1,d1,d0,0x77797a);else p.quad(d0,d1,o1,o0,0x77797a);}
   }
-  P3 r0,r1;
-  if((e.bridge()||e.tunnel())&&c.parapet(s.edge,s.k,side,r0,r1)){
+  if(e.bridge()||e.tunnel())c.fence(s.edge,s.k,side,[&](const P3& r0,const P3& r1){
    if(e.tunnel()){
     // Tiled wall with a strip of light under the ceiling.
-    p.bar(r0,r1,.15f,-.3f,5.1f,0xb9b7ae);p.bar({r0.x-ax*side*.25f,r0.y,r0.z-az*side*.25f},{r1.x-bx*side*.25f,r1.y,r1.z-bz*side*.25f},.06f,4.3f,4.42f,0xffe2b0,3);
+    const float high=c.bank(r0,r1);p.bar(r0,r1,.15f,-.3f,high,0xb9b7ae);if(high>4.6f)p.bar({r0.x-ax*side*.25f,r0.y,r0.z-az*side*.25f},{r1.x-bx*side*.25f,r1.y,r1.z-bz*side*.25f},.06f,4.3f,4.42f,0xffe2b0,3);
    }else{
     p.bar(r0,r1,.12f,-DeckDepth,.42f,0x9b9d9c);if(lod==0){p.bar(r0,r1,.045f,.92f,1.0f,0xc9ccce);p.bar(r0,{r0.x+.12f*(r1.x-r0.x),r0.y+.12f*(r1.y-r0.y),r0.z+.12f*(r1.z-r0.z)},.05f,.42f,.95f,0xb4b7b9);
      // Only the great river bridges are dressed in light, a warm gold.
      if(c.names[e.name].find("\xe5\xa4\xa7\xe6\xa1\xa5")!=std::string::npos)p.bar(r0,r1,.135f,.30f,.36f,0xffc27a,3);}
    }
-  }
+  });
  }
  const float full=half+verge;
  if(e.bridge()&&earth<my-1.6f){
@@ -461,12 +466,21 @@ inline void road(Painter& p,const City& c,const Seg& s,int lod){
    }
   }
  }
- if(e.tunnel()&&earth>my+4.f){
-  p.quad(L(full,5.1f),R(full,5.1f),R(-full,5.1f),L(-full,5.1f),0x7d7c78);
+ if(e.tunnel()&&earth>my+5.f){
+  // Wider than the walls, so that the ceilings of a fork overlap.
+  const float roof=full+1.1f;// Where two pieces meet at an angle each reaches a little past the bend.
+  auto more=[&](int end)->float{const auto& arms=c.arms[c.ids[e.first+(end?e.count-1:0)]];if(s.k!=(end?e.count-2:0)||arms.size()<2)return 0.f;for(const auto& arm:arms)if(!c.edges[arm.edge].tunnel())return 0.f;return 4.f/std::max(1.f,len);};
+  const float m0=more(0),m1=more(1);auto A=[&](float w){P3 q=L(w,5.1f);q.x-=(b.x-a.x)*m0;q.y-=(b.y-a.y)*m0-(m0>0?.03f:0.f);q.z-=(b.z-a.z)*m0;return q;};auto B=[&](float w){P3 q=R(w,5.1f);q.x+=(b.x-a.x)*m1;q.y+=(b.y-a.y)*m1+(m1>0?.03f:0.f);q.z+=(b.z-a.z)*m1;return q;};
+  p.quad(A(roof),B(roof),B(-roof),A(-roof),0x7d7c78);
+  // They need not lie at one height; the step between them is closed.
+  if(!lod&&earth>my+7.6f)for(int side:{-1,1})if(c.opens(s.edge,mx+.5f*(ax+bx)*side*full,my,mz+.5f*(az+bz)*side*full,4.f))p.quad(L(side*roof,5.1f),R(side*roof,5.1f),R(side*roof,7.4f),L(side*roof,7.4f),0x7d7c78);
   // The portal: a concrete face where the hill begins.
   for(int end:{0,1}){
    const P3& q=end?b:a;const float rx=end?bx:ax,rz=end?bz:az;const int next=end?s.k+2:s.k-1;
-   const bool mouth=next<0||next>=e.count?c.terrain(q.x,q.z)<q.y+9.f:c.terrain(c.at(e,next).x,c.at(e,next).z)<c.at(e,next).y+4.f;
+   // Where two pieces of one tunnel meet far below the street is no portal.
+   const bool last=next<0||next>=e.count;const auto& arms=c.arms[c.ids[e.first+(end?s.k+1:s.k)]];
+   bool out=arms.size()<2;for(const auto& arm:arms)out|=last&&!c.edges[arm.edge].tunnel();
+   const bool mouth=last?out&&c.terrain(q.x,q.z)<q.y+9.f:c.terrain(c.at(e,next).x,c.at(e,next).z)<c.at(e,next).y+5.f;
    if(!mouth||lod)continue;
    const float top=std::max(6.6f,c.terrain(q.x,q.z)-q.y+1.f);
    const float wl=c.blocks(q.x-rx*(full+1.6f),q.y+5.1f,q.z-rz*(full+1.6f),top-5.1f,1.4f)?full:full+3,wr=c.blocks(q.x+rx*(full+1.6f),q.y+5.1f,q.z+rz*(full+1.6f),top-5.1f,1.4f)?full:full+3;if(c.blocks(q.x,q.y+7.5f,q.z,std::max(.5f,top-7.f),0))continue;
@@ -489,28 +503,6 @@ inline void earth(Painter& p,const City& c,int ix,int iz,int lod){
   const P3 a{x,h(u,v),z},b{x+w,h(u+step,v),z},d{x,h(u,v+step),z+w},e{x+w,h(u+step,v+step),z+w};
   const uint8_t cover=c.covered(x+w*.5f,z+w*.5f);
   if(cover==2&&std::max({a.y,b.y,d.y,e.y})<-.5f){p.quad({a.x,0,a.z},{d.x,0,d.z},{e.x,0,e.z},{b.x,0,b.z},0x3f6b62,12);continue;}
-  if(lod==0){
-   bool hole=false;
-   for(const auto& s:c.segs[c.bucket(x+w*.5f,z+w*.5f)]){
-    const auto& r=c.edges[s.edge];if(!r.tunnel())continue;const P3& q=c.at(r,s.k);const P3& t=c.at(r,s.k+1);
-    const float vx=t.x-q.x,vz=t.z-q.z,k=sat(((x+w*.5f-q.x)*vx+(z+w*.5f-q.z)*vz)/std::max(1e-4f,vx*vx+vz*vz)),y=q.y+k*(t.y-q.y),m=.25f*(a.y+b.y+d.y+e.y);
-    if(std::hypot(x+w*.5f-q.x-k*vx,z+w*.5f-q.z-k*vz)<r.width*.5f+1.5f&&m>y-.2f&&m<y+5.6f)hole=true;
-   }
-   if(hole)continue;
-  }
-  // A steep triangle may still reach down into a tunnel with one corner.
-  auto pokes=[&](const P3& A,const P3& B,const P3& C){
-   if(lod)return false;
-   for(const auto& s:c.segs[c.bucket(x+w*.5f,z+w*.5f)]){
-    const auto& r=c.edges[s.edge];if(!r.tunnel())continue;const P3& q=c.at(r,s.k);const P3& t=c.at(r,s.k+1);const float vx=t.x-q.x,vz=t.z-q.z,l2=std::max(1e-4f,vx*vx+vz*vz);
-    for(int i=0;i<=4;i++)for(int j=0;i+j<=4;j++){
-     const float u=i*.25f,v=j*.25f,o=1-u-v,X=o*A.x+u*B.x+v*C.x,Y=o*A.y+u*B.y+v*C.y,Z=o*A.z+u*B.z+v*C.z,k=((X-q.x)*vx+(Z-q.z)*vz)/l2;
-     if(k<-.15f||k>1.15f)continue;const float y=q.y+sat(k)*(t.y-q.y);
-     if(std::hypot(X-q.x-k*vx,Z-q.z-k*vz)<r.width*.5f+.8f&&Y>y-.1f&&Y<y+5.f)return true;
-    }
-   }
-   return false;
-  };
   // Whatever is neither street nor yard is overgrown in this climate.
   auto lay=[&](const P3& q){
    const float r=roadside(c,q.x,q.z,q.y),h=houseAt(c,q.x,q.z);const bool park=c.covered(q.x,q.z)==1;
@@ -519,8 +511,49 @@ inline void earth(Painter& p,const City& c,int ix,int iz,int lod){
    const float g=sat((std::min(r-(park?1.5f:5.5f),(h-(park?1.f:3.f))*1.6f))/4.f)*(park?1.f:std::max(steep,.75f*far));
    p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,0x525355,g,q.y<2.5f?1.f:0.f,0,36});
   };
-  if(!pokes(a,d,e))for(const P3& q:{a,d,e})lay(q);
-  if(!pokes(a,e,b))for(const P3& q:{a,e,b})lay(q);
+  // Where a tunnel comes to the surface the ground is cut along its very walls:
+  // out goes only what lies between them, above the asphalt and below the
+  // ceiling. Whole squares would leave gaps through which one sees the void.
+  static thread_local std::vector<Seg> bores;bores.clear();
+  if(lod==0)for(int o=0;o<4;o++)for(const auto& s:c.segs[c.bucket(o&1?x+w:x,o&2?z+w:z)]){
+   const auto& r=c.edges[s.edge];if(!r.tunnel())continue;const P3& q=c.at(r,s.k);const P3& t=c.at(r,s.k+1);const float reach=r.width*.5f+City::verge(r)+.2f;
+   if(std::max(q.x,t.x)+reach<x||std::min(q.x,t.x)-reach>x+w||std::max(q.z,t.z)+reach<z||std::min(q.z,t.z)-reach>z+w)continue;
+   if(std::max(q.y,t.y)+5.2f<std::min({a.y,b.y,d.y,e.y})||std::min(q.y,t.y)-.3f>std::max({a.y,b.y,d.y,e.y}))continue;
+   bool had=false;for(const auto& k:bores)had|=k.edge==s.edge&&k.k==s.k;if(!had)bores.push_back(s);
+  }
+  if(bores.empty())for(const P3& q:{a,d,e,a,e,b})lay(q);
+  else{
+   using Shape=std::vector<P3>;std::vector<Shape> left{{a,d,e},{a,e,b}},rest;
+   for(const auto& s:bores){
+    const auto& r=c.edges[s.edge];const P3 q=c.at(r,s.k),t=c.at(r,s.k+1);const float full=r.width*.5f+City::verge(r)+.1f;float ax,az,bx,bz;c.across(r,s.k,ax,az);c.across(r,s.k+1,bx,bz);
+    const float vx=t.x-q.x,vz=t.z-q.z,l2=std::max(1e-4f,vx*vx+vz*vz);
+    const float X[4]={q.x-ax*full,t.x-bx*full,t.x+bx*full,q.x+ax*full},Z[4]={q.z-az*full,t.z-bz*full,t.z+bz*full,q.z+az*full},mx=.5f*(q.x+t.x),mz=.5f*(q.z+t.z);
+    // How far a point is inside each of the six faces of the bore.
+    auto in=[&](int face,const P3& p){
+     if(face<4){const int n=(face+1)%4;const float ex=X[n]-X[face],ez=Z[n]-Z[face],sign=(mx-X[face])*ez-(mz-Z[face])*ex<0?-1.f:1.f;return sign*((p.x-X[face])*ez-(p.z-Z[face])*ex)/std::max(.01f,std::hypot(ex,ez));}
+     const float level=q.y+((p.x-q.x)*vx+(p.z-q.z)*vz)/l2*(t.y-q.y);return face==4?p.y-level+.05f:level+5.15f-p.y;
+    };
+    rest.clear();
+    for(auto& whole:left){
+     Shape now=whole;std::vector<Shape> kept;
+     for(int face=0;face<6&&now.size()>2;face++){
+      Shape inner,outer;
+      for(size_t i=0;i<now.size();i++){
+       const P3& u=now[i];const P3& v=now[(i+1)%now.size()];const float f=in(face,u),g=in(face,v);
+       if(f>=0)inner.push_back(u);if(f<=0)outer.push_back(u);
+       if(f*g<0){const float k=f/(f-g);const P3 m{u.x+k*(v.x-u.x),u.y+k*(v.y-u.y),u.z+k*(v.z-u.z)};inner.push_back(m);outer.push_back(m);}
+      }
+      if(outer.size()>2)kept.push_back(std::move(outer));now=std::move(inner);
+     }
+     if(now.size()>2)for(auto& k:kept)rest.push_back(std::move(k));else rest.push_back(std::move(whole));
+    }
+    left.swap(rest);
+   }
+   for(const auto& shape:left)for(size_t i=1;i+1<shape.size();i++){
+    const P3 &p0=shape[0],&p1=shape[i],&p2=shape[i+1];if(std::abs((p1.x-p0.x)*(p2.z-p0.z)-(p1.z-p0.z)*(p2.x-p0.x))<.02f)continue;
+    lay(p0);lay(p1);lay(p2);
+   }
+  }
   if(cover==2||a.y<1||e.y<1)p.quad({a.x,0,a.z},{d.x,0,d.z},{e.x,0,e.z},{b.x,0,b.z},0x3f6b62,12);
  }
 }

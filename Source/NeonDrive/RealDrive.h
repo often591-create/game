@@ -6,7 +6,7 @@
  // a drop. hull and wing go from 0, stowed, to 1, out. The wheels lie flat
  // under the floor for both.
  static constexpr float Ceiling=250.f; // Over the ground, not over the roofs.
- float hull=0,wing=0,airTime=0,clear=0,high=0,bank=0,nose=0;bool gliding=false,throttle=false;int flights=0,climb=0;bool outOfTown=false; // climb: 1 up, -1 down, asked for by the player.
+ float hull=0,wing=0,airTime=0,clear=0,high=0,bank=0,nose=0;bool gliding=false,throttle=false;int flights=0,climb=0;bool outOfTown=false,roofed=false; // climb: 1 up, -1 down, asked for by the player.
  float fold()const{const float a=std::max(hull,wing);return a*a*(3.f-2.f*a);}
  // A wheel on its way under the floor: point and normal, from its place on
  // the car. hub: across the car, r: the height of the axle.
@@ -150,6 +150,8 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
   // The map ends, the land does not: hills and water go on, see City::beyond.
   // Nothing ever takes the wheel out of the player's hands there.
   outOfTown=c.outside(float(X),float(Z));
+  // Deep in a tunnel it neither rains nor stands water.
+  {const auto q=c.ground(float(X),float(Z),alt+.25f);roofed=q.edge>=0&&c.edges[q.edge].tunnel()&&c.terrain(float(X),float(Z))>q.y+4.f;}
   constexpr float Land=18000.f; // So far that numbers stay exact.
   X=std::clamp(X,double(c.x0-Land),double(c.X1()+Land));Z=std::clamp(Z,double(c.z0-Land),double(c.Z1()+Land));
   float mean,grade,tilt;const bool onRoad=wheels(X,Z,mean,grade,tilt);

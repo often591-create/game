@@ -165,6 +165,22 @@ for a,b in zip(A2,B2):
 print('tied',tied)
 fork=set(n for n,k in deg.items() if k>=3)
 def near_fork(i,r):return any(np.hypot(*(pts[i]-pts[f]))<r for f in list(fork)[:0])
+# How far along the tunnel the way out is. Past the ramp there has to be earth
+# enough above the ceiling, or the street up there would fall in.
+import heapq
+low_=np.zeros(N,bool);high_=np.zeros(N,bool);along=collections.defaultdict(list)
+for e in edges:
+    for i in e['ids']:(low_ if e['tu'] else high_)[i]=True
+    if e['tu']:
+        for a,b in zip(e['ids'],e['ids'][1:]):l=float(np.hypot(*(pts[a]-pts[b])));along[a].append((b,l));along[b].append((a,l))
+mouths=[i for i in range(N) if low_[i] and (high_[i] or len(along[i])==1)];way=np.full(N,1e9);heap=[(0.,i) for i in mouths]
+for i in mouths:way[i]=0
+while heap:
+    d_,i=heapq.heappop(heap)
+    if d_>way[i]:continue
+    for j,l in along[i]:
+        if d_+l<way[j]:way[j]=d_+l;heapq.heappush(heap,(d_+l,j))
+cover_=np.where(low_&~high_,np.minimum(7.2,.085*np.minimum(way,1e6)),0)
 base=(list(I),list(J),list(V),list(B),rows);y=None;active={}
 for it in range(14):
     I,J,V,B,rows=list(base[0]),list(base[1]),list(base[2]),list(base[3]),base[4]
@@ -183,27 +199,49 @@ for it in range(14):
         for i in e['ids']:
             if e['br'] and overwater[i] and y[i]<13:active_w[i]=min(3,active_w.get(i,.2)*1.5);i_need[i]=15
             if e['br'] and not overwater[i] and y[i]<G[i]-.4 and not e['lev']<0:active_w[i]=min(2,active_w.get(i,.2)*1.5);i_need[i]=G[i]+.8
-            if e['tu'] and e['ids'][0]!=i!=e['ids'][-1] and y[i]>G[i]+.3:active_w[i]=min(2,active_w.get(i,.1)*1.5);i_need[i]=G[i]-1
+            if e['tu'] and not high_[i] and y[i]>G[i]-cover_[i]+.3:active_w[i]=min(2,active_w.get(i,.1)*1.5);i_need[i]=G[i]-cover_[i]-.3
     print('pass',it,'too low',bad,'of',len(over))
     if bad<len(over)*.01:break
 slope=np.array([abs(y[a]-y[b])/max(1,np.hypot(*(pts[a]-pts[b]))) for _,a,b in seg]);print('slope pct 50/95/99/max',np.round(100*np.percentile(slope,[50,95,99,100]),1))
 gd=~free;print('ground road vs terrain: 50/95/max',np.round(np.percentile(abs(y-G)[gd],[50,95,100]),1))
 # --- the ground meets the roads that run on it
-W=np.zeros_like(H);T=np.zeros_like(H);near=np.full(H.shape,1e9)
-for e in edges:
-    for a,b in zip(e['ids'],e['ids'][1:]):
+# Open to the sky is only what hangs together with a mouth and is shallow.
+open_=np.zeros(N,bool);todo=[i for i in mouths if G[i]-y[i]<5.5]
+for i in todo:open_[i]=True
+while todo:
+    i=todo.pop()
+    for j,_ in along[i]:
+        if not open_[j] and G[j]-y[j]<5.5 and way[j]<160:open_[j]=True;todo.append(j)
+print('tunnel points',(low_&~high_).sum(),'open',(open_&~high_).sum(),'closed but shallow',(low_&~high_&~open_&(G-y<5.5)).sum())
+T=np.zeros_like(H);near=np.full(H.shape,1e9);street=None
+for e,a,b in sorted(seg,key=lambda s:s[0]['tu']):
+    if e['tu'] and street is None:street=near.copy()
+    if True:
         if e['br'] and not(abs(y[a]-G[a])<1.2 and abs(y[b]-G[b])<1.2):continue
         if e['tu']:
             # Only the cutting before the portal is open to the sky.
-            if max(abs(G[a]-y[a]),abs(G[b]-y[b]))>5.5:continue
+            if not(open_[a] and open_[b]):continue
         p,q=pts[a],pts[b];r=e['w']/2+14
         i0,i1=max(0,int((min(p[0],q[0])-r-X0)/CELL)),min(nx,int((max(p[0],q[0])+r-X0)/CELL)+2)
         j0,j1=max(0,int((min(p[1],q[1])-r-Z0)/CELL)),min(nz,int((max(p[1],q[1])+r-Z0)/CELL)+2)
         xx,zz=np.meshgrid(gx[i0:i1],gz[j0:j1]);v=q-p;l=max(1e-3,v@v);t=np.clip(((xx-p[0])*v[0]+(zz-p[1])*v[1])/l,0,1)
         dd=np.hypot(xx-p[0]-t*v[0],zz-p[1]-t*v[1])-e['w']/2;h=y[a]+t*(y[b]-y[a])
-        s=near[j0:j1,i0:i1];m=dd<s;s[m]=dd[m];T[j0:j1,i0:i1][m]=h[m]
+        s=near[j0:j1,i0:i1];m=dd<s
+        if e['tu']:m&=street[j0:j1,i0:i1]>1.5 # Where a street runs, the ground is the street's.
+        s[m]=dd[m];T[j0:j1,i0:i1][m]=h[m]
 k=np.clip((near-4.5)/9,0,1);k=k*k*(3-2*k);H2=np.where(near<13.5,(T-.12)*(1-k)+H*k,H);H2[wet&(near>4)]=-4
 m=abs(H2-H);w_=np.unravel_index(m.argmax(),m.shape);print('most moved at',gx[w_[1]],gz[w_[0]],H[w_],H2[w_]);print('terrain moved by up to',np.round(m.max(),1),'pct 99.9',np.round(np.percentile(m,99.9),1));H=H2
+# A closed tunnel keeps its lid, also where the slope of a street beside it dips.
+if street is None:street=near.copy()
+lid=np.full(H.shape,-1e9);lids=0
+for e,a,b in seg:
+    if not e['tu'] or open_[a] and open_[b]:continue
+    p,q=pts[a],pts[b];r=e['w']/2+4.5
+    i0,i1=max(0,int((min(p[0],q[0])-r-X0)/CELL)),min(nx,int((max(p[0],q[0])+r-X0)/CELL)+2)
+    j0,j1=max(0,int((min(p[1],q[1])-r-Z0)/CELL)),min(nz,int((max(p[1],q[1])+r-Z0)/CELL)+2)
+    xx,zz=np.meshgrid(gx[i0:i1],gz[j0:j1]);v=q-p;l=max(1e-3,v@v);t=np.clip(((xx-p[0])*v[0]+(zz-p[1])*v[1])/l,0,1)
+    m=np.hypot(xx-p[0]-t*v[0],zz-p[1]-t*v[1])<r;s=lid[j0:j1,i0:i1];s[m]=np.maximum(s[m],(y[a]+t*(y[b]-y[a]))[m]+4.7)
+m=(lid>H)&(street>2)&(near>2)&~wet;print('lids raised',m.sum(),'by up to',np.round((lid-H)[m].max() if m.any() else 0,1));H[m]=lid[m]
 # Hongyadong hangs on the cliff: the hill starts behind its rear wall.
 for x in P('building'):
     if (x['names'] or {}).get('primary')!='洪崖洞':continue

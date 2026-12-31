@@ -687,6 +687,9 @@ vec3 tower(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
  }
  return mix(far_,result,fine);
 }
+// Inside a tunnel neither sun nor sky counts, only its own strips of light.
+bool vault_=false;
+vec3 vaultLight(){return vec3(1.,.88,.72)*.62;}
 #ifdef RAYS
 bool bounce(vec3 start,vec3 dir,uint layer,float near,float far,out vec3 result){
  rayQueryEXT rq;
@@ -701,7 +704,7 @@ bool bounce(vec3 start,vec3 dir,uint layer,float near,float far,out vec3 result)
  if(v.kind==31u||v.kind==36u)v.n=vec3(0.,1.,0.);
  if(REAL&&v.kind==35u){street_=v.n.y*1024.-64.;v.n.y=0.;}
  vec3 hitN=v.kind==28u||v.kind==29u||v.kind==30u?vec3(0.):faceforward(v.n,dir,v.n);
- vec3 sunE=sunLight(),lit=ambientLight(hitN,skyLight(),sunE)+sunE*max(dot(hitN,sunDir),0.);
+ vec3 sunE=sunLight(),lit=vault_?vaultLight():ambientLight(hitN,skyLight(),sunE)+sunE*max(dot(hitN,sunDir),0.);
  if(v.kind==1u||v.kind==35u){
   vec2 kept=wallDir;vec3 at=worldAt(start+t*dir);at.y-=street_;
   bool was=flank_;flank_=v.kind==35u&&length(v.n)<.75;hitN=normalize(hitN);
@@ -711,7 +714,7 @@ bool bounce(vec3 start,vec3 dir,uint layer,float near,float far,out vec3 result)
   wallDir=kept;flank_=was;
  }
  else if(REAL&&v.kind==37u)c*=.12+.55*(1.-day);
- else if(v.kind==3u||v.kind==26u||(v.kind>=28u&&v.kind<=30u))c*=v.kind==3u||v.kind==26u?(1.12+.62*(1.-day))/(1.+.009*max(0.,t-20.)):.95+.35*(1.-day);
+ else if(v.kind==3u||v.kind==26u||(v.kind>=28u&&v.kind<=30u))c*=(vault_&&v.kind==3u?.55:1.)*(v.kind==3u||v.kind==26u?(1.12+.62*(1.-day))/(1.+.009*max(0.,t-20.)):.95+.35*(1.-day));
  else if(v.kind>=20u&&v.kind<=25u){
   float aspect=v.kind>=23u?pc.cycle.w:pc.cycle.z;
   c=sqrt(c*(abs(float((v.kind-20u)%3u)-aspect)<.25?1.30:.05));
@@ -981,7 +984,7 @@ void main(){
  const bool soil=REAL&&material==36u;
  if(soil){N=normalize(cross(dFdx(pos),dFdy(pos)));N*=N.y<0.?-1.:1.;}
  // Streets that climb: the true slope of the asphalt.
- const bool sloped=road&&real;
+ const bool sloped=road&&real;vault_=sloped&&n.z>900.;const float laid=n.z-(vault_?1000.:0.);
  if(sloped){N=normalize(cross(dFdx(pos),dFdy(pos)));N*=N.y<0.?-1.:1.;}
  vec3 c=tint_,ray=reflect(v,N);
  float highlight=max(dot(sunDir,N),0.);
@@ -1073,13 +1076,14 @@ void main(){
   pool=smoothstep(shore,shore+.12,relief);
   // The film dries from the crests. A dark rim stays around every puddle.
   damp=max(dampness(world.xz,rut,gutter),smoothstep(shore-.10,shore+.01,relief+.05*(fb(world.xz*2.6)-.5))*smoothstep(0.,.06,fill));
+  if(vault_){pool=0.;damp=.55;}
   float close=1.-smoothstep(26.,90.,d);
   grain=mix(.5,noise(floor(world.xz*58.)),close);
   // Coarse aggregate scatters the mirror image, a water film settles it.
-  float rough=mix(mix(.024,.013,damp),.0035+.004*rain,pool);
+  float rough=vault_?.004:mix(mix(.024,.013,damp),.0035+.004*rain,pool);
   // In the dark they cannot be made out beyond a few car lengths.
   float seen=mix(19.,34.,day);
-  if(rain>.01&&d<seen&&damp>.2){
+  if(rain>.01&&d<seen&&damp>.2&&!vault_){
    drip=rings(world.xz,pc.lens.z,normalize(v.xz))*(1.-smoothstep(seen*.5,seen,d));
    // Tilt the water surface itself. Near the horizon this moves the mirror
    // image up and down much more than sideways, as on a real street.
@@ -1192,7 +1196,7 @@ void main(){
  bool urban=mat==11u?col.r>.138:n.z<0.;
   if(sloped){
    // Lanes of about 3.4 m over whatever width the street has.
-   float form=n.z,plain=step(200.,form);form-=200.*plain;float single=step(100.,form);form-=100.*single;
+   float form=laid,plain=step(200.,form);form-=200.*plain;float single=step(100.,form);form-=100.*single;
    float lanes=max(1.,floor(form*(1.+single)/4.2+.35)),wide=form*(1.+single)/lanes,at=single>.5?x+form:abs(x);
    float line=abs(mod(at+.5*wide,wide)-.5*wide),inner=step(.6*wide,at)*step(at,wide*lanes-.6*wide);
    dash=(1.-smoothstep(.060,.066+blur,line))*(1.-smoothstep(4.-blur,4.+blur,mod(z+1.,9.)))*inner*(1.-plain);
@@ -1250,11 +1254,12 @@ void main(){
    float line=abs(abs(x)-9.9);
    extra+=mix(vec3(.10,.62,.80),vec3(.85,.07,.26),step(0.,x))*(exp(-line*.95)*1.5+exp(-line*.30)*.42)*lamps*mask;
   }
-  if(sloped&&n.z<400.){
+  if(sloped&&!vault_){
    float form=mod(n.z,100.),along=abs(mod(z,31.25)-7.8125);along=min(along,31.25-along);
    float side=abs(abs(x)-form+1.8);
    extra+=vec3(1.,.80,.60)*(.34+3.6/(1.+.030*along*along+.05*side*side))*lamps*mask;
   }
+  if(vault_)extra+=vaultLight()*.75;
   // The junction itself is lit by the lamps on its four corners.
   if(mat==11u&&urban)extra+=vec3(1.,.80,.62)*.95*lamps;
   if(urban){

@@ -2,7 +2,14 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 0.78（開發中，尚未發布）
+## 原生 Vulkan 0.79（開發中，尚未發布）
+
+- **修正地面破洞**：地圖產生器過去會把淺隧道整段上方的地面挖開，八一路、鄒容路等處因此出現大坑。現在隧道離開洞口後一定鑽到夠深，只有洞口的斜坡露天；洞口的地面沿牆精準裁切，不再整格挖掉。
+- **隧道分岔**補上尖角的牆和轉折處的天花板。
+- **隧道內的光**：反射不再把牆當成曬得到太陽；裡面不下雨、不積水。
+- 台北、東京、首爾用同一套規則重做（需重新下載）。
+
+## 原生 Vulkan 0.78
 
 - **修正地圖邊緣轉向失靈**：0.76 的「自動轉回」會在離邊界 420 公尺內搶走方向盤，已整個拿掉。邊界外的山坡、樹林和水面現在可以一直開下去（18 公里），開車、飛行、水上都可以。
 - **市區與郊外各自記住合適的解析度**：不再把郊外的 1080p 帶進市區；市區低於 52 FPS 就降一級。

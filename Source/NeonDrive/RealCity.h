@@ -194,9 +194,9 @@ struct City {
   for(size_t i=0;i<edges.size();i++){
    const auto& e=edges[i];if(!e.bridge()&&!e.tunnel())continue;
    for(int k=0;k+1<e.count;k++)for(int side:{-1,1}){
-    P3 a,b;if(!parapet(int(i),k,side,a,b))continue;
-    const float up=e.tunnel()?5.f:1.1f;
-    raise(Wall{a.x,a.z,b.x,b.z,std::min(a.y,b.y)-.6f,std::max(a.y,b.y)+up});
+    fence(int(i),k,side,[&](const P3& a,const P3& b){
+    const float up=e.tunnel()?bank(a,b)-.1f:1.1f;
+    raise(Wall{a.x,a.z,b.x,b.z,std::min(a.y,b.y)-.6f,std::max(a.y,b.y)+up});});
    }
   }
   walls.at.close();walls.all.shrink_to_fit();
@@ -214,8 +214,24 @@ struct City {
   const float mx=.5f*(a.x+b.x),my=.5f*(a.y+b.y),mz=.5f*(a.z+b.z);
   if(opens(edge,mx,my,mz,.4f)||opens(edge,a.x,a.y,a.z,-.2f)||opens(edge,b.x,b.y,b.z,-.2f))return false;
   const float g=terrain(mx,mz);
-  return e.tunnel()?g>my+1.2f:g<my-1.0f;
+  return e.tunnel()?g>my+.25f:g<my-1.0f;
  }
+ // The same for the whole piece. Where another tunnel branches off its wall
+ // still runs up to the point of the fork, in short lengths.
+ template<class F> void fence(int edge,int k,int side,F&& put)const{
+  P3 a,b;if(parapet(edge,k,side,a,b)){put(a,b);return;}
+  if(!edges[edge].tunnel())return;
+  constexpr int parts=6;bool on=false;P3 from{},last{};
+  for(int i=0;i<=parts;i++){
+   const float t=float(i)/parts;const P3 p{a.x+t*(b.x-a.x),a.y+t*(b.y-a.y),a.z+t*(b.z-a.z)};
+   const bool stands=terrain(p.x,p.z)>p.y+.25f&&!opens(edge,p.x,p.y,p.z,.35f);
+   if(stands&&!on){on=true;from=p;}else if(!stands&&on){on=false;if(from.x!=last.x||from.z!=last.z)put(from,last);}
+   last=p;
+  }
+  if(on&&(from.x!=last.x||from.z!=last.z))put(from,last);
+ }
+ // The wall of a tunnel, or of the cutting before it: no higher than the bank.
+ float bank(const P3& a,const P3& b)const{return sat(std::max(terrain(a.x,a.z)-a.y,terrain(b.x,b.z)-b.y)+.7f,.9f,5.1f);}
  float sample(int i,int j)const{return heights[size_t(std::clamp(j,0,nz-1))*nx+std::clamp(i,0,nx-1)]*(.02f*Tall);}
  bool outside(float x,float z)const{return x<x0||z<z0||x>X1()||z>Z1();}
  // Beyond the edge of the map its last metres go on, then turn into hills.

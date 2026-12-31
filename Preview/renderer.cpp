@@ -205,7 +205,7 @@ struct Renderer {
  Tour tour;
  bool touring=false,restoreCity=false,lastPreview=false;
  std::array<unsigned,Stream::base[3]> slotDrawn{};std::array<std::vector<uint8_t>,Stream::base[1]> levelTags; // Last frame of each tile's memory; levels of its triangles.
- uint32_t lastCast=0;int roadPart=-1,theme=0;float streetGlow=1;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;Toppled toppled;std::vector<V> extras;WarPaint::Mount mount;CraftGear::Fit fit;float burn=0;WarPaint::Pressed ownPress;std::array<WarPaint::Pressed,Game::Count> pressed;float barrels=0,barrelRate=0;float realPitch=0,zoomSpeed=0,surge=0,rush=0,punch=0,punchRate=0;int zoomShifts=-1,zoomUps=0;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
+ uint32_t lastCast=0;int roadPart=-1,theme=0;float streetGlow=1,shelter=0;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;Toppled toppled;std::vector<V> extras;WarPaint::Mount mount;CraftGear::Fit fit;float burn=0;WarPaint::Pressed ownPress;std::array<WarPaint::Pressed,Game::Count> pressed;float barrels=0,barrelRate=0;float realPitch=0,zoomSpeed=0,surge=0,rush=0,punch=0,punchRate=0;int zoomShifts=-1,zoomUps=0;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
  // The look of the player's car: parts, paint and the lights below it.
  uint32_t paint=0,underglow=0;uint32_t stockPaint[16]{};
  float sinceSaved=0;bool wasMeasured=false;
@@ -1693,7 +1693,9 @@ struct Renderer {
   if(!wetness.ready||(measured&&!wasMeasured))wetness.settle(weather,skyTime,TrafficClock::daylight(sim.hour));
   else if(!paused)wetness.tick(std::min(elapsed,.12f),Wetness::rainfall(weather,skyTime),Weather::coverage(weather,skyTime),TrafficClock::daylight(sim.hour));
   wasMeasured=measured;
-  if(!preview&&!paused)spray.tick(sim,view,wetness,std::min(elapsed,.12f),touring);
+  Wetness underfoot=wetness;const bool roofed=!touring&&sim.real()&&sim.roofed;if(roofed)underfoot.soak=underfoot.fill=0;
+  shelter+=((roofed?1.f:0.f)-shelter)*std::min(1.f,std::min(elapsed,.12f)*5.f);
+  if(!preview&&!paused)spray.tick(sim,view,underfoot,std::min(elapsed,.12f),touring);
   if(!preview){
    if(!paused){
     trails.tick(sim,view,std::min(elapsed,.12f));
@@ -1920,7 +1922,7 @@ struct Renderer {
   }
   Frame constants{{X,eyeY,Z,a},{focal,float(size.width)/size.height,view.clock,shift},
    {view.x-ox,view.z-oz,view.boosting?1.f:0.f,0},{float(quality),real?241.f:220.f,0,0},
-   {0,0,ox,oz},{light,preview?0.f:Wetness::pack(rain,wetness.soak,wetness.fill),view.angle+view.slip,0},
+   {0,0,ox,oz},{light,preview?0.f:Wetness::pack(rain*(1.f-shelter),wetness.soak,wetness.fill),view.angle+view.slip,0},
    {lx*norm,ly*norm,lz*norm,moon*star},{hour,preview?-1.f:cloud,float(axisNS),float(axisEW)}};
   // Only mix two full native-resolution sky samples. Previous surfaces
   // stay on the GPU. No scene copy, reductions or CPU readback.
