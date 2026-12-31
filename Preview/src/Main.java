@@ -1071,15 +1071,31 @@ static native void leave(boolean on);
    text(c,"© OpenStreetMap contributors",75,103,7.4f,gray,false,true);
    c.restore();
   }
+  // Past the edge of the city's sheet there is nothing to draw: a grid of 500 m
+  // squares shows the movement, a gold mark and the distance show the way back.
+  String beyond(Canvas c,float k){
+   RealMap.Sheet on=paper.drive;if(on==null)return null;
+   float x=s[21],z=s[22],wide=RealMap.WIDE;
+   float dx=clamp(x,on.x0*wide,on.x1*wide)-x,dz=clamp(z,on.z0*wide,on.z1*wide)-z;
+   if(dx==0&&dz==0)return null;
+   float step=500*k;
+   for(float a=75-(x%500+500)%500*k-2*step;a<134;a+=step)stroke(c,a,14,a,110,.6f,0x55607890);
+   for(float b=62+(z%500+500)%500*k-2*step;b<110;b+=step)stroke(c,16,b,134,b,.6f,0x55607890);
+   float fit=Math.max(Math.abs(dx)/44,Math.abs(dz)/26),mx=75+dx/fit,my=62-dz/fit;
+   arrow(c,mx,my,(float)Math.toDegrees(Math.atan2(dx,dz)),5.5f);circle(c,mx,my,2,gold);
+   return "回"+on.name+"  "+distance((float)Math.hypot(dx,dz)/wide);
+  }
   void miniMap(Canvas c){
    if(touring()){tripMap(c);return;}
    if(real()){
     paper.load(Math.max(0,townNow),true);RectF on=new RectF(16,14,134,110);
     clip.rewind();clip.addRoundRect(on,11,11,Path.Direction.CW);c.save();c.clipPath(clip);
-    paper.draw(c,on,s[21],s[22],clamp(.12f-Math.abs(s[2])*.00035f,.06f,.12f));
+    float near=clamp(.12f-Math.abs(s[2])*.00035f,.06f,.12f);
+    c.drawColor(0xff101a29);paper.draw(c,on,s[21],s[22],near);
+    String under=beyond(c,near);
     circle(c,75,62,12,0x64152732);arrow(c,75,62,(float)Math.toDegrees(s[23]),8.5f);
     circle(c,122,26,8,dark);text(c,"N",122,29,9,white,true,true);
-    rect(c,16,93,118,17,0xc4071124,0);text(c,zone(),22,105,9.5f,white,false,false);text(c,"© OSM",105,105,7.5f,gray,false,false);
+    rect(c,16,93,118,17,0xc4071124,0);text(c,under==null?zone():under,22,105,9.5f,under==null?white:gold,false,false);text(c,"© OSM",105,105,7.5f,gray,false,false);
     c.restore();p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(.7f);p.setColor(0x88b9c9dc);c.drawPath(clip,p);return;
    }
    final float cx=75,cy=62;
@@ -1706,6 +1722,11 @@ static native void leave(boolean on);
    key(c,benchLog.label,20,215,159,42,slate,white);
    key(c,"返回主選單",189,215,159,42,cyan,ink);c.restore();
   }
+  // The autopilot button stands left of the clock (W-251). A screen too narrow
+  // for it beside the middle banner has it under the left panel instead.
+  boolean autoShown(){return real()&&s[LOOSE]>0&&!inEvent();}
+  float autoX(){float x=Math.min(W/2+88,W-305);return x>=420?x:16;}
+  float autoY(){return autoX()>16?14:163;}
   void drive(Canvas c){
    boolean free=s[7]>0,bench=s[14]==1;
    boolean panorama=camera==3&&free&&!bench&&!navigating&&!touring();
@@ -1737,7 +1758,10 @@ static native void leave(boolean on);
     text(c,green?"綠燈":"紅燈",207,148,10,white,false,false);
    }
    boolean fight=war(),hurt=fragile&&free;rect(c,141,14,103,!free?96:hurt?95:fight?84:71,glass,11);
-   text(c,Integer.toString(Math.round(Math.abs(s[2]))),150,44,Math.abs(s[2])>=999.5f?24:27,white,true,false);
+   // Four figures are narrowed to stop short of km/h and the gear letter.
+   String speed=Integer.toString(Math.round(Math.abs(s[2])));
+   p.setTypeface(bold);p.setTextSize(27);
+   text(c,speed,150,44,Math.min(27,27*50/p.measureText(speed)),white,true,false);
    boolean stopped=Math.abs(s[2])<.36f;
    gearReadout(c,stopped);
    text(c,"km/h",218,44,10,gray,false,true);
@@ -1780,11 +1804,14 @@ static native void leave(boolean on);
      rect(c,bx+12,55,144,2,slate,1);rect(c,bx+12,55,144*clamp(s[5]/s[40],0,1),2,cyan,1);
     }else if(inEvent())events.hud(c,W,H,s,EVENT,SystemClock.elapsedRealtime());
     else if(!panorama||s[28]!=0||parked||s[2]<0||s[AUTO]>0){
-    rect(c,bx,14,168,navigating?47:29,glass,10);
-    type(c,navigating?nextStep():s[AUTO]>0?autoLine():turn,W/2,33,12,navigating?gold:s[AUTO]>0?cyan:white,strong,Paint.Align.CENTER);
-    if(navigating)text(c,place(pinned)+"    "+distance(routeMeters),W/2,51,11,white,false,true);
+    float mid=autoShown()&&autoY()<60?Math.min(W/2,autoX()-88):W/2; // Makes way for the button and the clock.
+    rect(c,mid-84,14,168,navigating?47:29,glass,10);
+    String line=navigating?nextStep():s[AUTO]>0?autoLine():turn;
+    p.setTypeface(strong);p.setTextSize(12);
+    type(c,line,mid,33,Math.min(12,12*160/p.measureText(line)),navigating?gold:s[AUTO]>0?cyan:white,strong,Paint.Align.CENTER);
+    if(navigating)text(c,place(pinned)+"    "+distance(routeMeters),mid,51,11,white,false,true);
     }
-    if(real()&&s[LOOSE]>0&&!inEvent()){boolean on=s[AUTO]>0;rect(c,W/2+88,14,50,29,on?cyan:glass,10);type(c,"自動",W/2+113,33,12.5f,on?ink:white,strong,Paint.Align.CENTER);}
+    if(autoShown()){boolean on=s[AUTO]>0;float ax=autoX(),ay=autoY();rect(c,ax,ay,50,29,on?cyan:glass,10);type(c,"自動",ax+25,ay+19,12.5f,on?ink:white,strong,Paint.Align.CENTER);}
     float wx=free?pads.x(Pads.WHEEL,W):106,wy=free?pads.y(Pads.WHEEL,H):H-60,wr=free?pads.r(Pads.WHEEL):36,wide=wr*42/36;
     pad(c,"",wx-wide,wy,wr,white,steering<-.2f,-1);
     pad(c,"",wx+wide,wy,wr,white,steering>.2f,1);
@@ -2041,7 +2068,7 @@ static native void leave(boolean on);
      return true;
     }
     else if(clockOpen){pickHour(x,y);return true;}
-    else if(!paused&&s[8]==0&&s[14]==0&&real()&&s[LOOSE]>0&&!inEvent()&&y<=55&&x>=W/2+86&&x<Math.min(W/2+142,W-250)){
+    else if(!paused&&s[8]==0&&s[14]==0&&autoShown()&&x>=autoX()-2&&x<=autoX()+52&&y>=autoY()-14&&y<=autoY()+41){
      boolean on=s[AUTO]>0;autoPressed=true;buttons=0;steering=0;command.set(AUTO_DRIVE);message(on?"自動駕駛關閉":"自動駕駛開啟  ·  打方向或踩煞車就換你開");return true;
     }
     else if(s[14]==0&&y<=55&&x>=W-254&&x<W-157){openClock();return true;}
