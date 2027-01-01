@@ -67,7 +67,7 @@ struct Dem {
 
 // What one vector tile holds, in metres of the frame it was read for: global
 // integer coordinates (tile*4096+pixel), so that neighbours meet exactly.
-constexpr uint8_t Fast=16; // A motorway: nothing stands along it. Not passed on to the city.
+constexpr uint8_t Fast=16; // A motorway: nothing stands along it. See Edge::fast().
 struct Line {std::vector<std::pair<int64_t,int64_t>> p;uint8_t kind,flags;int8_t layer;float width;};
 struct Area {std::vector<std::vector<std::pair<int64_t,int64_t>>> rings;uint8_t cover;}; // A Zone.
 struct House {std::vector<std::pair<int64_t,int64_t>> ring;float height,min;};
@@ -685,9 +685,13 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
    for(int i=0;i<=na;i++)for(int j=0;j<=nb;j++){const float u=-L+2*L*i/na,v=-D+2*D*j/nb;if(onRoad(x+ux*u-uz*v,z+uz*u+ux*v,room))return false;}
    return true;
   };
+  const float inX0=mx(int64_t(middle.x-1)*Extent),inX1=mx(int64_t(middle.x+2)*Extent),inZ0=mz(int64_t(middle.y+2)*Extent),inZ1=mz(int64_t(middle.y-1)*Extent);
   auto raise=[&](float x,float z,float ux,float uz,float len,float deep,float height,uint32_t seed){
    const float a=len*.5f,d=deep*.5f;std::vector<P2> q;for(const auto& k:{std::array<float,2>{-a,-d},{-a,d},{a,d},{a,-d}})q.push_back({x+ux*k[0]-uz*k[1],z+uz*k[0]+ux*k[1]});
-   stamp(q);add(q,height,0,seed,false);result->invented++;
+   stamp(q);
+   // Two tiles away small ones are left out, as they are of the real ones above.
+   if(len*deep<300&&height<17&&(x<inX0||x>inX1||z<inZ0||z>inZ1))return;
+   add(q,height,0,seed,false);result->invented++;
   };
   // A seed for a place, in half metres of the globe rather than of this frame.
   const double gx_=tileX(frame.lon)*Extent,kx_=(tileX(frame.lonAt(1000))-tileX(frame.lon))*Extent/1000.,gy_=tileY(frame.lat)*Extent,ky_=(tileY(frame.latAt(1000))-tileY(frame.lat))*Extent/1000.;
@@ -790,7 +794,7 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
  c.points.resize(P);for(size_t i=0;i<P;i++)c.points[i]={pts[i].x,y[i],pts[i].z};
  c.names=std::move(names);
  for(const auto& e:roads){
-  c.edges.push_back({int(c.ids.size()),uint16_t(e.ids.size()),e.kind,uint8_t(e.flags&15),e.width,int16_t(e.name),0});
+  c.edges.push_back({int(c.ids.size()),uint16_t(e.ids.size()),e.kind,e.flags,e.width,int16_t(e.name),0});
   c.ids.insert(c.ids.end(),e.ids.begin(),e.ids.end());
  }
  for(const auto& h:houses){

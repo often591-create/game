@@ -27,11 +27,11 @@ struct Walkers {
   for(int j=-r;j<=r;j++)for(int i=-r;i<=r;i++)for(const auto& s:c.segs[c.bucket(g.x+i*B,g.z+j*B)])streets.push_back(s.edge);
   std::sort(streets.begin(),streets.end());streets.erase(std::unique(streets.begin(),streets.end()),streets.end());
   for(int id:streets){
-   const auto& e=c.edges[id];if(e.tunnel()||e.link()||e.bridge())continue;if(c.land&&!c.settled(c.at(e,e.count/2).x,c.at(e,e.count/2).z))continue;
+   const auto& e=c.edges[id];if(e.tunnel()||e.link()||e.bridge())continue;if((c.land||c.open)&&!c.settled(c.at(e,e.count/2).x,c.at(e,e.count/2).z))continue;
    float length=0;for(int k=0;k+1<e.count;k++)length+=std::hypot(c.at(e,k+1).x-c.at(e,k).x,c.at(e,k+1).z-c.at(e,k).z);
    if(length<16.f)continue;
    // Fewer people by the fast riverside roads, more where one walks anyway.
-   const float want=busy*(e.kind<=1?.35f:e.kind==5?1.25f:1.f);const int slots=std::min(40,int(length/6.5f));
+   const float want=e.fast()?0.f:busy*(e.kind<=1?.35f:e.kind==5?1.25f:1.f);const int slots=std::min(40,int(length/6.5f));
    for(int side:{-1,1})for(int q=0;q<slots;q++){
     const uint32_t key=ND::WorldDetail::hash(id*2+(side>0),q,977u);if(float(key%1000)*.001f>want)continue;
     const float pace=1.05f+.55f*float(key>>10&63)/63.f,phase=float(key>>16&1023)/1024.f,reach=length-5.f;const bool still=(key>>26)%6==0;

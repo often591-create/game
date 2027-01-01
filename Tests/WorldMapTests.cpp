@@ -1,14 +1,81 @@
 // Builds a piece of the world from real downloaded tiles and checks it.
 //   python3 Tests/Tools/dev/fetch_world.py <dir> <lon> <lat> 2
-//   g++ -std=c++17 -O2 Tests/WorldMapTests.cpp -ISource/NeonDrive -o t && ./t <dir> <lon> <lat>
+//   g++ -std=c++17 -O2 Tests/WorldMapTests.cpp -ISource/NeonDrive -IPreview -o t && ./t <dir> <lon> <lat>
 // Without arguments only the parts that need no download are checked.
 #include "WorldBuild.h"
+#include "../Preview/Mesh.h"
+#include "../Preview/Skyline.h"
 #include <chrono>
 #include <cstdlib>
 using namespace ND;
 static int failed=0;
 #define CHECK(x) do{if(!(x)){std::printf("FAILED line %d: %s\n",__LINE__,#x);failed++;}}while(0)
+// What the phone has room for: a tile or a skyline over it stops the game.
+static void limits(const Real::City& made,size_t& most,size_t& sky){
+ auto& c=Real::city();c=made;c.version=made.version+1000+uint32_t(most);const int px=Stream::grid(c.places[0][0]),pz=Stream::grid(c.places[0][1]);std::vector<V> out;most=sky=0;
+ for(int lod=0;lod<3;lod++)for(int z=-6;z<=6;z+=1+lod)for(int x=-6;x<=6;x+=1+lod){Stream::TileRef t{};t.x=px+x;t.z=pz+z;t.lod=lod;out.clear();Real::mesh(t,out);CHECK(out.size()<=size_t(Stream::tileVerts(lod)));if(!lod)most=std::max(most,out.size());}
+ auto s=std::make_unique<Real::Skyline>();s->build(c,Stream::maxRoad-3200,px,pz);sky=s->verts.size();CHECK(sky<=size_t(Stream::maxRoad));
+ CHECK(c.buildings.size()<=55000);
+}
+// A tile as a map server would send it, for the towns below.
+struct Maker {
+ std::string layers;
+ static void num(std::string& o,uint64_t v){while(v>127){o+=char(v|128);v>>=7;}o+=char(v);}
+ static void put(std::string& o,int field,const std::string& v){num(o,uint64_t(field)<<3|2);num(o,v.size());o+=v;}
+ static uint32_t zig(int v){return uint32_t(v)<<1^uint32_t(v>>31);}
+ // Each: its class, its type, and its points.
+ struct Thing {std::string kind;int type;std::vector<std::array<int,2>> p;};
+ void layer(const std::string& name,const std::vector<Thing>& things){
+  std::string l;put(l,1,name);std::vector<std::string> kinds;
+  for(const auto& t:things){size_t k=std::find(kinds.begin(),kinds.end(),t.kind)-kinds.begin();if(k==kinds.size())kinds.push_back(t.kind);
+   std::string f,tags,g;num(tags,0);num(tags,k);put(f,2,tags);num(f,3<<3);num(f,t.type);int x=0,y=0;
+   for(size_t i=0;i<t.p.size();i++){if(i==0)num(g,1<<3|1);if(i==1)num(g,(t.p.size()-1)<<3|2);num(g,zig(t.p[i][0]-x));num(g,zig(t.p[i][1]-y));x=t.p[i][0];y=t.p[i][1];}
+   if(t.type==3)num(g,1<<3|7);put(f,4,g);put(l,2,f);}
+  put(l,3,"class");for(const auto& k:kinds){std::string v;put(v,1,k);put(l,4,v);}
+  num(l,5<<3);num(l,4096);put(layers,3,l);
+ }
+};
+// 5 by 5 tiles of streets every `step` units, without a single house.
+static std::string makeTown(double lon,double lat,int step,int shops){
+ char dir[]="/tmp/worldtownXXXXXX";if(!mkdtemp(dir))return {};
+ std::vector<Maker::Thing> roads,points,places;
+ for(int i=step/2,n=0;i<4096;i+=step,n++){const char* kind=n%4==0?"primary":n%2?"minor":"tertiary";std::vector<std::array<int,2>> a,b;for(int k=0;k<=4096;k+=step/2){a.push_back({i,k});b.push_back({k,i});}roads.push_back({kind,2,a});roads.push_back({kind,2,b});}
+ roads.push_back({"motorway",2,{{100,0},{160,4096}}});
+ for(int i=0;i<shops;i++)points.push_back({"shop",1,{{(i*997)%4096,(i*619)%4096}}});
+ places.push_back({shops?"city":"village",1,{{2000,2000}}});
+ Maker m;m.layer("transportation",roads);m.layer("poi",points);m.layer("place",places);m.layer("landuse",{{"industrial",3,{{0,0},{900,0},{900,900},{0,900}}},{"pitch",3,{{1500,1500},{1900,1500},{1900,1900},{1500,1900}}}});
+ const Atlas::Tile mid{int(Atlas::tileX(lon)),int(Atlas::tileY(lat))};
+ for(const auto& t:Atlas::square(mid,3)){FILE* f=std::fopen((std::string(dir)+"/"+Atlas::vectorName(t)).c_str(),"wb");std::fwrite(m.layers.data(),1,m.layers.size(),f);std::fclose(f);}
+ return dir;
+}
 int main(int argc,char** argv){
+ // The seed of a made-up house gives what its outline was meant for.
+ for(uint32_t i=0;i<4000;i++)for(bool glass:{false,true}){const uint32_t b=Atlas::dress(i*2654435761u>>4,glass)<<4;
+  const uint32_t rgb=Real::facades[(b>>9)%10]^((b>>12&7)<<16|(b>>17&7)<<8|(b>>25&7));CHECK(Real::offices(rgb)==glass);if(failed>5)break;}
+ // Towns whose streets are all the map has, in every country and as dense as can be.
+ {
+  struct Case {const char* name;double lon,lat;int step,shops;float tall;Atlas::Country land;};
+  for(const Case& q:{Case{"China",113.66,34.77,420,1500,45,Atlas::China},{"Korea",127.39,36.35,420,1500,36,Atlas::Korea},{"Taiwan",120.45,23.48,150,1500,16,Atlas::Taiwan},{"Japan",138.38,34.97,150,1500,12,Atlas::Japan},{"Taiwan, looser",120.45,23.48,330,1500,16,Atlas::Taiwan},{"Japan, looser",138.38,34.97,330,1500,12,Atlas::Japan},{"a village",113.66,34.77,2048,0,0,Atlas::China}}){
+   CHECK(Atlas::country(q.lon,q.lat)==q.land);
+   const std::string dir=makeTown(q.lon,q.lat,q.step,q.shops);CHECK(!dir.empty());if(dir.empty())break;
+   Atlas::Request r;r.dir=dir;r.lon=r.atLon=q.lon;r.lat=r.atLat=q.lat;Atlas::Cache cache;auto a=Atlas::build(r,cache);CHECK(a&&a->city);if(!a||!a->city)break;
+   const auto& c=*a->city;CHECK(a->houses==0);CHECK(a->invented>300);
+   std::vector<float> h;for(const auto& b:c.buildings)h.push_back((b.top-b.front)/Real::Tall);std::sort(h.begin(),h.end());CHECK(!h.empty()&&h[h.size()*19/20]>q.tall);if(!q.shops)CHECK(h[h.size()*19/20]<14);
+   // Never in a street. And a visitor one tile further on finds the same houses here.
+   int in=0;for(const auto& b:c.buildings){float x=0,z=0;for(int k=0;k<b.corners;k++){x+=c.corners[b.corner+k][0]/b.corners;z+=c.corners[b.corner+k][1]/b.corners;}in+=c.blocks(x,b.front,z,3,.5f);}CHECK(in==0);
+   const Atlas::Tile mid=a->middle;r.base=a->base;r.atLon=Atlas::lonOf(mid.x+1.5);auto next=Atlas::build(r,cache);CHECK(next&&next->city);
+   if(next&&next->city){
+    // Houses in the middle of the old tile, as sums over where they stand and how high.
+    const Atlas::Frame f{q.lon,q.lat};const float x0=f.x(Atlas::lonOf(mid.x+.1))*2,x1=f.x(Atlas::lonOf(mid.x+.9))*2,z0=f.z(Atlas::latOf(mid.y+.9))*2,z1=f.z(Atlas::latOf(mid.y+.1))*2;
+    auto sum=[&](const Real::City& c){std::array<double,3> s{};for(const auto& b:c.buildings){const auto& p=c.corners[b.corner];if(p[0]>x0&&p[0]<x1&&p[1]>z0&&p[1]<z1){s[0]++;s[1]+=b.top-b.front;s[2]+=p[0];}}return s;};
+    const auto s=sum(c),t=sum(*next->city);std::printf("%s: %.0f houses here, from next door %.0f\n",q.name,s[0],t[0]);
+    // Past what a phone holds the farthest are dropped, and which those are depends on the visitor.
+    if(a->invented<=55000&&next->invented<=55000)CHECK(std::abs(s[0]-t[0])<=.01*s[0]);if(a->invented<=55000&&next->invented<=55000)CHECK(std::abs(s[1]-t[1])<=.02*s[1]+1);
+   }
+   size_t most=0,sky=0;limits(c,most,sky);std::printf("%s: %d houses made up, tile at most %zu, skyline %zu\n",q.name,a->invented,most,sky);
+   for(const auto& t:Atlas::square(mid,3))std::remove((dir+"/"+Atlas::vectorName(t)).c_str());std::remove(dir.c_str());
+  }
+ }
  // A tile made by hand: one layer, one line with one tag.
  {
   const uint8_t tile[]={0x1a,0x2d, 0x78,2, 0x0a,14,'t','r','a','n','s','p','o','r','t','a','t','i','o','n',
@@ -52,6 +119,7 @@ int main(int argc,char** argv){
   int e=-1,k=0;float t=0;const auto p=c.places[0];
   const bool road=c.nearest(p[0],c.terrain(p[0],p[1]),p[1],e,k,t,2000.f);
   if(road&&!c.edges[e].tunnel()){const auto q=c.along(e,k,t);const auto g=c.ground(q.x,q.z,q.y+.3f);CHECK(g.edge>=0);CHECK(std::abs(g.y-q.y)<1.5f);}
+  size_t most=0,sky=0;limits(c,most,sky);std::printf("tile at most %zu of %d, skyline %zu of %d\n",most,Stream::tileVerts(0),sky,Stream::maxRoad);
   std::printf("tiles %d missing %d | points %zu edges %zu names %zu buildings %zu (invented %d, ears whole %d) | street km %zu, largest net %d%% | slope 50/99 %.1f/%.1f%% | grid %dx%d base %.0f peak %.0f land %d | build %.2f s, again %.2f s\n",
    made->tiles,made->missing,c.points.size(),c.edges.size(),c.names.size(),c.buildings.size(),made->invented,tri,length/1000,all?best*100/all:0,
    slope.empty()?0:slope[slope.size()/2]*100,slope.empty()?0:slope[slope.size()*99/100]*100,c.nx,c.nz,made->base,c.peak,c.land,

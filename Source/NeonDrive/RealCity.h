@@ -19,7 +19,8 @@ constexpr float Kerb=2.6f,KerbRise=.14f,DeckDepth=1.3f,Clear=4.6f;
 constexpr float Wide=2.f,Tall=1.3f,LaneWidth=4.2f;
 struct P3 {float x,y,z;};
 struct Edge {int first;uint16_t count;uint8_t kind,flags;float width;int16_t name;int16_t pad;
- bool oneway()const{return flags&1;}bool bridge()const{return flags&2;}bool tunnel()const{return flags&4;}bool link()const{return flags&8;}};
+ bool oneway()const{return flags&1;}bool bridge()const{return flags&2;}bool tunnel()const{return flags&4;}bool link()const{return flags&8;}
+ bool fast()const{return (flags&22)==16;}}; // A motorway on the ground, only known in the streamed world: a guard rail, no footway.
 struct Building {int corner,tri;uint16_t corners,tris;float base,top,front;uint32_t seed;bool known()const{return seed&1;}int style()const{return seed>>1&7;}};
 static_assert(sizeof(Edge)==16&&sizeof(Building)==28,"file layout");
 struct Seg {int edge,k;};          // Points k and k+1 of an edge.
@@ -215,10 +216,10 @@ struct City {
     raise(Wall{ax,az,cx,cz,b.top-.2f,b.top+q.h});}
   });
   for(size_t i=0;i<edges.size();i++){
-   const auto& e=edges[i];if(!e.bridge()&&!e.tunnel())continue;
+   const auto& e=edges[i];if(!e.bridge()&&!e.tunnel()&&!e.fast())continue;
    for(int k=0;k+1<e.count;k++)for(int side:{-1,1}){
     fence(int(i),k,side,[&](const P3& a,const P3& b){
-    const float up=e.tunnel()?bank(a,b)-.1f:1.1f;
+    const float up=e.tunnel()?bank(a,b)-.1f:e.fast()?.8f:1.1f;
     raise(Wall{a.x,a.z,b.x,b.z,std::min(a.y,b.y)-.6f,std::max(a.y,b.y)+up});});
    }
   }
@@ -237,7 +238,7 @@ struct City {
   const float mx=.5f*(a.x+b.x),my=.5f*(a.y+b.y),mz=.5f*(a.z+b.z);
   if(opens(edge,mx,my,mz,.4f)||opens(edge,a.x,a.y,a.z,-.2f)||opens(edge,b.x,b.y,b.z,-.2f))return false;
   const float g=terrain(mx,mz);
-  return e.tunnel()?g>my+.25f:g<my-1.0f;
+  return e.fast()||(e.tunnel()?g>my+.25f:g<my-1.0f);
  }
  // The same for the whole piece. Where another tunnel branches off its wall
  // still runs up to the point of the fork, in short lengths.
