@@ -26,7 +26,8 @@
 | `Source/NeonDrive/WorldBuild.h` | 把圖磚和地形做成 `City`：道路、橋、水、房子、缺資料處的假房子 |
 | `Preview/WorldStream.h` | 跟著玩家在背景組下一塊地圖、換上、重新定原點 |
 | `Preview/src/World.java` | 下載和快取圖磚、地形；11 座精緻城市的範圍 |
-| `Preview/src/WorldPicker.java`、`Gazetteer.java` | 全國地圖選點、搜尋、內建地點表 |
+| `Preview/src/WorldPicker.java`、`Gazetteer.java` | 全國地圖選點、搜尋、內建地點表（座標、名字先後） |
+| `Preview/src/Outline.java` | 全國地圖沒有圖磚時的陸地輪廓（Natural Earth，公有領域；只有陸地，不含國界） |
 | `Tests/WorldMapTests.cpp`、`Tests/Tools/dev/fetch_world.py` | 大地圖測試和抓測試圖磚；`Tests/Host` 用 `WORLD=資料夾,經度,緯度` 出圖 |
 
 ## 車和駕駛

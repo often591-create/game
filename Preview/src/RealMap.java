@@ -224,6 +224,8 @@ final class RealMap extends Board {
   }
   span=d;lastX=mx;lastY=my;
  }
+ // Another finger came down: whatever follows, it is no tap.
+ void grip(){span=0;moved=true;}
  // One of two fingers came off: go on from the one that stays.
  void rest(float tx,float ty){span=0;lastX=tx;lastY=ty;}
  void lift(float tx,float ty,float W,float H){
