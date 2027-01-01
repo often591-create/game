@@ -256,17 +256,19 @@ inline void monument(Painter& p,int mark,float x,float z,float turn,float w,floa
    if(lod<2)for(float u:{-.87f,.87f})for(int j=0;j<5;j++){const float a0=q_[1]<0?0:q_[1],h=(q_[2]-.03f-a0)/5;s.rod(s.put(u*w,-w*.92f,a0+h*(j+(j&1))),s.put(u*w,-w*.50f,a0+h*(j+1-(j&1))),w*.016f,0xd6dfe4,39);}} // Braces.
  }else if(mark==MarkShell){
   // An opera house: walls like a row of bottles before the glass. It is .6 as deep as long.
-  const float d=w*.6f;constexpr uint32_t white=0xe8e4da;s.block(0,0,d*.95f,w*.97f,d*.95f,w*.97f,low,.90f,0x86b8ce,35);s.block(0,0,d,w,d,w,.90f,1,white,39,0xb5b2aa);s.block(0,0,d,w,d,w,low,.02f,white,39);
-  constexpr float half[7]={.94f,.42f,.80f,.34f,.86f,.40f,.94f};
-  for(int side=0;side<4;side++){const float was=s.turn,len=side&1?w:d,out=side&1?d:w;const int n=side&1?6:4;s.turn=was+1.5707963f*side;
-   for(int i=0;i<n;i++)for(int j=0;j<6;j++){const float c=len*(2*i+1-n)/n,g=len/n;auto f=[&](int k){const float v=half[(k+(i&1?2:0))%7];return g*(k==0||k==6?.97f:v);};const float t0=.02f+.147f*j,t1=t0+.147f;
-    s.face(s.put(c-f(j),out*.995f,t0),s.put(c+f(j),out*.995f,t0),s.put(c+f(j+1),out*.995f,t1),s.put(c-f(j+1),out*.995f,t1),white,39);}
+  const float d=w*.6f;constexpr uint32_t white=0xc4c1ba;s.block(0,0,d*.95f,w*.97f,d*.95f,w*.97f,low,.90f,0x86b8ce,35);s.block(0,0,d,w,d,w,.90f,1,white,39,0xb5b2aa);s.block(0,0,d,w,d,w,low,.02f,white,39);
+  const int m=lod<2?12:6; // Parts to a column, so that it swells in curves.
+  for(int side=0;side<4;side++){const float was=s.turn,len=side&1?w:d,out=(side&1?d:w)*.995f;const int n=side&1?9:5;s.turn=was+1.5707963f*side;
+   for(int i=0;i<n;i++)for(int j=0;j<m;j++){const float c=len*(2*i+1-n)/n,g=len/n;
+    // Wide at both ends; every other one is widest at half its height.
+    auto f=[&](int k){const float t=float(k)/m,end=std::pow(std::abs(2*t-1),5.f),v=i&1?.56f-.26f*std::cos(6.2831853f*t):.56f+.26f*std::cos(12.566371f*t)*(.6f+.4f*t);return g*std::min(1.f,v+(1-v)*end);};
+    const float t0=.02f+.88f*j/m,t1=.02f+.88f*(j+1)/m;s.face(s.put(c-f(j),out,t0),s.put(c+f(j),out,t0),s.put(c+f(j+1),out,t1),s.put(c-f(j+1),out,t1),white,39);}
    s.turn=was;}
   for(int i=0;i<4;i++){const P3 c=s.put(d*(i&1?.35f:-.30f),w*(-.66f+.44f*i),1);Sculptor k{p,c.x,c.z,y0,s.H,w,turn,lod,s.tone};k.drum(8,w*.10f,w*.06f,.99f,1.10f,white,39);k.lid(8,w*.06f,1.10f,0x9a9890);}
  }else if(mark==MarkShaft){
   // A plain white shaft; its head opens like a lantern.
-  constexpr uint32_t white=0xe6e6e2;s.walls(8,w*.98f,w*.94f,low,.055f,0xb9b5ab);s.top(8,w*.94f,.055f,0x9a968c);s.walls(8,w*.50f,w*.40f,.055f,.80f,white);
-  for(int i=0;i<8;i++)s.rod(s.at(w*.54f,i*.7853982f+.3926991f,.055f),s.at(w*.44f,i*.7853982f+.3926991f,.80f),w*.035f,0xf4f4f0,39);
+  constexpr uint32_t white=0xc2c5c6;s.walls(8,w*.98f,w*.94f,low,.055f,0xb9b5ab);s.top(8,w*.94f,.055f,0x9a968c);s.walls(8,w*.50f,w*.40f,.055f,.80f,white);
+  for(int i=0;i<8;i++)s.rod(s.at(w*.54f,i*.7853982f+.3926991f,.055f),s.at(w*.44f,i*.7853982f+.3926991f,.80f),w*.035f,0xd2d4d4,39);
   const float o=.3926991f;s.deck(8,w*.46f,w*.86f,.78f,.875f,white,0xbfe2ff,o);s.deck(8,w*.66f,w*.78f,.875f,.93f,white,0xffd9a0,o);s.eave(8,w*.84f,w*.06f,.93f,.975f,0,0x8fa3a8);s.rod(s.at(0,0,.97f),s.at(0,0,1),w*.05f,white,39);
  }else{
   s.drum(12,w*.95f,w*.90f,low,.05f,0xa9a59c);s.lid(12,w*.90f,.05f,0x8a877f);

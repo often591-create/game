@@ -31,6 +31,9 @@ int main(){
  std::printf("%d road points, %d not at their height, %d with another road above or below\n",points,wrong,stacked);
  CHECK(wrong<points/200&&stacked>800);
  // Trains keep to rails that hang together and clear the streets they cross.
+ // A landmark of a newer kind: seen whole here, as one of the old styles by apps that read three bits.
+ {Real::Building b{};b.corners=4;b.seed=Real::Building::Own<<9|8u<<4|2u<<1|1u;CHECK(b.style()==8&&(b.seed>>1&7)==2);b.seed=Real::Building::Own<<9|31u<<4|3u<<1;CHECK(b.style()==3);b.corners=5;b.seed=Real::Building::Own<<9|8u<<4;CHECK(b.style()==0);
+  for(int k=1;k<=Real::Building::NewestMark;k++)for(int lod:{0,2}){std::vector<V> v;Real::Painter p{v,0,0};Real::monument(p,k,0,0,.3f,40,0,300,lod);CHECK(v.size()>100&&v.size()<13000);for(const auto& q:v)CHECK(std::isfinite(q.x+q.y+q.z+q.nx+q.ny+q.nz)&&q.y<331.f);}}
  {std::ifstream q("Preview/assets/yuzhong-rail.bin",std::ios::binary);std::vector<uint8_t> r((std::istreambuf_iterator<char>(q)),{});auto& t=Real::rails();CHECK(!t.load(r.data(),r.size()/2));CHECK(t.load(r.data(),r.size())&&t.tracks.size()>10);
   int low=0,all=0;for(const auto& k:t.tracks){for(size_t i=0;i+1<k.points.size();i++){const auto& a=k.points[i];const auto& b=k.points[i+1];CHECK(std::hypot(a.x-b.x,a.z-b.z)<24&&std::abs(a.y-b.y)<4.6f);
     if(i>4&&i+6<k.points.size())for(const auto& s:c.segs[c.bucket(a.x,a.z)]){const auto& e=c.edges[s.edge];if(e.tunnel())continue;const auto& u=c.at(e,s.k);const auto& v=c.at(e,s.k+1);const float vx=v.x-u.x,vz=v.z-u.z,w=sat(((a.x-u.x)*vx+(a.z-u.z)*vz)/std::max(1e-4f,vx*vx+vz*vz)),gap=a.y-u.y-w*(v.y-u.y);
