@@ -24,7 +24,7 @@ import org.json.JSONObject;
 // while, over a plain outline of the land that is always there (Outline);
 // search is the built-in list and, for anything else, Nominatim.
 final class WorldPicker extends Board {
- static final int NOTHING=-2,BACK=-1,GO=0,SEARCH=1,CITY=2,GUIDE=3,END=4;
+ static final int NOTHING=-2,BACK=-1,GO=0,SEARCH=1,CITY=2,GUIDE=8,END=9; // None of them may meet the numbers below.
  // The way the navigation has found, as longitude and latitude in turn, and where it leads.
  volatile double[] way={};boolean guiding;double goalLat,goalLon;
  private static final int IN=3,OUT=4,ALL=5,CAR=6,MAP=7,LIST=10; // What else a finger can be on.
