@@ -23,4 +23,36 @@ CITIES={
  'kumtag':dict(at=(90.2130,42.8500),box=(-7000,7000,-7500,5500),bare='dry',dunes=16,village=True), # Shanshan, where the desert begins at the last street.
  'hailar':dict(at=(119.7400,49.2150),box=(-7000,7000,-6500,6500),bare=True), # Hailar, in the steppe of Hulunbuir.
  'fuji':dict(at=(138.7560,35.5000),box=(-6500,5500,-16750,3000),low=120,bare=True,village=True,tall=1.5), # Lake Kawaguchi, with the mountain to the south.
+ 'kaohsiung':dict(at=(120.3014,22.6273),box=(-5000,5500,-5000,5000),low=120), # Formosa Boulevard.
+ 'taichung':dict(at=(120.6478,24.1628),box=(-5500,5500,-5000,5000),low=120), # The City Hall.
+ 'beijing':dict(at=(116.3975,39.9087),box=(-5500,7500,-5000,4500),low=160), # Tiananmen.
+ 'guangzhou':dict(at=(113.3245,23.1065),box=(-7500,4500,-4500,5500),low=160,
+  towers=[(0,0,45,20,600,2,None)]), # Canton Tower.
+ 'shenzhen':dict(at=(114.0579,22.5431),box=(-5500,7500,-3500,4500),low=160), # The Civic Centre.
+ 'chengdu':dict(at=(104.0657,30.6574),box=(-5500,5500,-5500,4500),low=160), # Tianfu Square.
+ 'xian':dict(at=(108.9423,34.2610),box=(-5500,5500,-5500,4500),low=160), # The Bell Tower.
+ 'wuhan':dict(at=(114.2900,30.5500),box=(-6500,6500,-4500,5500),low=160), # The river between Hankou and Wuchang.
+ 'hangzhou':dict(at=(120.1551,30.2600),box=(-5500,7500,-5000,4500),low=160), # By West Lake.
+ 'osaka':dict(at=(135.5013,34.6687),box=(-6000,5000,-4500,5000),low=200), # Dotonbori.
+ 'busan':dict(at=(129.0590,35.1580),box=(-5000,10000,-7000,3500),low=120), # Seomyeon.
+ 'tainan':dict(at=(120.2050,23.0010),box=(-5000,5500,-5500,4500),low=120),
+ 'hsinchu':dict(at=(120.9716,24.8016),box=(-5000,5000,-4500,4500),low=120),
+ 'kyoto':dict(at=(135.7681,35.0036),box=(-5500,5000,-5000,5000),low=200),
+ 'yokohama':dict(at=(139.6300,35.4500),box=(-5000,5500,-5000,5000),low=200),
+ 'nagoya':dict(at=(136.9000,35.1700),box=(-5500,5500,-5000,5000),low=200),
+ 'fukuoka':dict(at=(130.4017,33.5902),box=(-5500,5500,-5000,5000),low=200),
+ 'sapporo':dict(at=(141.3545,43.0620),box=(-5500,5500,-4500,5000),low=200,ice=True),
+ 'incheon':dict(at=(126.7052,37.4563),box=(-7500,5000,-5000,4500),low=120),
+ 'nanjing':dict(at=(118.7969,32.0603),box=(-6000,5500,-5000,5000),low=160),
+ 'suzhou':dict(at=(120.6200,31.3000),box=(-5500,7500,-4500,4500),low=160),
+ 'tianjin':dict(at=(117.2000,39.1300),box=(-5500,5500,-5000,4500),low=160),
+ 'qingdao':dict(at=(120.3826,36.0671),box=(-6500,5500,-4000,5000),low=120),
+ 'xiamen':dict(at=(118.0894,24.4798),box=(-4500,7500,-5000,5000),low=120),
+ 'changsha':dict(at=(112.9820,28.1950),box=(-5000,5500,-4500,5500),low=160),
+ 'kunming':dict(at=(102.7123,25.0406),box=(-5500,5500,-4250,5000),low=160),
+ 'dalian':dict(at=(121.6300,38.9140),box=(-6000,5500,-5000,4500),low=160),
+ 'shenyang':dict(at=(123.4300,41.7960),box=(-5500,5500,-5000,4500),low=160),
+ 'sanya':dict(at=(109.5100,18.2500),box=(-7500,6500,-4500,5000),low=120),
+ 'lhasa':dict(at=(91.1172,29.6530),box=(-6500,5500,-3500,4000),low=120),
+ 'macau':dict(at=(113.5439,22.1970),box=(-3500,4500,-8000,3000),low=120),
 }

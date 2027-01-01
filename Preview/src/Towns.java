@@ -34,21 +34,28 @@ final class Towns {
  private final Handler main=new Handler(Looper.getMainLooper());
  private final Context app;volatile List<Town> list=new ArrayList<>();private volatile boolean asking;
  volatile Runnable redraw=()->{};
- Towns(Context c){app=c.getApplicationContext();list=read(app.getSharedPreferences("drive",0).getString("towns4",""));}
+ Towns(Context c){app=c.getApplicationContext();list=read(app.getSharedPreferences("drive",0).getString("towns5",""));}
 
- // One city per line: number, name, note, file, size, SHA-256.
+ // One city per line: number, name, note, file, size, SHA-256, and where it lies: longitude
+ // and latitude of the middle, then west, east, south, north in metres, with commas.
  private List<Town> read(String text){
-  List<Town> all=new ArrayList<>();
+  List<Town> all=new ArrayList<>();List<double[]> where=new ArrayList<>();
   for(String line:text.split("\n")){
    String[] v=line.trim().split("\t");if(v.length<6)continue;
    try{
     Town t=new Town();t.id=Integer.parseInt(v[0]);t.name=v[1];t.note=v[2];t.file=v[3];t.size=Long.parseLong(v[4]);t.sha=v[5].toLowerCase(java.util.Locale.ROOT);
     if(t.id>0&&t.size>0&&t.size<=LARGEST&&t.file.matches("[a-z0-9-]+\\.zip")&&t.sha.matches("[0-9a-f]{64}")){
      for(Town old:list)if(old.id==t.id&&old.percent>=0)t=old;
+     if(v.length>6){
+      String[] q=v[6].split(",");if(q.length!=6)continue;double[] h=new double[7];h[0]=t.id;for(int i=0;i<6;i++)h[i+1]=Double.parseDouble(q[i]);
+      if(!(Math.abs(h[1])<=180&&Math.abs(h[2])<85&&h[3]<h[4]&&h[5]<h[6]&&h[4]-h[3]<40000&&h[6]-h[5]<40000))continue;
+      where.add(h);
+     }
      all.add(t);
     }
    }catch(NumberFormatException ignored){}
   }
+  World.known(where);
   return all;
  }
  private File folder(){File f=new File(app.getFilesDir(),"towns");f.mkdirs();return f;}
@@ -61,10 +68,10 @@ final class Towns {
   new Thread(()->{
    HttpsURLConnection h=null;
    try{
-    h=open("index4.txt");ByteArrayOutputStream all=new ByteArrayOutputStream();
+    h=open("index5.txt");ByteArrayOutputStream all=new ByteArrayOutputStream();
     try(InputStream in=h.getInputStream()){byte[] b=new byte[8192];for(int n;(n=in.read(b))>0;){all.write(b,0,n);if(all.size()>65536)throw new IOException("list");}}
     String text=new String(all.toByteArray(),StandardCharsets.UTF_8);List<Town> found=read(text);
-    if(!found.isEmpty())main.post(()->{list=found;app.getSharedPreferences("drive",0).edit().putString("towns4",text).apply();redraw.run();});
+    if(!found.isEmpty())main.post(()->{list=found;app.getSharedPreferences("drive",0).edit().putString("towns5",text).apply();redraw.run();});
    }catch(IOException ignored){} // Without a network the last list stays.
    finally{if(h!=null)h.disconnect();asking=false;}
   },"towns").start();

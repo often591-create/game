@@ -24,7 +24,9 @@ import org.json.JSONObject;
 // while, over a plain outline of the land that is always there (Outline);
 // search is the built-in list and, for anything else, Nominatim.
 final class WorldPicker extends Board {
- static final int NOTHING=-2,BACK=-1,GO=0,SEARCH=1,CITY=2;
+ static final int NOTHING=-2,BACK=-1,GO=0,SEARCH=1,CITY=2,GUIDE=3,END=4;
+ // The way the navigation has found, as longitude and latitude in turn, and where it leads.
+ volatile double[] way={};boolean guiding;double goalLat,goalLon;
  private static final int IN=3,OUT=4,ALL=5,CAR=6,MAP=7,LIST=10; // What else a finger can be on.
  private static final String HERE="目前位置";
  private static final float TILE=192;private static final int LOW=4,HIGH=16,ROWS=7;
@@ -185,6 +187,13 @@ final class WorldPicker extends Board {
    for(double[] h:World.HAND){double[] a=World.globe(h,h[3],h[6]),b=World.globe(h,h[4],h[5]);frame(c,px(a[0]),py(a[1]),px(b[0])-px(a[0]),py(b[1])-py(a[1]),0xccc47a20,3,2);}
   }
   float a=px(lon),b=py(lat);box(c,a-9,b-9,18,18,0xff081423,9);box(c,a-6.5f,b-6.5f,13,13,ROSE,7);
+  if(driving&&guiding){ // The way, and beyond what is loaded the straight line to the goal.
+   final double[] w=way;android.graphics.Path line=new android.graphics.Path();float ex=px(carLon),ey=py(carLat);line.moveTo(ex,ey);
+   for(int i=0;i+1<w.length;i+=2){ex=px(w[i]);ey=py(w[i+1]);line.lineTo(ex,ey);}
+   p.setStyle(android.graphics.Paint.Style.STROKE);p.setStrokeJoin(android.graphics.Paint.Join.ROUND);p.setStrokeWidth(5);p.setColor(0xff0b2a5c);c.drawPath(line,p);p.setStrokeWidth(3);p.setColor(0xff3d8bff);c.drawPath(line,p);
+   p.setStrokeWidth(1.6f);p.setColor(0xaa3d8bff);p.setPathEffect(new android.graphics.DashPathEffect(new float[]{7,6},0));c.drawLine(ex,ey,px(goalLon),py(goalLat),p);p.setPathEffect(null);p.setStyle(android.graphics.Paint.Style.FILL);
+   box(c,px(goalLon)-8,py(goalLat)-8,16,16,0xff081423,8);box(c,px(goalLon)-5.5f,py(goalLat)-5.5f,11,11,0xff3d8bff,6);
+  }
   if(driving){
    float q=px(carLon),v=py(carLat);box(c,q-11,v-11,22,22,0xee081423,11);
    c.save();c.translate(q,v);c.rotate((float)Math.toDegrees(carTurn));
@@ -197,7 +206,7 @@ final class WorldPicker extends Board {
   button(c,"全國",left+wide-62,top+88,54,28,GLASS,WHITE);
   box(c,left+wide-194,top+high-15,194,15,0xccffffff,0);word(c,"© OpenStreetMap contributors · GeoNames",left+wide-5,top+high-4,9,0xff222222,false,R);
   String note=!said.isEmpty()?said:lost?"圖磚下載失敗，請檢查網路；先顯示內建的簡略地圖，仍可選點。":"";
-  word(c,note.isEmpty()?"點地圖選出發點；單指拖曳，雙指縮放。金色是精緻城市；其他地方依地圖資料生成。":note,left+2,H-12,10.5f,note.isEmpty()?MUTED:ROSE,false,L);
+  word(c,note.isEmpty()?"點地圖選地點；單指拖曳，雙指縮放。金色是精緻城市；其他地方依地圖資料生成。":note,left+2,H-12,10.5f,note.isEmpty()?MUTED:ROSE,false,L);
   float r=left+wide+12,w=W-r-10;
   word(c,"全國地圖",r,28,18,WHITE,true,L);button(c,"返回",r+w-56,8,56,28,CARD,WHITE);
   button(c,"搜尋城市／地點",r,44,w,32,PICK,GOLD);
@@ -206,7 +215,11 @@ final class WorldPicker extends Board {
   double[] near=World.hand(lon,lat,0);
   word(c,picked.length()>15?picked.substring(0,14)+"…":picked,r,H-58,13,WHITE,true,L);
   word(c,near!=null?"精緻城市範圍內":"地圖資料生成的地區",r,H-44,10,near!=null?GOLD:MUTED,false,L);
-  button(c,"從這裡出發",r,H-38,w,32,MINT,DARK);
+  if(!driving)button(c,"從這裡出發",r,H-38,w,32,MINT,DARK);
+  else{
+   final boolean same=guiding&&Math.abs(goalLat-lat)+Math.abs(goalLon-lon)<1e-6||guiding&&picked.equals(HERE);
+   button(c,same?"結束導航":"導航到這裡",r,H-38,w*.62f-4,32,same?PICK:MINT,same?GOLD:DARK);button(c,"傳送",r+w*.62f,H-38,w*.38f,32,CARD,WHITE);
+  }
  }
  private float rows(float H){return Math.min(30,(H-84-74)/ROWS);}
  private float downX,downY,lastX,lastY;private boolean dragging,pressed;private int on; // What the finger went down on.
@@ -240,6 +253,7 @@ final class WorldPicker extends Board {
   }
   if(in(tx,ty,r+w-60,4,64,36))return BACK;
   if(in(tx,ty,r,44,w,34))return SEARCH;
+  if(driving&&in(tx,ty,r,H-40,w*.62f-2,36))return guiding&&(picked.equals(HERE)||Math.abs(goalLat-lat)+Math.abs(goalLon-lon)<1e-6)?END:picked.equals(HERE)?NOTHING:GUIDE;
   if(in(tx,ty,r,H-40,w,36))return GO;
   if(tx>=r&&ty>=84&&ty<84+ROWS*rows(H))return LIST+(int)((ty-84)/rows(H));
   return NOTHING;

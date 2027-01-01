@@ -2540,6 +2540,21 @@ extern "C" JNIEXPORT jint JNICALL Java_tw_neondrive_Main_course(JNIEnv* e,jclass
  if(e->GetArrayLength(out)<n)return 0;
  e->SetFloatArrayRegion(out,0,n,xy);return n;
 }
+// Navigation: the goal in the metres of the map on show, called some five times a
+// second by the thread that draws. out: metres left, metres to the next turn (-1: none),
+// its angle, the street after it, 1 if the way reaches the goal; then x, z of the way ahead.
+#include "Guide.h"
+static ND::Real::Guide guide;
+extern "C" JNIEXPORT jint JNICALL Java_tw_neondrive_Main_guide(JNIEnv* e,jclass,jlong p,jfloat x,jfloat z,jboolean on,jfloatArray out){
+ if(!p)return 0;auto& g=((Renderer*)p)->sim;
+ if(!on||!g.real()){guide.stop();return 0;}
+ guide.to(x,z);if(!guide.tick(g.x,g.alt,g.z,g.heading,g.gliding,.2f))return 0;
+ const int room=e->GetArrayLength(out);std::vector<float> v{guide.left,guide.turn.in,guide.turn.angle,float(guide.turn.name),guide.whole?1.f:0.f};
+ // Close by every point, further on fewer and fewer.
+ float last=-1e9f,here=guide.way.empty()?0.f:guide.way[guide.at].along;
+ for(size_t i=guide.way.empty()?0:guide.at+1;i<guide.way.size()&&int(v.size())+2<=room;i++){const auto& q=guide.way[i];const float d=q.along-here;if(i+1<guide.way.size()&&q.along-last<std::max(0.f,(d-700.f)*.03f))continue;last=q.along;v.push_back(q.x);v.push_back(q.z);}
+ e->SetFloatArrayRegion(out,0,jsize(v.size()),v.data());return jint(v.size());
+}
 extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_destroy(JNIEnv*,jclass,jlong p){
  auto* r=(Renderer*)p;
  if(r){

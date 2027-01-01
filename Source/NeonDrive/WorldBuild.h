@@ -10,6 +10,7 @@
 #include "RealCity.h"
 #include "VectorTile.h"
 #include <algorithm>
+#include <unordered_map>
 #include <cstdio>
 #include <map>
 #include <unordered_map>
@@ -469,6 +470,48 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
   // A deck that nothing reaches from the ground.
   for(size_t i=0;i<P;i++)if(free_[i]&&far_[i]>=1e9f)y[i]=G[i]+(deck[i]?need[i]:0);
  }
+ // --- streets that lie over one another on the map: carriageways side by side and
+ // ramps come to one height, decks clear what they cross, bores go under it
+ {
+  struct Near{int p,a,b;float t;};std::vector<Near> ties,over;
+  struct Piece{int e,i;};std::unordered_map<int64_t,std::vector<Piece>> squares;constexpr float S=40.f;
+  auto key=[](int u,int v){return int64_t(u)<<32^uint32_t(v);};
+  for(size_t e=0;e<roads.size();e++)for(size_t i=0;i+1<roads[e].ids.size();i++){const P2 a=pts[roads[e].ids[i]],b=pts[roads[e].ids[i+1]];
+   for(int u=int(std::floor((std::min(a.x,b.x)-16)/S));u<=int(std::floor((std::max(a.x,b.x)+16)/S));u++)for(int v=int(std::floor((std::min(a.z,b.z)-16)/S));v<=int(std::floor((std::max(a.z,b.z)+16)/S));v++)squares[key(u,v)].push_back({int(e),int(i)});}
+  // All pairs, once: a point of one street over a piece of another.
+  struct Pair{Near n;int e,f;bool across;};std::vector<Pair> pairs;
+  for(size_t e=0;e<roads.size();e++)for(size_t i=0;i<roads[e].ids.size();i++){
+   const int p=roads[e].ids[i];const P2 c=pts[p];const auto hit=squares.find(key(int(std::floor(c.x/S)),int(std::floor(c.z/S))));if(hit==squares.end())continue;
+   const P2 u=pts[roads[e].ids[i?i-1:0]],w=pts[roads[e].ids[std::min(i+1,roads[e].ids.size()-1)]];
+   for(const auto& q:hit->second){if(q.e==int(e))continue;const auto& f=roads[q.e];const int A=f.ids[q.i],B=f.ids[q.i+1];if(A==p||B==p)continue;
+    const P2 a=pts[A],b=pts[B];const float vx=b.x-a.x,vz=b.z-a.z,l2=std::max(1e-3f,vx*vx+vz*vz);float t=((c.x-a.x)*vx+(c.z-a.z)*vz)/l2;if(t<-.35f||t>1.35f)continue;t=sat(t);
+    const float d=std::hypot(c.x-a.x-t*vx,c.z-a.z-t*vz);if(d>(roads[e].width+f.width)*.5f+.5f)continue;
+    const float dx=w.x-u.x,dz=w.z-u.z,turn=std::abs(dx*vz-dz*vx)/std::max(1e-3f,std::sqrt((dx*dx+dz*dz)*l2));pairs.push_back({{p,A,B,t},int(e),q.e,turn>.42f});}
+  }
+  auto level=[&](const Road& r){return r.flags&2?std::max(1,int(r.layer)):r.flags&4?std::min(-1,int(r.layer)):0;};
+  constexpr float Room=4.6f,Rise=.085f;std::vector<std::pair<float,int>> heap;
+  for(int round=0;round<6;round++){
+   ties.clear();
+   for(const auto& q:pairs){const float d=y[q.n.p]-(y[q.n.a]*(1-q.n.t)+y[q.n.b]*q.n.t);const int le=level(roads[q.e]),lf=level(roads[q.f]);
+    if(le==lf?std::abs(d)<(le?4.2f:7.f):!q.across&&std::abs(d)<3.6f)ties.push_back(q.n);}
+   for(int it=0;it<70;it++){
+    for(const auto& q:ties){const float d=y[q.p]-(y[q.a]*(1-q.t)+y[q.b]*q.t);y[q.p]-=.3f*d;y[q.a]+=.3f*d*(1-q.t);y[q.b]+=.3f*d*q.t;}
+    if(it%7==6&&it<50)for(const auto& q:ties)if(link[q.p].size()==2)y[q.p]=.6f*y[q.p]+.2f*(y[link[q.p][0].first]+y[link[q.p][1].first]);
+   }
+   // Up, or down, and the slope that leads there with it.
+   if(round<5)for(int way:{1,-1}){ // The last round only evens out.
+    heap.clear();
+    for(const auto& q:pairs){const int le=level(roads[q.e]),lf=level(roads[q.f]);if(le==lf||(!q.across&&std::abs(y[q.n.p]-(y[q.n.a]*(1-q.n.t)+y[q.n.b]*q.n.t))<3.6f))continue;
+     const float other=y[q.n.a]*(1-q.n.t)+y[q.n.b]*q.n.t;
+     // The one that is off the ground gives way: a deck upwards, a bore downwards.
+     if(way>0&&std::max(le,lf)>0){if(le>lf){if(y[q.n.p]<other+Room)heap.push_back({other+Room,q.n.p});}else if(other<y[q.n.p]+Room){heap.push_back({y[q.n.p]+Room,q.n.a});heap.push_back({y[q.n.p]+Room,q.n.b});}}
+     if(way<0&&std::max(le,lf)<=0){if(le<lf){if(y[q.n.p]>other-Room)heap.push_back({other-Room,q.n.p});}else if(other>y[q.n.p]-Room){heap.push_back({y[q.n.p]-Room,q.n.a});heap.push_back({y[q.n.p]-Room,q.n.b});}}
+    }
+    for(size_t i=0;i<heap.size()&&i<4000000;i++){const auto [h,p]=heap[i];if(way>0?h<=y[p]+.01f:h>=y[p]-.01f)continue;y[p]=h;for(const auto& q:link[p]){const float g=h-way*Rise*q.second;if(way>0?g>y[q.first]+.01f:g<y[q.first]-.01f)heap.push_back({g,q.first});}}
+   }
+  }
+  for(size_t i=0;i<P;i++)y[i]=std::max(y[i],1.5f);
+ }
  // --- the ground meets the streets that run on it
  {
   std::vector<float> near_(H.size(),1e9f),T(H.size(),0);
@@ -485,6 +528,23 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
   }
   for(size_t i=0;i<H.size();i++)if(near_[i]<13.5f){float k=cover[i]==2?sat(near_[i]/3.f):!away.empty()&&away[i]<=5?sat((near_[i]-2.f)/4.f):sat((near_[i]-4.5f)/9.f); // A street beside the water lifts neither it nor its bank.
    k=k*k*(3-2*k);H[i]=std::max(1.f,(T[i]-.12f)*(1-k)+H[i]*k);}
+  // What lies between four of these heights is drawn flat, and where two streets
+  // run side by side on a slope only the nearer one was asked. So every height
+  // a street touches, and its neighbours, go below the lowest street there.
+  for(const auto& e:roads){
+   if(e.flags&4)continue;const float reach=e.width*.5f+Cell*1.45f,under=e.flags&2?.35f:.10f;
+   for(size_t i=0;i+1<e.ids.size();i++){
+    const P2 a=pts[e.ids[i]],b=pts[e.ids[i+1]];const float ya=y[e.ids[i]],yb=y[e.ids[i+1]],vx=b.x-a.x,vz=b.z-a.z,l2=std::max(1e-3f,vx*vx+vz*vz);
+    const int i0=std::max(0,int((std::min(a.x,b.x)-reach-x0)/Cell)),i1=std::min(nx-1,int((std::max(a.x,b.x)+reach-x0)/Cell)+1),j0=std::max(0,int((std::min(a.z,b.z)-reach-z0)/Cell)),j1=std::min(nz-1,int((std::max(a.z,b.z)+reach-z0)/Cell)+1);
+    for(int v=j0;v<=j1;v++)for(int u=i0;u<=i1;u++){
+     const size_t at_=size_t(v)*nx+u;if(cover[at_]==2)continue;
+     const float X=x0+u*Cell-a.x,Z=z0+v*Cell-a.z,t=sat((X*vx+Z*vz)/l2),ex=X-t*vx,ez=Z-t*vz;if(ex*ex+ez*ez>reach*reach)continue;
+     // Beyond an end the street goes on in its own slope, so that corners agree.
+     const float on=(X*vx+Z*vz)/l2,past=std::clamp(on,-.6f,1.6f);
+     H[at_]=std::min(H[at_],std::max(1.f,std::min(ya+t*(yb-ya),ya+past*(yb-ya))-under));
+    }
+   }
+  }
  }
  // --- houses
  struct Made {std::vector<P2> ring;float base,top,front;uint32_t seed;};
@@ -588,6 +648,24 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
     run+=l;
    }
   }
+ }
+ // Whatever still reaches into a street, its full width and height, goes: also over
+ // a shallow bore, and under a deck that comes down.
+ {
+  marks.clear();
+  for(const auto& e:roads)for(size_t i=0;i+1<e.ids.size();i++){const P2 a=pts[e.ids[i]],b=pts[e.ids[i+1]];const float l=std::max(.01f,std::hypot(b.x-a.x,b.z-a.z)),rx=(b.z-a.z)/l,rz=-(b.x-a.x)/l;
+   for(float t:{0.f,.5f})for(float o:{-.43f,0.f,.43f}){const float X=a.x+t*(b.x-a.x)+rx*o*e.width,Z=a.z+t*(b.z-a.z)+rz*o*e.width;marks[square_(X,Z)].push_back({X,Z,y[e.ids[i]]*(1-t)+y[e.ids[i+1]]*t});}}
+  auto reaches=[&](const Made& h){
+   float ax=1e9f,az=1e9f,bx=-1e9f,bz=-1e9f;for(const P2& p:h.ring){ax=std::min(ax,p.x);bx=std::max(bx,p.x);az=std::min(az,p.z);bz=std::max(bz,p.z);}
+   for(int u=int(std::floor(ax/40));u<=int(std::floor(bx/40));u++)for(int v=int(std::floor(az/40));v<=int(std::floor(bz/40));v++){
+    const auto it=marks.find(uint64_t(uint32_t(u))<<32|uint32_t(v));if(it==marks.end())continue;
+    for(const auto& m:it->second){if(m[0]<ax||m[0]>bx||m[1]<az||m[1]>bz||h.base>m[2]+3.f||h.top<m[2]+.2f)continue;
+     bool in=false;const auto& q=h.ring;for(size_t k=0,j=q.size()-1;k<q.size();j=k++)if((q[k].z>m[1])!=(q[j].z>m[1])&&m[0]<(q[j].x-q[k].x)*(m[1]-q[k].z)/(q[j].z-q[k].z)+q[k].x)in=!in;
+     if(in)return true;}
+   }
+   return false;
+  };
+  houses.erase(std::remove_if(houses.begin(),houses.end(),reaches),houses.end());
  }
  // The largest first, as in the files; a phone holds so many and no more.
  const float cx_=frame.x(r.atLon),cz_=frame.z(r.atLat);

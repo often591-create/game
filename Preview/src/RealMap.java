@@ -131,7 +131,7 @@ final class RealMap extends Board {
  void recentre(){viewX=Float.NaN;zoom=1;held=false;}
  // The part of the city that shows: all of it, or some kilometres around the choice.
  private void place(float W,float H){
-  Sheet s=show;wide=W-224;left=12;per=Math.max(1,(int)(wide/TAB));top=12+30*((towns.list.size()+1+per)/per);high=H-28-top;tall=H-28-side;if(s==null)return;
+  Sheet s=show;wide=W-224;left=12;per=Math.max(1,(int)(wide/TAB));if(tabs.isEmpty()||!held&&!tapping)choose();top=12+26*((tabs.size()+1+per)/per);high=H-28-top;tall=H-28-side;if(s==null)return;
   if(viewed!=s){viewed=s;recentre();}
   float all=Math.min(wide/(s.x1-s.x0),high/(s.z1-s.z0));unit=whole?all:Math.max(all,wide/7000f);
   unit=Math.max(all,Math.min(Math.max(all,wide/500f),unit*zoom));
@@ -143,18 +143,28 @@ final class RealMap extends Board {
  private float px(float x){return left+wide/2+(x-midX)*unit;}
  private float pz(float z){return top+high/2-(z-midZ)*unit;}
  // The cities stand in rows of tabs, as many to a row as fit.
- private static final float TAB=88;private int per=1;
+ private static final float TAB=62;private int per=1;
  private static final float side=42;private float tall; // The list of places keeps the full height.
+ // Two rows of them at most: the one on show and those on the phone first. All
+ // the others are gold on the national map, and in its list.
+ private java.util.List<Towns.Town> tabs=new java.util.ArrayList<>();
+ private void choose(){
+  java.util.List<Towns.Town> out=new java.util.ArrayList<>(),rest=new java.util.ArrayList<>();Sheet s=show;
+  for(Towns.Town t:towns.list)(t.percent>=0||!t.trouble.isEmpty()||s!=null&&s.id==t.id||towns.here(t)?out:rest).add(t);
+  for(Towns.Town t:rest)if(out.size()<2*per-2)out.add(t);
+  while(out.size()>3*per-2)out.remove(out.size()-1);
+  tabs=out;
+ }
  private float tabX(int i){return left+i%per*TAB;}
- private float tabY(int i){return 8+i/per*30;}
- private String tab(Towns.Town t){return t.percent>=0?t.name+" "+t.percent+"%":towns.here(t)?t.name:t.name+"  ↓"+Math.max(1,t.size>>20)+"MB";}
+ private float tabY(int i){return 8+i/per*26;}
+ private String tab(Towns.Town t){return t.percent>=0?t.name+" "+t.percent+"%":towns.here(t)?t.name:t.name+" ↓";}
  void page(Canvas c,float W,float H,boolean here,float x,float z,float turn){
   c.drawColor(0xee060d19);place(W,H);Sheet s=show;onIt=here&&drive!=null&&s!=null&&drive.id==s.id;
-  {int k=towns.list.size()+1;box(c,tabX(k),tabY(k),TAB-6,27,MINT,9);word(c,"全國地圖",tabX(k)+(TAB-6)/2,tabY(k)+18,11.5f,DARK,true,M_);}
-  int n=0;boolean home=s==null||s.id==0;button(c,"重慶",tabX(0),tabY(0),TAB-6,27,home?PICK:CARD,home?GOLD:WHITE);
-  for(Towns.Town t:towns.list){n++;boolean on=s!=null&&s.id==t.id;float a=tabX(n),b=tabY(n);
-   box(c,a,b,TAB-6,27,on?PICK:CARD,9);if(t.percent>=0)box(c,a,b+23,(TAB-6)*t.percent/100f,4,MINT,2);
-   word(c,tab(t),a+(TAB-6)/2,b+18,tab(t).length()>8?10f:11.5f,on?GOLD:t.trouble.isEmpty()?WHITE:ROSE,true,M_);}
+  {int k=tabs.size()+1;box(c,tabX(k),tabY(k),TAB-5,23,MINT,9);word(c,"全國地圖",tabX(k)+(TAB-5)/2,tabY(k)+16,10.5f,DARK,true,M_);}
+  int n=0;boolean home=s==null||s.id==0;button(c,"重慶",tabX(0),tabY(0),TAB-5,23,home?PICK:CARD,home?GOLD:WHITE);
+  for(Towns.Town t:tabs){n++;boolean on=s!=null&&s.id==t.id;float a=tabX(n),b=tabY(n);
+   box(c,a,b,TAB-5,23,on?PICK:CARD,9);if(t.percent>=0)box(c,a,b+20,(TAB-5)*t.percent/100f,4,MINT,2);
+   word(c,tab(t),a+(TAB-5)/2,b+16,tab(t).length()>6?8.5f:10.5f,on?GOLD:t.trouble.isEmpty()?WHITE:ROSE,true,M_);}
   float r=left+wide+12;
   if(s==null){word(c,"正在讀地圖",left+wide/2,top+high/2,14,MUTED,false,M_);button(c,"返回",r+130,side-34,54,28,CARD,WHITE);return;}
   RectF area=new RectF(left,top,left+wide,top+high);draw(c,s,area,midX*WIDE,midZ*WIDE,unit/WIDE);
@@ -185,13 +195,14 @@ final class RealMap extends Board {
  private static final Paint.Align M_=Paint.Align.CENTER;
  private float row(){return Math.min(24,(tall-82)/PAGE);}
  // -3 the national map, -2 nothing, -1 back, otherwise the place to start from.
+ private boolean tapping; // What is tapped is what was drawn.
  int touch(float tx,float ty,float W,float H){
-  place(W,H);Sheet s=show;float r=left+wide+12;
+  tapping=true;place(W,H);tapping=false;Sheet s=show;float r=left+wide+12;
   if(in(tx,ty,r+120,side-40,80,38))return -1;
   if(tx>=left&&tx<left+per*TAB&&ty>=4&&ty<top-2){
-   int i=(int)((ty-6)/30)*per+(int)((tx-left)/TAB);if(i==0){load(0,false);return -2;}
-   if(i==towns.list.size()+1)return -3;
-   if(i>0&&i<=towns.list.size()){Towns.Town t=towns.list.get(i-1);towns.fetch(t,q->{if(open)load(q.id,false);});redraw.run();}
+   int i=(int)((ty-6)/26)*per+(int)((tx-left)/TAB);if(i==0){load(0,false);return -2;}
+   if(i==tabs.size()+1)return -3;
+   if(i>0&&i<=tabs.size()){Towns.Town t=tabs.get(i-1);towns.fetch(t,q->{if(open)load(q.id,false);});redraw.run();}
    return -2;
   }
   if(s==null)return -2;

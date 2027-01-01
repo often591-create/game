@@ -105,6 +105,11 @@ static native void leave(boolean on);
  static native boolean race(long p,int kind,int number,int city,int tier,int hour,int sky);
  static native void dress(long p,int parts,int paint,int glow);
  static native int course(long p,float[] out);
+ static native int guide(long p,float x,float z,boolean on,float[] out);
+ // What the navigation said last, see guide() in renderer.cpp, in the metres of the map on show.
+ volatile float[] guided={};
+ // Where it leads: latitude, longitude. null: nowhere.
+ volatile double[] goal;volatile String goalName="";
  final Wallet wallet=new Wallet();final Events events=new Events(wallet);final Tuning tuning=new Tuning(wallet);
  // Asked for by the display, carried out by the drawing thread.
  final java.util.concurrent.atomic.AtomicReference<int[]> eventAsked=new java.util.concurrent.atomic.AtomicReference<>();
@@ -284,7 +289,7 @@ static native void leave(boolean on);
     if(p==0){error="無法啟動 Vulkan，請確認裝置支持 Vulkan 1.1";hud.postInvalidate();break;}
     gpu=model(p);
     int lastControls=-1;long worn=-1,mapped=0;
-    final float[] corners=new float[64];
+    final float[] corners=new float[64],way_=new float[1600];long asked_=0;
     long lastChange=0;
     int good=0;
     int drawn=built;boolean warmed=opening==null,judged=warmed;warm(!warmed);
@@ -329,6 +334,10 @@ static native void leave(boolean on);
       if(status[EVENT]>0&&status[EVENT]<3){
        if(now-mapped>200000000L){mapped=now;int n=course(p,corners);ahead=n>0?Arrays.copyOf(corners,n):new float[0];}
       }else if(ahead.length>0)ahead=new float[0];
+      if(now-asked_>200000000L){asked_=now;
+       final double[] to=goal;final float[] q=to==null||hud==null?null:hud.local(to[0],to[1],region[0]==RealMap.REGION);
+       int n=guide(p,q==null?0:q[0],q==null?0:q[1],q!=null&&!paused,way_);if(q==null)guided=new float[0];else if(n>0)guided=Arrays.copyOf(way_,n);
+      }
       boolean still=photoOpen;
       int viewpoint=camera;
       int lens=still?3:viewpoint==3?0:viewpoint;
@@ -829,6 +838,50 @@ static native void leave(boolean on);
    int under=(int)s[STREET+2],over=(int)s[STREET+3];
    return (townNow==World.TOWN&&paper.invented>.3f?"房屋為自動生成  ·  ":"")+"海拔 "+Math.round(paper.level()+s[STREET+1]/RealMap.TALL)+" m"+(under+over==0?"":"  ·  "+(under>0?"腳下還有 "+under+" 層路":"")+(under>0&&over>0?"，":"")+(over>0?"頭頂還有 "+over+" 層":""));
   }
+  // A spot of the globe in the metres of the map on show, counted from the car, so that
+  // it is exact where it matters. null outside the real cities.
+  float[] local(double lat,double lon,boolean real){
+   if(!real)return null;double[] at=new double[2];if(!carAt(at))return null;
+   return new float[]{(float)(s[21]+(lon-at[1])*111320*Math.cos(Math.toRadians(at[0]))*RealMap.WIDE),(float)(s[22]+(lat-at[0])*110860*RealMap.WIDE)};
+  }
+  boolean carAt(double[] at){
+   if(townNow==World.TOWN){worldAt(at);return at[0]!=0||at[1]!=0;}
+   double[] h=World.handOf(Math.max(0,townNow));if(h==null)return false;
+   double[] g=World.globe(h,s[21]/RealMap.WIDE,s[22]/RealMap.WIDE);at[0]=g[1];at[1]=g[0];return true;
+  }
+  boolean guiding(){return goal!=null&&real()&&!touring()&&!inEvent()&&!racing();}
+  void guideTo(double lat,double lon,String name){
+   goalName=name;goal=new double[]{lat,lon};guided=new float[0];picker.open=paper.open=false;consumed=true;paused=false;fromDrive=false;
+   message("導航到 "+name);
+  }
+  void endGuide(){goal=null;guided=new float[0];picker.guiding=false;}
+  // "300 m 後右轉  ·  中山路", or what is left when it only goes on.
+  String guideLine(){
+   final float[] g=guided;
+   if(g.length<5)return "正在規劃路線…";
+   if(s[MODE]>=2)return "飛行中  ·  朝藍色方向";
+   if(g[1]<0)return g.length<7?"附近沒有路，往藍色方向開":"沿著路直走";
+   float a=Math.abs(g[2]);String how=a>2.6f?"迴轉":g[2]>0?a<.9f?"靠右":"右轉":a<.9f?"靠左":"左轉",street=paper.street((int)g[3]);
+   float d=g[1]/RealMap.WIDE;
+   return (d<25?"現在":distance(Math.round(d/10)*10)+" 後")+how+(street.isEmpty()?"":"  ·  "+street);
+  }
+  // In the corner map: the way in blue, and its direction where it leaves the picture.
+  void guideOn(Canvas c,float k){
+   final float[] g=guided;final double[] to=goal;if(!guiding()||to==null)return;
+   clipWay.rewind();clipWay.moveTo(75,62);
+   for(int i=5;i+1<g.length;i+=2){float a=75+(g[i]-s[21])*k,b=62-(g[i+1]-s[22])*k;clipWay.lineTo(a,b);if(Math.abs(a-75)>140||Math.abs(b-62)>140)break;}
+   p.setStyle(Paint.Style.STROKE);p.setStrokeJoin(Paint.Join.ROUND);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeWidth(5);p.setColor(0xff0b2a5c);c.drawPath(clipWay,p);p.setStrokeWidth(3);p.setColor(0xff3d8bff);c.drawPath(clipWay,p);
+   float[] q=local(to[0],to[1],true);if(q==null)return;float dx=q[0]-s[21],dz=q[1]-s[22],fit=Math.max(1,Math.max(Math.abs(dx)*k/51,Math.abs(dz)*k/38)),a=75+dx*k/fit,b=62-dz*k/fit;
+   if(fit>1)arrow(c,a,b,(float)Math.toDegrees(Math.atan2(dx,dz)),5.5f);circle(c,a,b,3.4f,0xff081423);circle(c,a,b,2.4f,0xff3d8bff);
+  }
+  private final Path clipWay=new Path();
+  // Once a frame: whether it is there yet.
+  void watchGuide(){
+   final double[] to=goal;if(to==null||!guiding())return;float[] q=local(to[0],to[1],true);if(q==null)return;
+   final float[] g=guided;float d=(float)Math.hypot(q[0]-s[21],q[1]-s[22])/RealMap.WIDE;
+   // The end of the way is as near as a street comes to the spot.
+   if(d<45||g.length>=5&&g[4]>0&&s[MODE]<2&&g.length<=9&&d<380){message("已到達 "+goalName);endGuide();}
+  }
   // The whole country, with the car on it. The streets around and the
   // autopilot's list are one button further.
   void openNation(){
@@ -837,6 +890,10 @@ static native void leave(boolean on);
    else if(h!=null){double[] g=World.globe(h,s[21]/RealMap.WIDE,s[22]/RealMap.WIDE);at[0]=g[1];at[1]=g[0];}
    if(at[0]==0&&at[1]==0){openPaper();return;} // Nowhere known.
    hold();picker.redraw=this::postInvalidate;picker.drive(at[0],at[1],s[23]);consumed=true;
+   picker.guiding=goal!=null;final double[] to=goal;if(to!=null){picker.goalLat=to[0];picker.goalLon=to[1];}
+   final float[] g=guided;double[] way=new double[Math.max(0,(g.length-5)/2*2)];double wide=111320*Math.cos(Math.toRadians(at[0]))*RealMap.WIDE;
+   for(int i=0;i+1<way.length;i+=2){way[i]=at[1]+(g[i+5]-s[21])/wide;way[i+1]=at[0]+(g[i+6]-s[22])/(110860.*RealMap.WIDE);}
+   picker.way=way;
   }
   void closeNation(){
    picker.open=false;consumed=true;
@@ -1227,7 +1284,7 @@ static native void leave(boolean on);
     clip.rewind();clip.addRoundRect(on,11,11,Path.Direction.CW);c.save();c.clipPath(clip);
     float near=clamp(.12f-Math.abs(s[2])*.00035f,.06f,.12f);
     c.drawColor(0xff101a29);paper.draw(c,on,s[21],s[22],near);
-    String under=beyond(c,near);
+    guideOn(c,near);String under=beyond(c,near);
     circle(c,75,62,12,0x64152732);arrow(c,75,62,(float)Math.toDegrees(s[23]),8.5f);
     circle(c,122,26,8,dark);text(c,"N",122,29,9,white,true,true);
     rect(c,16,93,118,17,0xc4071124,0);text(c,under==null?zone():under,22,105,9.5f,under==null?white:gold,false,false);text(c,"© OSM",105,105,7.5f,gray,false,false);
@@ -1956,10 +2013,12 @@ static native void leave(boolean on);
     }else if(inEvent())events.hud(c,W,H,s,EVENT,SystemClock.elapsedRealtime());
     else if(!panorama||s[28]!=0||parked||s[2]<0||s[AUTO]>0){
     float mid=autoShown()&&autoY()<60?Math.min(W/2,autoX()-88):W/2; // Makes way for the button and the clock.
-    rect(c,mid-84,14,168,navigating?47:29,glass,10);
-    String line=navigating?nextStep():s[AUTO]>0?autoLine():turn;
+    final boolean led=guiding();
+    rect(c,mid-84,14,168,navigating||led?47:29,glass,10);
+    String line=navigating?nextStep():led?guideLine():s[AUTO]>0?autoLine():turn;
     p.setTypeface(strong);p.setTextSize(12);
-    type(c,line,mid,33,Math.min(12,12*160/p.measureText(line)),navigating?gold:s[AUTO]>0?cyan:white,strong,Paint.Align.CENTER);
+    type(c,line,mid,33,Math.min(12,12*160/p.measureText(line)),navigating||led?gold:s[AUTO]>0?cyan:white,strong,Paint.Align.CENTER);
+    if(led){final float[] g=guided;text(c,goalName+"    剩 "+distance(g.length>0?g[0]/RealMap.WIDE:0),mid,51,11,white,false,true);}
     if(navigating)text(c,place(pinned)+"    "+distance(routeMeters),mid,51,11,white,false,true);
     }
     if(autoShown()){boolean on=s[AUTO]>0;float ax=autoX(),ay=autoY();rect(c,ax,ay,50,29,on?cyan:glass,10);type(c,"自動",ax+25,ay+19,12.5f,on?ink:white,strong,Paint.Align.CENTER);}
@@ -2010,7 +2069,7 @@ static native void leave(boolean on);
     rx=currentRegionX;rz=currentRegionZ;
    }
    if(real()&&townNow!=World.TOWN&&s[EDGE]>0&&!atEdge)message("離開地圖了  ·  前面是自由山野，想回城就開地圖選地點");
-   atEdge=real()&&s[EDGE]>0;watchAuto();watchWorld();
+   atEdge=real()&&s[EDGE]>0;watchAuto();watchGuide();watchWorld();
    if(oldX!=rx||oldZ!=rz){
     current=layoutFor(real()?0:rx,real()?0:rz);if(real())paper.load(Math.max(0,townNow),true);
     district=regionLabel(rx,rz);
@@ -2179,7 +2238,7 @@ static native void leave(boolean on);
     else if(action==MotionEvent.ACTION_POINTER_UP){int rem=ev.getActionIndex()==0?1:0;picker.rest((ev.getX(rem)-offsetX)/k,(ev.getY(rem)-offsetY)/k);}
     else if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_MOVE){
      int q=picker.touch(action==MotionEvent.ACTION_DOWN?0:action==MotionEvent.ACTION_UP?1:2,x,y,W,H);
-     if(q==WorldPicker.BACK)closeNation();else if(q==WorldPicker.CITY){picker.open=false;openPaper();}else if(q==WorldPicker.SEARCH)searchPlace();else if(q==WorldPicker.GO)travel(picker.lat,picker.lon,picker.picked);
+     if(q==WorldPicker.BACK)closeNation();else if(q==WorldPicker.CITY){picker.open=false;openPaper();}else if(q==WorldPicker.SEARCH)searchPlace();else if(q==WorldPicker.GUIDE)guideTo(picker.lat,picker.lon,picker.picked);else if(q==WorldPicker.END){endGuide();closeNation();message("導航結束");}else if(q==WorldPicker.GO)travel(picker.lat,picker.lon,picker.picked);
     }
     invalidate();return true;
    }

@@ -6,6 +6,7 @@
 | 檔案 | 用途 |
 |---|---|
 | `Source/NeonDrive/RealCity.h` | 城市資料格式與讀取：地面高度、道路、房子、碰撞、地點清單 `Places`（順序要和 RealMap.java 相同） |
+| `Source/NeonDrive/Guide.h` | 導航：找路、下一個轉彎、走錯重算；測試在 `Tests/GuideTests.cpp` |
 | `Source/NeonDrive/RealDrive.h` | 在城市裡開車、開船、飛行：上升下降、降落、撞牆、AI 車流 |
 | `Source/NeonDrive/Pilot.h` | 自動駕駛：找路、跟車、換道、空中盤旋 |
 | `Preview/RealMesh.h` | 把城市變成三角形：地面、道路、隧道、房子、路燈、樹 |
@@ -18,6 +19,8 @@
 | `Preview/src/Towns.java` | 從 GitHub `maps` 分支下載城市 |
 | `Tests/Tools/fetch_city.py` → `real_city.py` → `ClearStreets.cpp` → `real_rail.py` → `pack_town.py` | 做一座城市的順序；座標在 `cities.py`，地點在 `towns/` |
 | `Tests/Tools/AuditCity.cpp` | 全圖穿模檢查 |
+| `Tests/Tools/AuditWorld.cpp` | 同上，掃邊開邊生成的地區 |
+| `Tests/Tools/find_spots.py`、`PlaceStarts.cpp`、`towns/spots/`、`dev/towns.sh`、`dev/publish_towns.py` | 新城市的出發點、預覽圖、打包、上架到 `index5.txt` |
 
 ## 大地圖（中國、台灣、日本、韓國）
 | 檔案 | 用途 |

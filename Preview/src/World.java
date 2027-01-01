@@ -32,11 +32,17 @@ final class World {
 
  // The hand-made cities of Tests/Tools/cities.py: town number, longitude and
  // latitude of the middle, then west, east, south, north in metres.
- static final double[][] HAND={
+ // More come with the list of cities, see Towns.java.
+ private static final double[][] FIRST={
   {0,106.5772,29.5575,-9000,7000,-6500,6500},{1,121.5180,25.0478,-4000,6500,-4500,5000},{2,139.7671,35.6812,-6500,4500,-5500,3750},
   {3,126.9780,37.5663,-5500,5500,-8500,2000},{4,121.4998,31.2397,-6000,5500,-5500,4500},{5,114.1694,22.2900,-6000,5000,-4500,4500},
   {6,126.6170,45.7740,-5000,5500,-5500,4500},{7,81.2300,44.5300,-4875,10500,-6500,8500},{8,90.2130,42.8500,-7000,7000,-7500,5500},
   {9,119.7400,49.2150,-7000,7000,-6500,6500},{10,138.7560,35.5000,-6500,5500,-16750,3000}};
+ static volatile double[][] HAND=FIRST;
+ static void known(java.util.List<double[]> more){
+  java.util.TreeMap<Integer,double[]> all=new java.util.TreeMap<>();for(double[] h:FIRST)all.put((int)h[0],h);for(double[] h:more)all.put((int)h[0],h);
+  HAND=all.values().toArray(new double[0][]);
+ }
  // Metres of a hand-made city, as in its file, for a spot on the globe.
  static float[] local(double[] h,double lon,double lat){return new float[]{(float)((lon-h[1])*111320*Math.cos(Math.toRadians(h[2]))),(float)((lat-h[2])*110860)};}
  static double[] globe(double[] h,double x,double z){return new double[]{h[1]+x/(111320*Math.cos(Math.toRadians(h[2]))),h[2]+z/110860};}
