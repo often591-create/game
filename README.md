@@ -2,7 +2,14 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 1.21（草稿，尚未發布）
+## 原生 Vulkan 1.3（草稿，尚未發布）
+
+- 水上超空泡：按住加速，300 到 400 km/h；大角度轉彎時氣泡收起，回到 80 到 100 km/h 的靈活巡航。
+- 車頭視角在水上和空中變安靜：懸吊的內艙。
+- 開車時手指在空白處滑動，鏡頭 360 度繞車；放開後回到車後。
+- 邊開邊生成的地區也有船尾水花和泡沫。
+
+## 原生 Vulkan 1.21
 
 - 修正「導航到這裡」按了沒反應。
 

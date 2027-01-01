@@ -87,7 +87,7 @@
 ## 測試和打包
 | 檔案 | 用途 |
 |---|---|
-| `Tests/*.cpp` | 43 項自動測試，城市看 `RealCityTests.cpp` |
+| `Tests/*.cpp` | 45 項自動測試，城市看 `RealCityTests.cpp` |
 | `Tests/CheckHandoff.py` | 打包前檢查 HANDOFF.md 和本檔有沒有更新，沒更新就停止打包 |
 | `Tests/Host/` | 在電腦上畫出畫面 |
 | `Tests/Tools/dev/` | 常用輔助腳本，先跑 `setup.sh` |

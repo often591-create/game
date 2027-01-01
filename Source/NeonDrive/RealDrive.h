@@ -295,8 +295,8 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
    // Supercavitation: a disc at the bow and gas blown out behind it part the water, so that
    // the hull runs in a bubble and only the disc is still wet. It closes around the car from
    // some 75 km/h on with the throttle held, and then 300 to 400 km/h are left to the engine.
-   const float v=std::abs(body.u),form=gas&&!brake&&hull>.9f&&body.u>21.f?1.f:0.f;
-   bubble+=sat(form-bubble,-dt/2.2f,dt/1.6f);
+   const float v=std::abs(body.u),form=gas&&!brake&&hull>.9f&&body.u>14.f&&std::abs(steer)<.55f?1.f:0.f; // For going straight: a hard turn lets it fall in, and the hull grips again.
+   bubble+=sat(form-bubble,-dt/(std::abs(steer)<.55f?2.2f:.45f),dt/2.4f);if(gas&&!brake&&body.u<25.f)body.u+=5.f*hull*(1.f-std::max(0.f,body.u)/25.f)*dt; // The pump jet alone: 80 to 100 km/h, and nimble.
    const float full=cavityTop();if(bubble>0&&gas&&!brake&&body.u<full)body.u+=26.f*bubble*bubble*(1.f-std::pow(body.u/full,9.f))*dt;
    // Held back by the water, less the drier it runs. When the bubble falls in, it is a hard
    // brake and not a wall.

@@ -121,6 +121,16 @@ int main(){
   CHECK(g->boat()&&g->hull>.99f&&std::abs(g->alt-surface)<.3f);
   c.heights=kept;c.cover=cover;c.open=was;
  }
+ // Supercavitation: 300 to 400 km/h straight on, none of it in a hard turn, and no wall
+ // when the throttle is let go. On a sea as wide as it takes.
+ {
+  auto kept=c.heights;const auto cover=c.cover;std::fill(c.heights.begin(),c.heights.end(),int16_t(-60));std::fill(c.cover.begin(),c.cover.end(),uint8_t(2));
+  for(int m:{0,7,12}){auto g=std::make_unique<Game>();g->model=m;g->reset();g->cruise=g->loose=true;g->trafficLevel=0;g->regionX=Real::Region;g->regionZ=0;g->realStand(-6000,-9000,1.57f);g->body.car=m;
+   for(int i=0;i<60*15;i++)g->step(H,0,true,false,false);const float top=g->body.u*3.6f;CHECK(top>295&&top<405&&g->bubble>.99f&&g->boat());
+   float worst=0,was=g->body.u;for(int i=0;i<120;i++){g->step(H,0,false,false,false);worst=std::max(worst,(was-g->body.u)/H);was=g->body.u;}CHECK(worst<40.f);
+   g->body.u=90;g->bubble=1;for(int i=0;i<60;i++)g->step(H,1,true,false,false);CHECK(g->bubble<.05f);}
+  c.heights=kept;c.cover=cover;
+ }
  // Ashore over whatever bank there is: no crash, no red flash, no leap in one frame.
  {
   int tried=0,ashore=0,red=0;float leap=0;uint32_t q=7;auto U=[&](float l,float h){q=q*1664525u+1013904223u;return l+(h-l)*float(q>>8)/16777216.f;};
@@ -141,9 +151,11 @@ int main(){
   auto g=fresh(-1400,-1700,.6f,4);CHECK(c.terrain(-1400,-1700)<-1.5f);
   for(int i=0;i<150;i++)g->step(H,0,true,false,false);
   CHECK(g->boat()&&g->hull>.99f&&g->fold()>.99f&&g->alt>-.3f&&g->alt<.1f&&g->body.pace()>8);
+  // From the middle again: it is fast enough by now to cross the river before it has turned.
+  g->realStand(-1400,-1700,.6f);g->body.u=14;for(int i=0;i<60;i++)g->step(H,0,false,false,false);g->body.u=14;
   const float way=g->heading;for(int i=0;i<90;i++)g->step(H,1,true,false,false);CHECK(rad(g->heading-way)>.5f&&g->bank>.02f&&g->boat());
   float top=0;bool ashore=false;for(int i=0;i<60*60&&!ashore;i++){const float d=rad(.6f-g->heading);g->step(H,sat(d*2,-1.f,1.f),true,false,false);top=std::max(top,g->body.pace());ashore=!g->soaked&&g->alt>.5f;}
-  CHECK(ashore&&top<40);for(int i=0;i<90&&!g->airborne;i++)g->step(H,0,false,true,false);CHECK(g->airborne||g->hull==0);
+  CHECK(ashore&&top<40);for(int i=0;i<90&&!g->airborne;i++)g->step(H,0,false,g->body.u>1,false); /* not back into the water */CHECK(g->airborne||g->hull==0);
   // Off a height: wings, keys for up and down, and its height without them.
   g=fresh(-1240,3224,-2.99f,30);g->alt+=25;g->airborne=true;const float from=g->alt;
   for(int i=0;i<40;i++)g->step(H,0,true,false,false);CHECK(g->gliding&&g->wing>.8f&&g->flights==1&&from-g->alt<6);

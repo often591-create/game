@@ -1,9 +1,12 @@
 # Fetches the open map data real_city.py needs: Overture Maps and Copernicus DEM.
 #   python3 fetch_city.py <city from cities.py> <folder>
+import os;os.environ.update(ARROW_DEFAULT_MEMORY_POOL='system',MALLOC_ARENA_MAX='1',MALLOC_TRIM_THRESHOLD_='8000000',MALLOC_MMAP_THRESHOLD_='1000000') # What is done with goes back at once.
 import sys,os,io,time,urllib.request,numpy as np,tifffile
 from concurrent.futures import ThreadPoolExecutor
 import pyarrow as pa,pyarrow.dataset as ds,pyarrow.compute as pc,pyarrow.fs as fs,pyarrow.parquet as pq
 from cities import CITIES
+COLUMNS={'segment':['id','geometry','subtype','class','access_restrictions','road_flags','level_rules','connectors','names'],'water':['geometry','subtype','class'],'land_use':['geometry','subtype','class'],
+ 'land_cover':['geometry','subtype'],'building':['id','geometry','names','height','num_floors','min_height','has_parts','is_underground'],'building_part':['id','geometry','names','height','num_floors','min_height']} # As in real_city.py.
 city,to=sys.argv[1:3];os.makedirs(to,exist_ok=True)
 LON,LAT=CITIES[city]['at'];X0,X1,Z0,Z1=CITIES[city]['box'];KX,KZ=111320*np.cos(np.radians(LAT)),110860
 W,E,S,N=LON+(X0-100)/KX,LON+(X1+100)/KX,LAT+(Z0-100)/KZ,LAT+(Z1+100)/KZ
@@ -24,9 +27,15 @@ for th,ty in(('transportation','segment'),('transportation','connector'),('build
     # scanner's own reading ahead took more than 4 GB.
     t=time.time();n=0;D=ds.dataset(f'overturemaps-us-west-2/release/{RELEASE}/theme={th}/type={ty}/',filesystem=f,format='parquet')
     with ThreadPoolExecutor(6) as pool:parts=[g for gs in pool.map(lambda q:q.split_by_row_group(near),D.get_fragments()) for g in gs]
-    with pq.ParquetWriter(f'{to}/{ty}.parquet',D.schema) as w:
+    # Only what real_city.py reads, and everything about streets and tracks for real_rail.py: sources
+    # and names in all languages are most of a house's record.
+    keep=[c for c in D.schema.names if c in COLUMNS.get(ty,['id','geometry']) or ty=='segment' and c in('rail_flags','width_rules')];some=pa.schema([D.schema.field(c) for c in keep])
+    with pq.ParquetWriter(f'{to}/{ty}.parquet',some) as w:
+        # Page by page, as a stream: one row group of seas is some gigabytes once it is unpacked.
         for g in parts:
-            for b in g.to_batches(schema=D.schema,filter=near,batch_size=8192,batch_readahead=0,use_threads=False):
-                if b.num_rows:w.write_batch(b);n+=b.num_rows
+            q=pq.ParquetFile(f.open_input_file(g.path),pre_buffer=False,buffer_size=1<<20)
+            for b in q.iter_batches(batch_size=16 if ty=='water' else 256 if th=='base' else 1024,row_groups=[r.id for r in g.row_groups],columns=list(dict.fromkeys(keep+['bbox'])),use_threads=False):
+                b=pa.Table.from_batches([b]).filter(near)
+                if b.num_rows:w.write_table(b.select(keep).cast(some));n+=b.num_rows
             pa.default_memory_pool().release_unused()
     print(ty,n,round(time.time()-t),'s',flush=True)
