@@ -12,7 +12,7 @@
 | `Preview/RealMesh.h` | 把城市變成三角形：地面、道路、隧道、房子、路燈、樹 |
 | `Preview/Skyline.h` | 遠方看到的地形、樓、路網 |
 | `Preview/RealRail.h` | 高架鐵路、列車、長江索道 |
-| `Preview/Landmarks.h` | 各城市地標塔 |
+| `Preview/Landmarks.h` | 各城市地標塔；第 8 種起的編號存在 `RealCity.h` 的 `Building::own()`，舊版 App 會改畫替代的樣子（`real_city.py` 的 `INSTEAD`） |
 | `Preview/Walkers.h` | 行人 |
 | `Preview/Toppled.h` | 撞倒的路燈和樹 |
 | `Preview/src/RealMap.java` | 地圖頁：城市分頁、地點、出發、自動開過去 |

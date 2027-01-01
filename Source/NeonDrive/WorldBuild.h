@@ -688,7 +688,7 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
   c.ids.insert(c.ids.end(),e.ids.begin(),e.ids.end());
  }
  for(const auto& h:houses){
-  Real::Building b{};b.corner=int(c.corners.size());b.tri=int(c.tris.size());b.corners=uint16_t(h.ring.size());b.base=h.base;b.top=h.top;b.front=h.front;b.seed=h.seed&~14u;
+  Real::Building b{};b.corner=int(c.corners.size());b.tri=int(c.tris.size());b.corners=uint16_t(h.ring.size());b.base=h.base;b.top=h.top;b.front=h.front;b.seed=h.seed&~14u;if(b.seed>>9==Real::Building::Own)b.seed^=1u<<9;
   for(const P2& p:h.ring)c.corners.push_back({p.x,p.z});
   earcut(h.ring,c.tris);b.tris=uint16_t(c.tris.size()-b.tri);
   c.buildings.push_back(b);

@@ -3,12 +3,18 @@
 // they are the same from afar. Included by RealMesh.h after its Painter.
 namespace ND {
 namespace Real {
-enum Mark {MarkSteel=1,MarkNeedle,MarkTiers,MarkHilltop,MarkPearl,MarkTwist,MarkBlade};
+// From the eighth on the kind is kept beside the three bits of the style: see Building
+// in RealCity.h, whose NewestMark must follow.
+enum Mark {MarkSteel=1,MarkNeedle,MarkTiers,MarkHilltop,MarkPearl,MarkTwist,MarkBlade,
+ MarkWaist,MarkGap,MarkVase,MarkSpire,MarkBrick,MarkEaves,MarkGate,MarkCrane,MarkKeep,MarkAltar,MarkSlab,MarkShell,MarkShaft};
+static_assert(MarkShaft==Building::NewestMark,"kinds the city file may name");
 struct Sculptor {
  Painter& p;float x,z,y0,H,w,turn;int lod;
+ float tone=1; // How bright what stands in floodlight is: 39 glows a little by day too, and white burns out.
  P3 at(float r,float a,float t)const{return {x+std::sin(a+turn)*r,y0+H*t,z+std::cos(a+turn)*r};}
  // A square rod between two points.
  void rod(const P3& a,const P3& b,float half,uint32_t rgb,uint32_t kind=0){
+  if(kind==39&&tone<1)rgb=shade(rgb,tone);
   const float dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z,l=std::max(1e-3f,std::sqrt(dx*dx+dy*dy+dz*dz)),h=std::hypot(dx,dz);
   float ux=1,uz=0;if(h>1e-3f){ux=dz/h;uz=-dx/h;}
   const float vx=(dy*uz)/l,vy=(dz*ux-dx*uz)/l,vz=(-dy*ux)/l;
@@ -25,6 +31,7 @@ struct Sculptor {
  }
  // A ring of walls from one radius to another; n sides.
  void drum(int n,float r0,float r1,float t0,float t1,uint32_t rgb,uint32_t kind=0,float off=0){
+  if(kind==39&&tone<1)rgb=shade(rgb,tone);
   for(int i=0;i<n;i++){
    const float a=6.2831853f*i/n+off,b=6.2831853f*(i+1)/n+off,m=(a+b)*.5f+turn;const P3 q0=at(r0,a,t0),q1=at(r0,b,t0),q2=at(r1,b,t1),q3=at(r1,a,t1);
    const float ny=kind==35?(y0+64.f)/1024.f:0.f; // As the facades have it.
@@ -58,9 +65,47 @@ struct Sculptor {
    }
   }
  }
+ // u across, v along the way it faces.
+ P3 put(float u,float v,float t)const{const float s=std::sin(turn),k=std::cos(turn);return {x+u*k+v*s,y0+H*t,z-u*s+v*k};}
+ // Corners in the order of drum(); the light follows the slope.
+ void face(const P3& a,const P3& b,const P3& c,const P3& d,uint32_t rgb,uint32_t kind=0){
+  if(kind==39&&tone<1)rgb=shade(rgb,tone);
+  const float ux=c.x-a.x,uy=c.y-a.y,uz=c.z-a.z,vx=d.x-b.x,vy=d.y-b.y,vz=d.z-b.z;float nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+  const float l=1.f/std::max(1e-5f,std::sqrt(nx*nx+ny*ny+nz*nz));nx*=l;ny*=l;nz*=l;
+  if(kind==35){const float h=1.f/std::max(1e-5f,std::hypot(nx,nz));nx*=h;nz*=h;ny=(y0+64.f)/1024.f;} // As the facades have it.
+  p.tri(a,b,c,rgb,kind,nx,ny,nz);p.tri(a,c,d,rgb,kind,nx,ny,nz);
+ }
+ // A box around u,v that may narrow: half sizes below and above.
+ void block(float u,float v,float a,float b,float a1,float b1,float t0,float t1,uint32_t rgb,uint32_t kind=0,uint32_t roof=0x6b7a84){
+  constexpr float s[5][2]={{-1,1},{1,1},{1,-1},{-1,-1},{-1,1}};
+  for(int i=0;i<4;i++)face(put(u+s[i][0]*a,v+s[i][1]*b,t0),put(u+s[i+1][0]*a,v+s[i+1][1]*b,t0),put(u+s[i+1][0]*a1,v+s[i+1][1]*b1,t1),put(u+s[i][0]*a1,v+s[i][1]*b1,t1),rgb,kind);
+  face(put(u-a1,v+b1,t1),put(u+a1,v+b1,t1),put(u+a1,v-b1,t1),put(u-a1,v-b1,t1),roof);
+ }
+ // Walls of n sides, by half their width and not by their corners.
+ void walls(int n,float a0,float a1,float t0,float t1,uint32_t rgb,uint32_t kind=39){const float o=3.1415927f/n,k=1.f/std::cos(o);drum(n,a0*k,a1*k,t0,t1,rgb,kind,o);}
+ void top(int n,float a,float t,uint32_t rgb){const float o=3.1415927f/n;lid(n,a/std::cos(o),t,rgb,o);}
+ // A tiled roof from its eaves, half width e, up to a; hollow, its corners swept up.
+ void eave(int n,float e,float a,float t0,float t1,float lift,uint32_t rgb){
+  const float o=3.1415927f/n,k=1.f/std::cos(o),m=a+(e-a)*.45f,tm=t0+(t1-t0)*.36f;
+  for(int i=0;i<n;i++){
+   const float u=2*o*i+o,v=u+2*o,w_=u+o;const P3 a0=at(e*k*1.04f,u,t0+lift),b0=at(e*k*1.04f,v,t0+lift),c0=at(e,w_,t0),a1=at(m*k,u,tm+lift*.25f),b1=at(m*k,v,tm+lift*.25f),c1=at(m,w_,tm);
+   face(a0,c0,c1,a1,rgb,39);face(c0,b0,b1,c1,rgb,39);face(a1,b1,at(a*k,v,t1),at(a*k,u,t1),rgb,39);
+   const P3 in=at(0,0,t0);p.tri(in,c0,a0,shade(rgb,.5f),0,0,-1,0);p.tri(in,b0,c0,shade(rgb,.5f),0,0,-1,0);
+  }
+ }
+ // One floor of a pagoda: wall, lamps under the eaves, roof.
+ void floor(int n,float a,float e,float up,float t0,float t1,float t2,float lift,uint32_t wall,uint32_t roof){
+  walls(n,a,a,t0,t1,wall);walls(n,a*1.015f,a*1.015f,t1-(t1-t0)*.22f,t1-(t1-t0)*.08f,0xffc070,3);eave(n,e,up,t1,t2,lift,roof);
+ }
+ // The same opening in every side, at half width a.
+ void gates(int n,float a,float half,float t0,float t1,uint32_t rgb,uint32_t kind=0){
+  const float was=turn;for(int i=0;i<n;i++){turn=was+6.2831853f*i/n;face(put(-half,a,t0),put(half,a,t0),put(half,a,t1),put(-half,a,t1),rgb,kind);}turn=was;
+ }
+ void finial(float r,float t,uint32_t rgb){ball(lod<2?8:6,r,t+r/H,rgb);rod(at(0,0,t),at(0,0,1),r*.28f,rgb,39);}
 };
 inline void monument(Painter& p,int mark,float x,float z,float turn,float w,float y0,float top,int lod){
  Sculptor s{p,x,z,y0,top-y0,w,turn,lod};const float q=.7853982f,diag=1.41421f;
+ constexpr float low_=-1;const float low=-9.f/s.H;if(mark>MarkBlade)s.tone=.52f; // Feet go on into the ground, which falls away on a hill.
  if(mark==MarkSteel){
   // Orange and white, wide feet that sweep up into a slim mast.
   auto r=[&](float t){return w*diag*(.93f*std::pow(1.f-t,2.35f)+.07f*(1-t)+.012f);};
@@ -123,8 +168,108 @@ inline void monument(Painter& p,int mark,float x,float z,float turn,float w,floa
    p.tri(b[0],b[1],b[2],0x6b7a84,0,0,1,0);p.tri(b[0],b[2],b[3],0x6b7a84,0,0,1,0);p.tri(b[0],b[2],b[1],0x6b7a84,0,0,1,0);p.tri(b[0],b[3],b[2],0x6b7a84,0,0,1,0);};
   slab(-w,w,-w*.98f,w*.98f,w,w*.42f,0,.84f);slab(-w*.98f,-w*.50f,-w*.98f,-w*.62f,w*.42f,w*.24f,.84f,.955f);slab(w*.50f,w*.98f,w*.62f,w*.98f,w*.42f,w*.24f,.84f,.955f);slab(-w*.98f,w*.98f,-w*.98f,w*.98f,w*.24f,w*.18f,.955f,1);
   for(float t:{.842f,.957f}){const P3 a=at(-w*.6f,0,t),b=at(w*.6f,0,t);s.rod(a,b,w*.02f,0xbfe2ff,3);}
+ }else if(mark==MarkWaist){
+  // Straight columns between two rings turned against each other leave a waist.
+  const int n=lod<2?24:12,m=lod<2?24:12;constexpr float T=.757f,Turn=1.92f,R0=1.25f,R1=.86f;
+  // How far out the columns are at a height, and where the first of them stands.
+  auto ring=[&](float f){const float a=w*R0*(1-f),b=w*R1*f;return P3{a+b*std::cos(Turn),0,b*std::sin(Turn)};};
+  auto r=[&](float t){const P3 q=ring(t/T);return std::hypot(q.x,q.z);};
+  for(int i=0;i<n;i++){const float a=6.2831853f*i/n;s.rod(s.at(w*R0,a,low),s.at(w*R1,a+Turn,T),w*.030f,0xb4bec8,39);}
+  // The rings carry the coloured lights.
+  for(int j=1;j<=m;j++){const float f=float(j)/m,t=T*f,k=r(t)*1.02f;const uint32_t rgb=uint32_t(255-95*f)<<16|uint32_t(150+70*f)<<8|uint32_t(190+65*f);s.drum(n,k,k,t-.0032f,t+.0032f,rgb,3);}
+  s.drum(10,w*.24f,w*.24f,0,T,0x9fb0bd,39);
+  constexpr float pods[][2]={{0,.045f},{.17f,.24f},{.335f,.37f},{.515f,.56f},{.655f,.745f}};
+  for(const auto& q:pods){s.drum(n,r(q[0])*.86f,r(q[1])*.86f,q[0],q[1],0x6f93a8,39);s.lid(n,r(q[1])*.86f,q[1],0x77838c);s.lid(n,r(q[0])*.86f,q[0],0x4a545c,0,true);}
+  s.lid(n,w*R1,T,0x8a949b);s.lid(n,w*R1,T-.003f,0x5a646b,0,true);
+  s.frame(4,lod<2?6:3,T,.88f,w*.07f,q,[&](float t){return w*(.17f-.07f*(t-T)/.123f);},[](int){return 0xe3e9edu;});
+  s.drum(6,w*.07f,w*.03f,.88f,1,0xe3e9ed,39);for(float t:{.88f,.94f})s.drum(6,w*.10f,w*.10f,t,t+.005f,0xff6a58,3);
+ }else if(mark==MarkGap){
+  // Two wings, and between them a tower that only begins high above the street.
+  constexpr uint32_t glass=0x8fb0c6,stone=0xa9a29a;
+  for(float v:{-1.f,1.f}){s.block(0,v*w*.72f,w*.86f,w*.28f,w*.86f,w*.28f,low,.50f,glass,35);s.block(0,v*w*.72f,w*.70f,w*.28f,w*.50f,w*.12f,.50f,.545f,stone,39);
+   for(float u:{-1.f,1.f})s.block(u*w*.86f,v*w*.72f,w*.05f,w*.30f,w*.05f,w*.30f,0,.515f,stone,39);}
+  // Its foot, seen from the street through the gap.
+  s.block(0,0,w*.30f,w*.46f,w*.62f,w*.46f,.235f,.275f,stone,39);s.face(s.put(-w*.30f,-w*.46f,.235f),s.put(w*.30f,-w*.46f,.235f),s.put(w*.30f,w*.46f,.235f),s.put(-w*.30f,w*.46f,.235f),0x50565c);
+  s.block(0,0,w*.62f,w*.46f,w*.62f,w*.46f,.275f,.84f,glass,35);
+  for(float u:{-1.f,1.f})for(float v:{-1.f,1.f})s.block(u*w*.58f,v*w*.42f,w*.09f,w*.09f,w*.09f,w*.09f,.50f,.865f,stone,39);
+  s.block(0,0,w*.48f,w*.38f,w*.44f,w*.34f,.84f,.895f,glass,35);s.block(0,0,w*.36f,w*.28f,w*.06f,w*.06f,.895f,.945f,0x7a98a8,39);
+  s.walls(4,w*.50f,w*.50f,.892f,.897f,0xffe0a0,3);s.rod(s.at(0,0,.945f),s.at(0,0,1),w*.03f,0xe6e3dc,39);
+ }else if(mark==MarkVase||mark==MarkSpire){
+  // A square with its corners cut, as wide at each height as the list says.
+  const bool vase=mark==MarkVase;constexpr uint32_t glass=0x86a9c2;
+  constexpr float shape[2][8][2]={{{0,1},{.14f,.90f},{.30f,.79f},{.48f,.71f},{.62f,.69f},{.76f,.72f},{.89f,.80f},{1,.90f}},{{0,1.06f},{.10f,.98f},{.30f,.93f},{.52f,.87f},{.72f,.78f},{.84f,.66f},{.925f,.42f},{.985f,.10f}}};
+  const auto& k=shape[vase?0:1];const float cut=vase?.72f:.60f;
+  auto pt=[&](int i,float a,float t){constexpr float e[8][2]={{-1,2},{1,2},{2,1},{2,-1},{1,-2},{-1,-2},{-2,-1},{-2,1}};const auto& c=e[i&7];auto f=[&](float v){return std::abs(v)>1.5f?(v>0?a:-a):v*a*cut;};return s.put(f(c[0]),f(c[1]),t);};
+  for(int j=0;j<7;j++)for(int i=0;i<8;i++){
+   const float a=w*k[j][1],b=w*k[j+1][1],t=j?k[j][0]:low,t1=k[j+1][0];const P3 p0=pt(i,a,t),p1=pt(i,b,t1);const bool steel=!vase&&(i&1||j>4);
+   s.face(p0,pt(i+1,a,t),pt(i+1,b,t1),p1,steel?0xb4bdc4:glass,steel?39:35);
+   if(!vase||lod<2)s.rod(p0,p1,w*(vase?.018f:.040f),0xd2d9de,39); // The ribs at the corners.
+  }
+  const float a=w*k[7][1];const float t=k[7][0];
+  s.face(pt(0,a,t),pt(1,a,t),pt(4,a,t),pt(5,a,t),0x6b7a84);s.face(pt(1,a,t),pt(2,a,t),pt(3,a,t),pt(4,a,t),0x6b7a84);s.face(pt(5,a,t),pt(6,a,t),pt(7,a,t),pt(0,a,t),0x6b7a84);
+  auto band=[&](float a_,float t0,float t1,uint32_t rgb){for(int i=0;i<8;i++)s.face(pt(i,a_,t0),pt(i+1,a_,t0),pt(i+1,a_,t1),pt(i,a_,t1),rgb,3);};
+  if(vase){band(w*.91f,.985f,.994f,0xfff0d0);band(w*.845f,.935f,.941f,0xfff0d0);}
+  else{for(float t_:{.30f,.52f,.72f})band(w*((t_<.4f?.93f:t_<.6f?.87f:.78f)+.012f),t_,t_+.005f,0xcfeaff);s.rod(s.at(0,0,.985f),s.at(0,0,1),w*.03f,0xe6edf0,39);}
+ }else if(mark==MarkBrick){
+  // Seven floors of brick, each smaller, an arch in every side.
+  constexpr uint32_t brick=0xb08a68,edge=0x8d6a46;s.walls(4,w,w,low,.055f,0x9c958a);s.top(4,w,.055f,0x8c867c);
+  float t=.055f,a=w*.70f;for(int i=0;i<7;i++){const float h=.150f-.010f*i,b=a*.935f;s.walls(4,a,b,t,t+h*.90f,brick);s.walls(4,b*1.07f,b*1.07f,t+h*.90f,t+h,edge);s.top(4,b*1.07f,t+h,edge);s.gates(4,a*1.006f,a*.13f,t+h*.12f,t+h*.60f,0x4a3222);t+=h;a=b*.955f;}
+  s.eave(4,a*1.12f,a*.10f,t,t+.05f,0,edge);s.finial(w*.055f,t+.045f,0xc9a24a);
+ }else if(mark==MarkEaves){
+  // An eight-sided pagoda on a broad stone foot.
+  constexpr uint32_t wall=0x93502e,roof=0x66604c;s.walls(8,w,w*.97f,low,.055f,0xa7a196);s.top(8,w*.97f,.055f,0x969086);s.walls(8,w*.84f,w*.82f,.055f,.13f,0xb3ada2);s.top(8,w*.82f,.13f,0x969086);
+  float t=.13f;for(int i=0;i<5;i++){const float a=w*(.60f-.045f*i),h=.138f-.006f*i;s.floor(8,a,a+w*.20f,a*.95f,t,t+h*.62f,t+h,.010f,wall,roof);t+=h;}
+  s.eave(8,w*.56f,w*.05f,t,t+.10f,.010f,roof);s.finial(w*.06f,t+.09f,0xe0b040);
+ }else if(mark==MarkGate){
+  // A wooden hall with green roofs upon a block of brick with four gates.
+  constexpr uint32_t red=0x9a3526,roof=0x3f6b55;s.walls(4,w,w*.96f,low,.235f,0x8a7d70);s.top(4,w*.96f,.235f,0x9a9186);s.walls(4,w*.985f,w*.985f,.235f,.265f,0xa59b8e);s.gates(4,w*1.002f,w*.13f,0,.16f,0x241f1c);
+  s.walls(4,w*1.01f,w*1.01f,.222f,.232f,0xffc070,3);
+  s.floor(4,w*.62f,w*.84f,w*.64f,.235f,.40f,.475f,.014f,red,roof);s.floor(4,w*.60f,w*.78f,w*.55f,.475f,.535f,.60f,.014f,red,roof);s.floor(4,w*.50f,w*.72f,w*.42f,.60f,.70f,.775f,.016f,red,roof);
+  s.eave(4,w*.46f,w*.03f,.77f,.94f,.0f,roof);s.finial(w*.055f,.925f,0xf0c040);
+ }else if(mark==MarkCrane){
+  // Five floors of sweeping yellow eaves over red columns.
+  constexpr uint32_t wall=0xa8402c,roof=0xd89a34;s.walls(4,w,w*.98f,low,.05f,0xb5afa4);s.top(4,w*.98f,.05f,0xa09a90);
+  float t=.05f;for(int i=0;i<5;i++){const float a=w*(.70f-.05f*i),h=.158f-.006f*i;s.floor(8,a,a+w*.24f,a*.92f,t,t+h*.60f,t+h,.030f,wall,roof);
+   if(lod<2)for(int k=0;k<8;k++)s.rod(s.at(a*1.10f,k*.7853982f+.3926991f,t),s.at(a*1.10f,k*.7853982f+.3926991f,t+h*.62f),w*.018f,0xc8503a,39);t+=h;}
+  s.eave(4,w*.50f,w*.04f,t-.02f,t+.13f,.030f,roof);s.finial(w*.06f,t+.115f,0xf0c040);
+ }else if(mark==MarkKeep){
+  // A castle: sloping stone, white walls, green roofs with gables, a dark top floor.
+  constexpr uint32_t white=0xe9e6dd,roof=0x5b8f7c;s.walls(4,w,w*.84f,low,.22f,0x8e8a80);s.top(4,w*.84f,.22f,0x8e8a80);
+  constexpr float a[]={.76f,.66f,.54f,.43f,.34f};float t=.22f;
+  for(int i=0;i<5;i++){const float h=i==4?.13f:.135f,up=i<4?a[i+1]:.10f;s.floor(4,w*a[i],w*(a[i]+.11f),w*up,t,t+h*.62f,t+h*(i<4?1.05f:1.25f),.008f,i==4?0x2e2a28:white,roof);
+   if(i==4)s.walls(4,w*a[i]*1.02f,w*a[i]*1.02f,t+h*.10f,t+h*.26f,0xe0b040,39);
+   if(i==0||i==2){const float was=s.turn,e=w*(a[i]+.09f),b=w*up*.9f,g=w*(i?.20f:.28f),y=t+h*.66f,k=y+h*.80f; // A gable on every side.
+    for(int j=0;j<4;j++){s.turn=was+1.5707963f*j;const P3 f=s.put(0,e,k),r_=s.put(0,b,k);const P3 l=s.put(-g,e,y),m=s.put(g,e,y);p.tri(l,m,f,white,39,std::sin(s.turn),0,std::cos(s.turn));
+     s.face(m,s.put(g,b,y),r_,f,roof,39);s.face(s.put(-g,b,y),l,f,r_,roof,39);}s.turn=was;}
+   t+=h;}
+  for(float v:{-1.f,1.f})s.rod(s.put(0,v*w*.12f,t+.02f),s.put(0,v*w*.16f,1),w*.03f,0xf0c040,39);s.rod(s.put(0,-w*.14f,t+.03f),s.put(0,w*.14f,t+.03f),w*.035f,roof,39);
+ }else if(mark==MarkAltar){
+  // A round hall under three blue roofs, on three rings of marble.
+  const int n=lod<2?20:12;constexpr uint32_t marble=0xe2ded4,blue=0x24467e;
+  for(int i=0;i<3;i++){const float r=w*(1-.15f*i),t=.048f*i;s.drum(n,r,r,i?t:low,t+.048f,marble,39);s.lid(n,r,t+.048f,0xb9b4a9);s.drum(n,r*.985f,r*.985f,t+.048f,t+.066f,0xf0ede4,39);}
+  s.floor(n,w*.50f,w*.60f,w*.43f,.144f,.34f,.44f,0,0xa23a2a,blue);s.floor(n,w*.43f,w*.52f,w*.35f,.44f,.52f,.62f,0,0x2f6a5c,blue);s.floor(n,w*.35f,w*.43f,w*.03f,.62f,.70f,.93f,0,0x2f6a5c,blue);s.finial(w*.055f,.915f,0xf0c040);
+ }else if(mark==MarkSlab){
+  // Glass in three steps, the highest at the back.
+  constexpr uint32_t glass=0xa4c0cf;constexpr float k[][3]={{1,low_,.27f},{.55f,.27f,.60f},{.16f,.60f,1}};
+  for(const auto& q_:k){const float b=w*.5f*(q_[0]+1),v=b-w;s.block(0,v,w*.86f,b,w*.86f,b,std::max(q_[1],low),q_[2],glass,35);
+   s.block(0,v,w*.875f,b+w*.015f,w*.875f,b+w*.015f,q_[2]-.006f,q_[2]-.002f,0xdff0ff,3);s.block(0,v,w*.87f,b+w*.01f,w*.87f,b+w*.01f,q_[2]-.030f,q_[2]-.008f,0xc4d0d6,39);
+   if(lod<2)for(float u:{-.87f,.87f})for(int j=0;j<5;j++){const float a0=q_[1]<0?0:q_[1],h=(q_[2]-.03f-a0)/5;s.rod(s.put(u*w,-w*.92f,a0+h*(j+(j&1))),s.put(u*w,-w*.50f,a0+h*(j+1-(j&1))),w*.016f,0xd6dfe4,39);}} // Braces.
+ }else if(mark==MarkShell){
+  // An opera house: walls like a row of bottles before the glass. It is .6 as deep as long.
+  const float d=w*.6f;constexpr uint32_t white=0xe8e4da;s.block(0,0,d*.95f,w*.97f,d*.95f,w*.97f,low,.90f,0x86b8ce,35);s.block(0,0,d,w,d,w,.90f,1,white,39,0xb5b2aa);s.block(0,0,d,w,d,w,low,.02f,white,39);
+  constexpr float half[7]={.94f,.42f,.80f,.34f,.86f,.40f,.94f};
+  for(int side=0;side<4;side++){const float was=s.turn,len=side&1?w:d,out=side&1?d:w;const int n=side&1?6:4;s.turn=was+1.5707963f*side;
+   for(int i=0;i<n;i++)for(int j=0;j<6;j++){const float c=len*(2*i+1-n)/n,g=len/n;auto f=[&](int k){const float v=half[(k+(i&1?2:0))%7];return g*(k==0||k==6?.97f:v);};const float t0=.02f+.147f*j,t1=t0+.147f;
+    s.face(s.put(c-f(j),out*.995f,t0),s.put(c+f(j),out*.995f,t0),s.put(c+f(j+1),out*.995f,t1),s.put(c-f(j+1),out*.995f,t1),white,39);}
+   s.turn=was;}
+  for(int i=0;i<4;i++){const P3 c=s.put(d*(i&1?.35f:-.30f),w*(-.66f+.44f*i),1);Sculptor k{p,c.x,c.z,y0,s.H,w,turn,lod,s.tone};k.drum(8,w*.10f,w*.06f,.99f,1.10f,white,39);k.lid(8,w*.06f,1.10f,0x9a9890);}
+ }else if(mark==MarkShaft){
+  // A plain white shaft; its head opens like a lantern.
+  constexpr uint32_t white=0xe6e6e2;s.walls(8,w*.98f,w*.94f,low,.055f,0xb9b5ab);s.top(8,w*.94f,.055f,0x9a968c);s.walls(8,w*.50f,w*.40f,.055f,.80f,white);
+  for(int i=0;i<8;i++)s.rod(s.at(w*.54f,i*.7853982f+.3926991f,.055f),s.at(w*.44f,i*.7853982f+.3926991f,.80f),w*.035f,0xf4f4f0,39);
+  const float o=.3926991f;s.deck(8,w*.46f,w*.86f,.78f,.875f,white,0xbfe2ff,o);s.deck(8,w*.66f,w*.78f,.875f,.93f,white,0xffd9a0,o);s.eave(8,w*.84f,w*.06f,.93f,.975f,0,0x8fa3a8);s.rod(s.at(0,0,.97f),s.at(0,0,1),w*.05f,white,39);
  }else{
-  s.drum(12,w*.95f,w*.90f,0,.05f,0xa9a59c);s.lid(12,w*.90f,.05f,0x8a877f);
+  s.drum(12,w*.95f,w*.90f,low,.05f,0xa9a59c);s.lid(12,w*.90f,.05f,0x8a877f);
   s.drum(12,w*.30f,w*.26f,.05f,.52f,0xd6d3cb,39);s.deck(12,w*.46f,w*.74f,.44f,.50f,0xc9ccce,0xbfe2ff);s.deck(12,w*.62f,w*.50f,.50f,.565f,0xc9ccce,0xbfe2ff);
   s.frame(4,lod<2?8:4,.565f,.90f,w*.05f,q,[&](float t){return w*(.24f-.16f*(t-.565f)/.335f);},[](int j){return j%2?0xe6e3dcu:0xcf4030u;});
   s.rod(s.at(0,0,.90f),s.at(0,0,1),w*.03f,0xe6e3dc);
