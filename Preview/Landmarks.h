@@ -102,8 +102,47 @@ struct Sculptor {
   const float was=turn;for(int i=0;i<n;i++){turn=was+6.2831853f*i/n;face(put(-half,a,t0),put(half,a,t0),put(half,a,t1),put(-half,a,t1),rgb,kind);}turn=was;
  }
  void finial(float r,float t,uint32_t rgb){ball(lod<2?8:6,r,t+r/H,rgb);rod(at(0,0,t),at(0,0,1),r*.28f,rgb,39);}
+ // The same tools away from the middle: everything from here on is given by its own
+ // u,v, half sizes a (across) and b (deep) in metres, and heights as shares of H.
+ // Hands out a sculptor whose middle is there, turned by more radians, as high as this one.
+ Sculptor beside(float u,float v,float more=0)const{const P3 c=put(u,v,0);return {p,c.x,c.z,y0,H,w,turn+more,lod,tone};}
+ // A tiled roof over a rectangle: eaves a by b at t0, up to ra by rb at t1 (rb 0: a ridge),
+ // hollow, its corners swept up by lift; with an underside.
+ void hip(float u,float v,float a,float b,float ra,float rb,float t0,float t1,float lift,uint32_t rgb){
+  constexpr float s[5][2]={{-1,1},{1,1},{1,-1},{-1,-1},{-1,1}};const float ma=ra+(a-ra)*.45f,mb=rb+(b-rb)*.45f,tm=t0+(t1-t0)*.36f;
+  const P3 in=put(u,v,t0);
+  for(int i=0;i<4;i++){
+   const float*c=s[i],*d=s[i+1];const float cx=.5f*(c[0]+d[0]),cz=.5f*(c[1]+d[1]);
+   const P3 a0=put(u+c[0]*a*1.02f,v+c[1]*b*1.02f,t0+lift),b0=put(u+d[0]*a*1.02f,v+d[1]*b*1.02f,t0+lift),c0=put(u+cx*a,v+cz*b,t0);
+   const P3 a1=put(u+c[0]*ma,v+c[1]*mb,tm+lift*.25f),b1=put(u+d[0]*ma,v+d[1]*mb,tm+lift*.25f),c1=put(u+cx*ma,v+cz*mb,tm);
+   face(a0,c0,c1,a1,rgb,39);face(c0,b0,b1,c1,rgb,39);face(a1,b1,put(u+d[0]*ra,v+d[1]*rb,t1),put(u+c[0]*ra,v+c[1]*rb,t1),rgb,39);
+   p.tri(in,c0,a0,shade(rgb,.5f),0,0,-1,0);p.tri(in,b0,c0,shade(rgb,.5f),0,0,-1,0);
+  }
+  if(rb>0)face(put(u-ra,v+rb,t1),put(u+ra,v+rb,t1),put(u+ra,v-rb,t1),put(u-ra,v-rb,t1),rgb,39);
+ }
+ // A gabled roof, its ridge across (along u), with walls in the two ends.
+ void gable(float u,float v,float a,float b,float t0,float t1,uint32_t rgb,uint32_t wall){
+  const P3 l=put(u-a,v,t1),r=put(u+a,v,t1),fl=put(u-a,v+b,t0),fr=put(u+a,v+b,t0),bl=put(u-a,v-b,t0),br=put(u+a,v-b,t0);
+  face(fl,fr,r,l,rgb,39);face(br,bl,l,r,rgb,39);const float s_=std::sin(turn),k=std::cos(turn);
+  p.tri(fr,br,r,wall,39,k,0,-s_);p.tri(bl,fl,l,wall,39,-k,0,s_);
+ }
+ // A round or n-sided body away from the middle, closed above.
+ void pillar(float u,float v,int n,float r0,float r1,float t0,float t1,uint32_t rgb,uint32_t kind=39){Sculptor k=beside(u,v);k.drum(n,r0,r1,t0,t1,rgb,kind);if(r1>.05f)k.lid(n,r1,t1,shade(rgb,.85f));}
+ // Turned on a lathe: pairs of radius (metres) and height, n sides; the ends stay open.
+ void lathe(float u,float v,int n,const float (*q)[2],int count,uint32_t rgb,uint32_t kind=39){Sculptor k=beside(u,v);for(int i=0;i+1<count;i++)k.drum(n,q[i][0],q[i+1][0],q[i][1],q[i+1][1],rgb,kind);}
+ // Half a ball (or an egg: high in metres) standing on t.
+ void dome(float u,float v,int n,float r,float t,float high,uint32_t rgb,uint32_t kind=39){Sculptor k=beside(u,v);const int m=std::max(3,n/3);
+  for(int j=0;j<m;j++){const float a=1.5707963f*j/m,b=1.5707963f*(j+1)/m;k.drum(n,r*std::cos(a),j+1<m?r*std::cos(b):.02f,t+high/H*std::sin(a),t+high/H*std::sin(b),shade(rgb,1+.12f*std::sin(a)),kind);}}
 };
-inline void monument(Painter& p,int mark,float x,float z,float turn,float w,float y0,float top,int lod){
+}}
+// The landmarks of the country-wide list, Source/NeonDrive/Sights.h.
+#include "SightsChina.h"
+#include "SightsAsia.h"
+namespace ND {
+namespace Real {
+// w: half its width; d: half its depth, if that is another.
+inline void monument(Painter& p,int mark,float x,float z,float turn,float w,float y0,float top,int lod,float d=0){
+ if(mark>MarkShaft){if(d<=0)d=w;if(!SightsChina::shape(mark,p,x,z,turn,w,d,y0,top,lod))SightsAsia::shape(mark,p,x,z,turn,w,d,y0,top,lod);return;}
  Sculptor s{p,x,z,y0,top-y0,w,turn,lod};const float q=.7853982f,diag=1.41421f;
  constexpr float low_=-1;const float low=-9.f/s.H;if(mark>MarkBlade)s.tone=.52f;else if(mark==MarkNeedle||mark==MarkHilltop)s.tone=.62f; // Feet go on into the ground, which falls away on a hill.
  if(mark==MarkSteel){
