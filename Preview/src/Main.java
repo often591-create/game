@@ -201,7 +201,7 @@ static native void leave(boolean on);
   paused=true;buttons=0;steering=0;
  }
  void back(){
-  if(hud.picker.open){hud.picker.open=false;hud.invalidate();return;}
+  if(hud.picker.open){hud.closeNation();hud.invalidate();return;}
   if(hud.pickingStop){hud.pickingStop=false;hud.invalidate();return;}
   if(events.open){events.open=false;hud.invalidate();return;}
   if(garageOpen&&tuning.open){tuning.open=false;keepWallet();return;}
@@ -819,6 +819,19 @@ static native void leave(boolean on);
    int under=(int)s[STREET+2],over=(int)s[STREET+3];
    return (townNow==World.TOWN&&paper.invented>.3f?"房屋為自動生成  ·  ":"")+"海拔 "+Math.round(paper.level()+s[STREET+1]/RealMap.TALL)+" m"+(under+over==0?"":"  ·  "+(under>0?"腳下還有 "+under+" 層路":"")+(under>0&&over>0?"，":"")+(over>0?"頭頂還有 "+over+" 層":""));
   }
+  // The whole country, with the car on it. The streets around and the
+  // autopilot's list are one button further.
+  void openNation(){
+   double[] at=new double[2];double[] h=World.handOf(Math.max(0,townNow));
+   if(townNow==World.TOWN)worldAt(at);
+   else if(h!=null){double[] g=World.globe(h,s[21]/RealMap.WIDE,s[22]/RealMap.WIDE);at[0]=g[1];at[1]=g[0];}
+   else{openPaper();return;}
+   hold();picker.redraw=this::postInvalidate;picker.drive(at[0],at[1],s[23],"目前位置");consumed=true;
+  }
+  void closeNation(){
+   picker.open=false;consumed=true;
+   if(!paper.open&&real()){if(fromDrive)paused=false;fromDrive=false;}
+  }
   void openPaper(){
    hold();paper.redraw=this::postInvalidate;paper.towns.redraw=this::postInvalidate;paper.towns.refresh();
    paper.load(real()?Math.max(0,townNow):paper.show==null?0:paper.show.id,false);paper.recentre();paper.open=true;consumed=true;
@@ -837,7 +850,7 @@ static native void leave(boolean on);
   }
   void paperTap(float x,float y){
    int pick=paper.touch(x,y,W,H);if(pick==-2)return;
-   if(pick==-3){picker.redraw=this::postInvalidate;picker.show(0,0,null);consumed=true;return;}
+   if(pick==-3){if(real()&&!pickingStop){paper.open=false;openNation();}else{picker.redraw=this::postInvalidate;picker.show(0,0,null);}consumed=true;return;}
    if(pick>=RealMap.DRIVE){paper.open=false;consumed=true;fromDrive=pickingStop=false;buttons=0;steering=0;autoPressed=true;command.set(AUTO_DRIVE+1+pick-RealMap.DRIVE);paused=false;message("自動駕駛  ·  前往 "+paper.show.place[pick-RealMap.DRIVE]);return;}
    paper.open=false;consumed=true;if(pick<0){if(fromDrive)paused=false;fromDrive=false;return;}
    pickingStop=intro=navigating=fromDrive=false;buttons=0;steering=0;hintEnd=0;camera=camera==3?0:camera;noticeEnd=0;
@@ -1233,7 +1246,7 @@ static native void leave(boolean on);
    c.restore();p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(.7f);p.setColor(0x88b9c9dc);c.drawPath(clip,p);
   }
   void openMap(){
-   if(real()){fromDrive=!paused;openPaper();return;}
+   if(real()){fromDrive=!paused;openNation();return;}
    fromDrive=!paused;hold();map=true;showStats=false;consumed=true;
    mx=mz=0;zoom=1;downX=-1;
    atlasX=rx;atlasZ=rz;atlas=current;
@@ -2148,9 +2161,11 @@ static native void leave(boolean on);
    }
    if(picker.open){
     consumed=true;
-    if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_MOVE){
+    if(action==MotionEvent.ACTION_MOVE&&ev.getPointerCount()>1)picker.pinch(x,y,(ev.getX(1)-offsetX)/k,(ev.getY(1)-offsetY)/k,W,H);
+    else if(action==MotionEvent.ACTION_POINTER_UP){int rem=ev.getActionIndex()==0?1:0;picker.rest((ev.getX(rem)-offsetX)/k,(ev.getY(rem)-offsetY)/k);}
+    else if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_MOVE){
      int q=picker.touch(action==MotionEvent.ACTION_DOWN?0:action==MotionEvent.ACTION_UP?1:2,x,y,W,H);
-     if(q==WorldPicker.BACK)picker.open=false;else if(q==WorldPicker.SEARCH)searchPlace();else if(q==WorldPicker.GO)travel(picker.lat,picker.lon,picker.picked);
+     if(q==WorldPicker.BACK)closeNation();else if(q==WorldPicker.CITY){picker.open=false;openPaper();}else if(q==WorldPicker.SEARCH)searchPlace();else if(q==WorldPicker.GO)travel(picker.lat,picker.lon,picker.picked);
     }
     invalidate();return true;
    }

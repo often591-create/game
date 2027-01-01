@@ -6,7 +6,7 @@
  // a drop. hull and wing go from 0, stowed, to 1, out. The wheels lie flat
  // under the floor for both.
  float surge=0,keyAge=9; // How fast the climbing changes, and how long the same key has been held.
- int keyWas=0;
+ int keyWas=0; float dry=9; // Seconds since the last wheel was in the water.
  float hull=0,wing=0,airTime=0,clear=0,high=0,bank=0,nose=0;bool gliding=false,throttle=false;int flights=0,climb=0;bool outOfTown=false,roofed=false; // climb: 1 up, -1 down, asked for by the player.
  float fold()const{const float a=std::max(hull,wing);return a*a*(3.f-2.f*a);}
  // A wheel on its way under the floor: point and normal, from its place on
@@ -173,7 +173,7 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
     body.u=(ax*f+az*g)*rub;body.w=(ax*g-az*f)*rub*.7f;body.r=body.r*.5f+sat(side*1.22f*i*into*.10f,-1.1f,1.1f);
     if(std::abs(side)>.55f&&body.pace()>1.f)heading=rad(heading+sat((nx*f+nz*g)*side*2.2f,-1.6f,1.6f)*dt);
     escape=side<0?-1.f:side>0?1.f:escape;
-    if(into>1.8f)knock(into,-nx,-nz,true,false,std::abs(side)>.55f?Corner:Thing{});else if(body.pace()>4.f)scraping=true;
+    if(into>1.8f&&dry>1.5f)knock(into,-nx,-nz,true,false,std::abs(side)>.55f?Corner:Thing{});else if(body.pace()>4.f)scraping=true;
    }
    X+=mx;Z+=mz;if(mx==0&&mz==0)break;
   }
@@ -191,10 +191,21 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
    if(body.pace()>3.f)knock(std::min(12.f,body.pace()*.5f),f,g);
    X=sx;Z=sz;body.u*=-.18f;body.w=0;fall=std::max(fall,0.f);touching=true;wheels(X,Z,mean,grade,tilt);
   }
+  // Out of the water a bank is no wall and no crash: the car slows down and
+  // climbs it, as steep as it may be, at a height per second the eye can follow.
+  dry=soaked?0.f:std::min(9.f,dry+dt);
+  const bool landing=!airborne&&!gliding&&dry<1.5f;
+  if(landing&&mean-alt>6.5f*dt){
+   const double wasX=X-sx,wasZ=Z-sz;float part=1;
+   for(int k=0;k<5&&mean-alt>6.5f*dt;k++){part*=.55f;X=sx+wasX*part;Z=sz+wasZ*part;wheels(X,Z,mean,grade,tilt);}
+   if(body.pace()>4.f){const float ease=std::max(part,1.f-9.f*dt);body.u*=ease;body.w*=ease;}
+   if(mean-alt>.42f&&mean-alt<3.f)mean=alt+6.5f*dt; // A kerb or a quay: up it all the same.
+   dry=std::min(dry,.5f);
+  }
   if(!airborne&&mean-alt>.42f&&body.pace()*dt<.6f){
    // A bank too steep to climb is as good as a wall.
-   if(body.pace()>3.f)knock(body.pace()*.7f,f,g);
-   X=sx;Z=sz;body.u*=-.12f;body.w=0;touching=true;wheels(X,Z,mean,grade,tilt);
+   if(body.pace()>3.f&&!landing)knock(body.pace()*.7f,f,g);
+   X=sx;Z=sz;body.u*=landing?0.f:-.12f;body.w=0;touching=true;wheels(X,Z,mean,grade,tilt);
   }
   if(airborne){
    airTime+=dt;clear=alt-mean;
@@ -268,7 +279,7 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
     fall=sat((mean-alt)/dt,-24.f,24.f)*.25f+.75f*fall;alt=mean;
    }
   }
-  raised=mean;gradeNow=airborne?gradeNow:grade;tiltNow=airborne?0.f:tilt;
+  raised=mean;gradeNow=airborne?gradeNow:dry<1.5f?gradeNow+sat(grade-gradeNow,-5.f*dt,5.f*dt):grade;tiltNow=airborne?0.f:dry<1.5f?tiltNow+sat(tilt-tiltNow,-5.f*dt,5.f*dt):tilt;
   dirt+=((onRoad||airborne||c.covered(float(X),float(Z))!=1?0.f:1.f)-dirt)*std::min(1.f,dt*6.f);
   if(dirt>.01f)body.u-=std::copysign(std::min(std::abs(body.u),std::min(8.5f,.0021f*body.u*body.u)*dirt*dt),body.u);
   // Out in the world water lies at the height of the land.
