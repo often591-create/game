@@ -10,7 +10,7 @@ for s in L[1:]:
     for words in (ask,ask.split(' ')[0]):
         u='https://nominatim.openstreetmap.org/search?'+urllib.parse.urlencode(dict(format='jsonv2',limit=1,q=words,viewbox=box,bounded=1))
         for go in range(5):
-            try:a=json.load(urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'NeonDrive-dev/1.0 (github.com/often591-create/game)'}),timeout=30));break
+            try:a=json.load(urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'city-spot-lookup/1.0'}),timeout=30));break
             except OSError:time.sleep(8)
         time.sleep(1.3)
         if a:break
