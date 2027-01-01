@@ -6,6 +6,7 @@
 #include "../Preview/Mesh.h"
 #include "../Preview/Skyline.h"
 #include <chrono>
+#include <filesystem>
 #include <cstdlib>
 using namespace ND;
 static int failed=0;
@@ -37,7 +38,8 @@ struct Maker {
 };
 // 5 by 5 tiles of streets every `step` units, without a single house.
 static std::string makeTown(double lon,double lat,int step,int shops){
- char dir[]="/tmp/worldtownXXXXXX";if(!mkdtemp(dir))return {};
+ static int made=0;const std::string dir=(std::filesystem::temp_directory_path()/("worldtown"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+"_"+std::to_string(made++))).string();
+ std::error_code bad;if(!std::filesystem::create_directories(dir,bad))return {};
  std::vector<Maker::Thing> roads,points,places;
  for(int i=step/2,n=0;i<4096;i+=step,n++){const char* kind=n%4==0?"primary":n%2?"minor":"tertiary";std::vector<std::array<int,2>> a,b;for(int k=0;k<=4096;k+=step/2){a.push_back({i,k});b.push_back({k,i});}roads.push_back({kind,2,a});roads.push_back({kind,2,b});}
  roads.push_back({"motorway",2,{{100,0},{160,4096}}});
@@ -45,7 +47,7 @@ static std::string makeTown(double lon,double lat,int step,int shops){
  places.push_back({shops?"city":"village",1,{{2000,2000}}});
  Maker m;m.layer("transportation",roads);m.layer("poi",points);m.layer("place",places);m.layer("landuse",{{"industrial",3,{{0,0},{900,0},{900,900},{0,900}}},{"pitch",3,{{1500,1500},{1900,1500},{1900,1900},{1500,1900}}}});
  const Atlas::Tile mid{int(Atlas::tileX(lon)),int(Atlas::tileY(lat))};
- for(const auto& t:Atlas::square(mid,3)){FILE* f=std::fopen((std::string(dir)+"/"+Atlas::vectorName(t)).c_str(),"wb");std::fwrite(m.layers.data(),1,m.layers.size(),f);std::fclose(f);}
+ for(const auto& t:Atlas::square(mid,3)){FILE* f=std::fopen((dir+"/"+Atlas::vectorName(t)).c_str(),"wb");std::fwrite(m.layers.data(),1,m.layers.size(),f);std::fclose(f);}
  return dir;
 }
 int main(int argc,char** argv){
