@@ -1,4 +1,4 @@
-# 交接：夜弦飛馳 1.6
+# 交接：夜弦飛馳 1.7
 
 給接手的 Claude。使用者用繁體中文，要白話、短、誠實。只需要看本檔和 docs/FILES.md（檔案地圖），不必回頭讀更早的對話或舊版紀錄。
 
@@ -13,7 +13,11 @@
 - 每版收工前更新本檔和 docs/FILES.md，推到 `work/next`（使用者要求，見 CLAUDE.md）。
 
 ## 現況
-- **1.6 草稿**（分支 `release/1.6`），手機上還沒驗證：
+- **1.7 草稿**（分支 `release/1.7`），手機上還沒驗證：
+  - **使用者手機的光追是關的（紀錄 `rt`=0，1.0 時是 2）**：可能是他自己關的，也可能是 1.1 光追啟動失敗後被記住。所以 `pictures`/`choices`（四種畫法）對他沒有作用。1.7 起關光追時用 `lean`（`bare_road/solid/water.spv`，`withMap`=-1）+ 2×1、2×2 著色率；沒有加深度預畫，因為高空頂點成本很大、Adreno 有 LRZ。電腦（lavapipe）量不出差別，要看手機紀錄的 gpuOpaqueMs。對照用 `NORAYS=1 DENSE=1`。
+  - 1.6 手機紀錄（長沙）：貼地約 28 FPS、gpuOpaque 約 33 ms；6,400 公尺 39 FPS、gpuOpaque 14 ms（1.5 時 26 FPS、約 33），但 gpuPrep（雲層小圖）9 ms，所以 1.7 縮成 592×268、14 步。
+  - 開場：`Film.java` 播 `opening.mp4`，字在 `Opening.over`。重拍：`Tests/Tools/dev/film.sh` → `film_join.sh`；場景時間和 `Opening.SCENE/FILM` 要一致。
+- 1.6 草稿（分支 `release/1.6`），手機上還沒驗證：
   - 地標表 `Sights.h` + `SightsChina.inc`（113）、`SightsAsia.inc`（89），造型 `SightsChina.h`（21–60、101–120）、`SightsAsia.h`（61–100）。執行時放進全國地圖和精緻城市，不用重包城市；新的精緻城市要在 `SightsTowns.inc` 加一列。只做開車看得到的（憑常識判斷，沒有量）。遊戲畫面裡只看過天安門和鄭州千璽廣場。OSM 找不到、沒放的：國貿三期、山海關、東方之門、廈門雙子塔、長沙IFS、中信廣場、海雲台LCT、新竹車站等。
   - GPU：`CloudPass::above`（雲層陣列的第 4 層，864×392）+ `Clouds.glsl aboveTap`；`street.frag` 的 `coarse/rougher`。電腦上高空一幀約少三成（雜訊大）。使用者要的是減少 GPU 工作量和耗電，不是拉高頻率、不是降解析度，額度也要省。下一步是貼地：還沒改善。量法：主機版 `TIMES=1`。
 - 1.51 草稿（分支 `release/1.51`），手機上還沒驗證：馬赫環改成 `CraftGear.h diamonds`（火焰裡的實心亮斑，只有鯤鵬 T1、超過 1 馬赫）。空心光圈和白色氣流已刪，使用者不要，別再加回來。

@@ -139,7 +139,7 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
    if(getenv("PILE")){auto&g=R->sim;for(auto&e:g.cars)if(e.type==0&&std::hypot(e.x-g.x,e.z-g.z)<80&&e.marked<3){for(int q=0;q<3;q++)g.mark(e,e.x,e.z,std::sin(q*2.1f),std::cos(q*2.1f),15,ND::Thing{});if(i%3==0)g.ruin(e,0,0,1);}if(i%9==0)for(int q=0;q<6;q++)g.blast(g.x+q*3-9,g.alt+1,g.z+15,1.5f);}
    if(getenv("HOLES")&&i==5){auto&g=R->sim;auto&e=g.cars[0];g.armed=false;for(auto&q:g.cars)if(&q!=&e&&q.type==0&&std::hypot(q.x-g.x,q.z-g.z)<40)q.type=3;e=ND::Entity{};e.type=0;e.edge=0;e.dir=g.angle;const float s=std::sin(g.angle),c=std::cos(g.angle);e.x=g.x+s*7+c*2;e.z=g.z+c*7-s*2;e.y=g.alt;e.wreck=9;e.home=e.dir;for(int q=0;q<11;q++)g.pierce(e,g.x,g.alt+1,g.z);}
    if(getenv("AT")&&i==4){float a,b;sscanf(getenv("AT"),"%f,%f",&a,&b);R->sim.teleport(a,b,0);R->sim.loose=true;}
-   if(getenv("PUT")&&i==6){float a,b,d=0,v=0,y=-1e9f;sscanf(getenv("PUT"),"%f,%f,%f,%f,%f",&a,&b,&d,&v,&y);auto&g=R->sim;g.sx=a;g.sz=b;g.x=a;g.z=b;g.heading=g.angle=d;g.body.u=g.speed=v;g.loose=true;if(y>-1e8f){g.alt=y;g.fall=0;g.airborne=false;}}
+   if(getenv("PUT")&&i==6){float a,b,d=0,v=0,y=-1e9f;sscanf(getenv("PUT"),"%f,%f,%f,%f,%f",&a,&b,&d,&v,&y);auto&g=R->sim;g.sx=a;g.sz=b;g.x=a;g.z=b;g.heading=g.angle=d;g.body.u=g.speed=v;g.loose=true;if(y<-1e8f&&g.real())y=ND::Real::city().ground(a,b,g.alt+1.f).y;if(y>-1e8f){g.alt=y;g.fall=0;g.airborne=false;}}
    // HIGH=metres: fly there, for looking down from a height.
    if(getenv("HIGH")&&i>6){auto&g=R->sim;g.alt=atof(getenv("HIGH"));g.fall=0;g.airborne=true;}
    if(getenv("ALT")&&i%10==0)printf("i %d alt %.2f sink %.2f air %d wet %d u %.1f\n",i,R->sim.alt,R->sim.sinking,R->sim.airborne,R->sim.soaked,R->sim.body.u);

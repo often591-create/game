@@ -6,13 +6,14 @@ import android.graphics.*;
 // compiled and the map is read. It ends when both are done, never before its
 // title has been seen and never later than its patience lasts.
 final class Opening {
- static final float SHOWN=4.0f,PATIENCE=12f,LEAVE=.55f;
+ static final float SHOWN=4.0f,FILM=11.5f,PATIENCE=26f,LEAVE=.7f; // FILM: the length of opening.mp4, seen to its end once.
  private final Paint fill=new Paint(Paint.ANTI_ALIAS_FLAG),line=new Paint(Paint.ANTI_ALIAS_FLAG),letters=new Paint(Paint.ANTI_ALIAS_FLAG);
  private final Path path=new Path();private final Matrix move=new Matrix();
  private final float[] houseX=new float[64],houseW=new float[64],houseH=new float[64];private final int[] lights=new int[64];
  private final float[] dust=new float[60];
- private LinearGradient sky,ground,shine,dim,foot;private RadialGradient glow,lamp;private float madeW,madeH;
- private long began,previous;private float leaving=-1,shown,time;boolean over;
+ private LinearGradient sky,ground,shine,dim,foot,face;private RadialGradient glow,lamp;private float madeW,madeH;
+ private long began,previous;private float leaving=-1,shown,time,rolling=-1; // rolling: when the film began.
+ boolean over;
 
  Opening(){
   int r=20461;
@@ -30,7 +31,7 @@ final class Opening {
   // The bar never jumps and never goes back.
   shown+=(Math.max(shown,done)-shown)*Math.min(1,step*6);
   boolean all=ready&&done>=.999f;
-  if(leaving<0&&(failed||ready&&(all&&time>SHOWN||tapped&&time>.8f||time>PATIENCE)))leaving=0;
+  if(leaving<0&&(failed||ready&&(all&&(rolling<0?time>SHOWN:time-rolling>FILM)||tapped&&time>.8f||time>PATIENCE)))leaving=0;
   if(leaving>=0){leaving+=step/LEAVE;if(leaving>=1)over=true;}
  }
  boolean leaves(){return leaving>=0;}
@@ -40,6 +41,7 @@ final class Opening {
   if(madeW==w&&madeH==h)return;madeW=w;madeH=h;float horizon=h*.56f;
   dim=new LinearGradient(0,0,0,h*.52f,new int[]{0xb0030610,0x70030610,0x00030610},new float[]{0,.55f,1},Shader.TileMode.CLAMP);
   foot=new LinearGradient(0,h*.78f,0,h,0x00030610,0xc0030610,Shader.TileMode.CLAMP);
+  face=new LinearGradient(0,h*.14f,0,h*.325f,new int[]{0xffffffff,0xffffffff,0xffffc79a},new float[]{0,.55f,1},Shader.TileMode.CLAMP);
   sky=new LinearGradient(0,0,0,horizon,new int[]{0xff03060e,0xff0a1730,0xff2a2350,0xff7a3a58},new float[]{0,.55f,.86f,1},Shader.TileMode.CLAMP);
   ground=new LinearGradient(0,horizon,0,h,new int[]{0xff1c1a30,0xff0a0e18,0xff04060b},new float[]{0,.35f,1},Shader.TileMode.CLAMP);
   shine=new LinearGradient(-90,0,90,0,new int[]{0x00ffffff,0xffffffff,0x00ffffff},null,Shader.TileMode.CLAMP);
@@ -109,11 +111,46 @@ final class Opening {
   title(c,w,h,heavy,plain,out);
   if(out>0)c.restoreToCount(layer);
  }
- // Letters and progress over the film, on a little shade so that they read.
+ // Over the film: two black bars like in a cinema, a word with every scene, and
+ // the name of the game large in the middle once the last scene has begun.
+ private static final float[] SCENE={0,2.85f,4.90f,7.15f};
+ private static final String[] WORD={"陸","空","海"},SAID={"600 km/h","展翼離地","超空泡 400 km/h"};
  private void over(Canvas c,float w,float h,Typeface heavy,Typeface plain){
-  float out=gone();int layer=0;if(out>0)layer=c.saveLayerAlpha(0,0,w,h,(int)(255*(1-out)));
-  fill.setShader(dim);c.drawRect(0,0,w,h*.52f,fill);fill.setShader(foot);c.drawRect(0,h*.78f,w,h,fill);fill.setShader(null);
-  title(c,w,h,heavy,plain,out);if(out>0)c.restoreToCount(layer);
+  if(rolling<0)rolling=time;
+  float t=time-rolling,out=gone();int layer=0;if(out>0)layer=c.saveLayerAlpha(0,0,w,h,(int)(255*(1-out)));
+  // It comes up out of the dark.
+  float dark=1-ease(t/.9f);if(dark>0){fill.setColor(0xff000000);fill.setAlpha((int)(255*dark));c.drawRect(0,0,w,h,fill);fill.setAlpha(255);}
+  float bar=h*.085f*ease(t/1.1f);fill.setColor(0xff000000);c.drawRect(0,0,w,bar,fill);c.drawRect(0,h-bar,w,h,fill);
+  float round=t%FILM,left=w*.060f,base=h*.845f;
+  for(int i=0;i<3;i++){
+   float u=round-SCENE[i]-.30f,long_=SCENE[i+1]-SCENE[i]-.55f;if(u<0||u>long_)continue;
+   float a=ease(u/.35f)*ease((long_-u)/.35f),slide=(1-ease(u/.6f))*h*.05f;
+   fill.setColor(0xffff6a2a);fill.setAlpha((int)(255*a));c.drawRect(left,base-h*.085f,left+h*.007f,base+h*.004f,fill);fill.setAlpha(255);
+   letters.setStyle(Paint.Style.FILL);letters.setTextAlign(Paint.Align.LEFT);letters.setTypeface(heavy);letters.setColor(0xffffffff);letters.setAlpha((int)(255*a));letters.setTextSize(h*.088f);letters.setLetterSpacing(0);
+   letters.setShadowLayer(h*.012f,0,h*.003f,0xa0000000);c.drawText(WORD[i],left+h*.030f+slide,base-h*.008f,letters);
+   float wide=letters.measureText(WORD[i]);letters.setTypeface(plain);letters.setTextSize(h*.034f);letters.setAlpha((int)(210*a));c.drawText(SAID[i],left+h*.055f+wide+slide*1.5f,base-h*.008f,letters);letters.clearShadowLayer();
+  }
+  letters.setTextAlign(Paint.Align.CENTER);
+  float u=t>FILM?9:round-SCENE[3]-.55f;
+  if(u>0){
+   // Broad letters that close up as they arrive, with an edge of warm light below.
+   float a=ease(u/.8f),size=h*.190f,gap=size*(1.30f-.16f*ease(u/1.8f)),y=h*.310f,mid=w/2;String name="夜弦飛馳";
+   fill.setShader(dim);fill.setAlpha((int)(255*a));c.drawRect(0,bar,w,h*.52f,fill);fill.setShader(null);fill.setAlpha(255);
+   letters.setTypeface(heavy);letters.setStyle(Paint.Style.FILL);letters.setTextSize(size);letters.setLetterSpacing(0);letters.setColor(0xffffffff);
+   for(int i=0;i<4;i++){
+    float b=ease((u-.12f*i)/.7f);if(b<=0)continue;String one=name.substring(i,i+1);float x=mid+(i-1.5f)*gap;
+    letters.setShader(null);letters.setColor(0xffffffff);letters.setAlpha((int)(255*b));letters.setShadowLayer(h*.030f,0,0,0x90ff7a30);c.drawText(one,x,y+(1-b)*h*.03f,letters);letters.clearShadowLayer();
+    letters.setShader(face);letters.setAlpha((int)(255*b));c.drawText(one,x,y+(1-b)*h*.03f,letters);letters.setShader(null);
+   }
+   float pass=(u-1.1f)/.9f;
+   if(pass>0&&pass<1){move.setTranslate(mid-gap*2.6f+gap*5.2f*pass,0);shine.setLocalMatrix(move);letters.setShader(shine);letters.setAlpha(255);for(int i=0;i<4;i++)c.drawText(name.substring(i,i+1),mid+(i-1.5f)*gap,y,letters);letters.setShader(null);}
+   float in=ease((u-.7f)/.7f),half=gap*1.95f*in;fill.setColor(0xffff6a2a);fill.setAlpha((int)(230*in));c.drawRect(mid-half,y+h*.052f,mid+half,y+h*.0555f,fill);fill.setAlpha(255);
+  }
+  // How far loading is: a hair line in the lower bar.
+  float on=ease((t-.6f)/.6f),by=h-bar*.5f;fill.setColor(0xffffffff);fill.setAlpha((int)(40*on));c.drawRect(w*.060f,by,w*.940f,by+Math.max(1,h*.003f),fill);
+  fill.setColor(0xffff6a2a);fill.setAlpha((int)(255*on));c.drawRect(w*.060f,by,w*(.060f+.880f*Math.max(.004f,shown)),by+Math.max(1,h*.003f),fill);fill.setAlpha(255);
+  if(shown>.999f){letters.setTextAlign(Paint.Align.RIGHT);letters.setTypeface(plain);letters.setTextSize(h*.027f);letters.setColor(0xffdfe6ee);letters.setAlpha((int)(190*on));c.drawText("點一下進入",w*.940f,by-h*.016f+0,letters);letters.setTextAlign(Paint.Align.CENTER);}
+  if(out>0)c.restoreToCount(layer);
  }
  // Seen from behind, 100 units wide.
  private void car(Canvas c,float wing,float rise){
