@@ -1,4 +1,4 @@
-# 交接：夜弦飛馳 1.3
+# 交接：夜弦飛馳 1.4
 
 給接手的 Claude。使用者用繁體中文，要白話、短、誠實。只需要看本檔和 docs/FILES.md（檔案地圖），不必回頭讀更早的對話或舊版紀錄。
 
@@ -13,7 +13,12 @@
 - 每版收工前更新本檔和 docs/FILES.md，推到 `work/next`（使用者要求，見 CLAUDE.md）。
 
 ## 現況
-- **1.3 草稿**（分支 `release/1.3`），手機上還沒驗證：`RealDrive.h` 的 `bubble`（超空泡，`cavityTop()`）、`Spray.h` 的氣泡外皮（kind 118）、`Motor.java` 的 `hush`（靜音內艙）、`Main.java` 的 `look/relook` 和 `renderer.cpp` 的 `around/above`（環繞鏡頭）。
+- **1.4 草稿**（分支 `release/1.4`），手機上還沒驗證：
+  - 0 號車「鯤鵬 T1」（`Preview/Kunpeng.h`，形狀和所有可動部位都由 `Pose` 從遊戲狀態算出；舊的 `sportsCar` 已刪）。用 `bash Tests/Tools/dev/carview.sh 名字 wing sweep hull bubble` 幾秒就能看六個角度。速度在 `RoadSim.h` 的 `profile()`（真實世界 600，霓虹城和自動駕駛用舊值，否則自動駕駛和賽事測試會壞）、`RealDrive.h` 的 `soar()`、`sweep`；急彎限速和風扇抓地力在 `freeStep`。
+  - 全國生成（`WorldTown.h`）：每 250 公尺一格評分，決定放什麼房子。高速公路護欄只畫、不擋車（怕把人關在裡面）。
+  - 地標 8–20 號藏在 `Building::seed` 高位，舊版 App 會畫成普通房子。
+  - 空曠地區現在接近頂點上限（天際線 494,808 / 501,600），手機幀率要看。
+- 1.3（分支 `release/1.3`），手機上還沒驗證：`RealDrive.h` 的 `bubble`（超空泡，`cavityTop()`）、`Spray.h` 的氣泡外皮（kind 118）、`Motor.java` 的 `hush`（靜音內艙）、`Main.java` 的 `look/relook` 和 `renderer.cpp` 的 `around/above`（環繞鏡頭）。
 - 1.21（分支 `release/1.21`）：1.2 的「導航到這裡」完全沒反應，因為 `WorldPicker.GUIDE=3` 和 `IN=3`（放大鍵）撞號。新按鈕一定要用模擬觸控按過，不能只編譯。
 - 1.2（分支 `release/1.2`）：
   - 導航：`Source/NeonDrive/Guide.h`（A*，3 ms 左右；超出地圖就朝目標走到邊緣，換圖後重算）→ `renderer.cpp` 的 `guide()` → `Main.java` 的 `guideLine/guideOn/watchGuide`、`WorldPicker` 的「導航到這裡」。測試 `Tests/GuideTests.cpp`。
@@ -42,8 +47,8 @@
 - `Game` 必須能直接複製存檔（trivially copyable），不能放 vector。
 
 ## 下一步
-1. 使用者要的 1.4「三棲神車」，替換最快的車（0 號，燼羽 R12）：流線水滴單體殼、原創造型（不照做真車和商標）；陸地約 600 km/h、車底風扇下壓、急彎自動限速；起飛機翼水平全開、收輪；高空後掠三角翼 1,800–2,200 km/h；入水機翼收成水舵。潛到水面下另外做。
-   進行中：`agent/nation`（提升全國生成品質）、`agent/marks`（新城市地標）、`agent/towns`（第二批城市，做好推 `maps`，跑 `dev/publish_towns.py`）。
+1. **幀率**：使用者手機（V2454A，2376×1080）在台北 16–28、高空 13–20 FPS，GPU 是瓶頸。先查高空（gpuDepth 和 gpuSky 各約 18 ms），再查城市。
+   之後：鐵路和車站（圖磚裡有，還沒做）、真正潛到水面下、鯤鵬 T1 收到手機回饋後再修。
 2. 幀數（還沒處理，使用者在意）：1.0/1.01 紀錄（V2454A，2376×1080）台北市區 16–28 FPS；高空 13–20 FPS、GPU 一幀 50–70 ms（使用者確認那段在高空），其中 `gpuDepthMs` 從 1–2 升到 19、`gpuSkyMs` 從 1–2 升到 18。CPU 不忙，不是過熱。先查高空時遠景頂點和雲。
 3. 手工城市很陡的岸仍是大平面；近看泡沫有點塊狀。遠景頂點在板橋已用到 494,634／498,400，不能再加。
 4. 已知問題：約 9 公里看雲有格子紋；遠處水面有色階；世界模式移動原點時會頓一下；Gazetteer.java 的座標是憑記憶寫的、沒核對；玻璃只做了主畫面。

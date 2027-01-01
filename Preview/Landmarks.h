@@ -105,7 +105,7 @@ struct Sculptor {
 };
 inline void monument(Painter& p,int mark,float x,float z,float turn,float w,float y0,float top,int lod){
  Sculptor s{p,x,z,y0,top-y0,w,turn,lod};const float q=.7853982f,diag=1.41421f;
- constexpr float low_=-1;const float low=-9.f/s.H;if(mark>MarkBlade)s.tone=.52f; // Feet go on into the ground, which falls away on a hill.
+ constexpr float low_=-1;const float low=-9.f/s.H;if(mark>MarkBlade)s.tone=.52f;else if(mark==MarkNeedle||mark==MarkHilltop)s.tone=.62f; // Feet go on into the ground, which falls away on a hill.
  if(mark==MarkSteel){
   // Orange and white, wide feet that sweep up into a slim mast.
   auto r=[&](float t){return w*diag*(.93f*std::pow(1.f-t,2.35f)+.07f*(1-t)+.012f);};

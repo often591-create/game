@@ -2,6 +2,13 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
+## 原生 Vulkan 1.4（草稿，尚未發布）
+
+- 三棲神車「鯤鵬 T1」，替換燼羽 R12：陸地 600 km/h，車頂風扇把車吸在路上，急彎自己減速；起飛時機翼水平全開、輪艙關上；低空 1,000 km/h，2,500 公尺以上加速到約 2,100 km/h，機翼收成三角翼；入水時進氣口關閉、機翼收成水舵，超空泡最高 400 km/h。600 km/h 只在真實城市和全國地圖；霓虹城裡是 554。
+- 全國地圖：城鎮、社區、村莊和田地取代空地，中國、台灣、韓國、日本各有樣子；高速公路有護欄、沒有行人。
+- 十一座新城市有了地標：廣州塔、天壇、黃鶴樓、大阪城、85 大樓等。
+- 遠處的地標方向和近看一致。
+
 ## 原生 Vulkan 1.3（草稿，尚未發布）
 
 - 水上超空泡：按住加速，300 到 400 km/h；大角度轉彎時氣泡收起，回到 80 到 100 km/h 的靈活巡航。

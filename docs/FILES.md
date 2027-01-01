@@ -33,6 +33,7 @@
 | `Preview/src/WorldPicker.java`、`Gazetteer.java` | 全國地圖選點、搜尋、內建地點表（座標、名字先後） |
 | `Preview/src/Outline.java` | 全國地圖沒有圖磚時的陸地輪廓（Natural Earth，公有領域；只有陸地，不含國界） |
 | `Tests/WorldMapTests.cpp`、`Tests/Tools/dev/fetch_world.py` | 大地圖測試和抓測試圖磚；`Tests/Host` 用 `WORLD=資料夾,經度,緯度` 出圖 |
+| `Tests/Tools/dev/carview.cpp`、`carview.sh` | 不用 Vulkan 畫出鯤鵬 T1 的六個角度，改外形時用 |
 
 ## 車和駕駛
 | 檔案 | 用途 |

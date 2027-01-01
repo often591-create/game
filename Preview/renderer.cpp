@@ -1607,7 +1607,7 @@ struct Renderer {
   if(!preview&&sim.armed&&camera!=2){
    // The barrels spin up under the trigger and run down after it.
    barrelRate+=((sim.trigger?34.f:0.f)-barrelRate)*std::min(1.f,elapsed*(sim.trigger?9.f:1.6f));barrels=std::fmod(barrels+barrelRate*std::min(elapsed,.05f),6.2831853f);
-   WarPaint::arms(view,mount,vertices,view.lift,barrels);
+   WarPaint::arms(view,mount,vertices,view.lift+(view.model==0?Kunpeng::Pose(view).lift:0.f),barrels);
   }
   {const float pace=real?std::abs(sim.body.u):std::abs(sim.speed);const float falling=elapsed>1e-4f?(lastPace-pace)/std::min(elapsed,.12f):0.f;lastPace=pace;slowing+=(falling-slowing)*std::min(1.f,elapsed*8.f);
    if(preview||!real)spoilers.wings=0;
