@@ -1655,13 +1655,12 @@ struct Renderer {
   // All of this stands at its true height already.
   if(const float wings=std::max(sim.wing,spoilers.wings);!preview&&real&&wings>0){
    const WarPaint::Frame3 car{view.x,view.lift,view.z,std::sin(view.angle+view.slip),std::cos(view.angle+view.slip)};
-   const float from[3]={view.x-8.f*std::sin(view.angle),view.lift+3.4f,view.z-8.f*std::cos(view.angle)};
+   const float from[3]={view.x-8.f*sa,view.lift+3.4f+above,view.z-8.f*ca}; // Where the eye is, also when it is turned around the car.
    const CraftGear::P nozzle=Kunpeng::nozzleEnd(Kunpeng::Pose(view));
-   CraftGear::burners(glows,car,fit,wings,burn*wings,view.clock,sim.bank,sim.nose,from,view.model==0?&nozzle:nullptr);
-   if(const float mach=sim.mach();mach>.9f){
-    if(view.model==0)CraftGear::rings(glows,car,nozzle,mach,view.clock,sim.bank,sim.nose);
-    CraftGear::shockCloud(glows,car,mach,view.clock,from);
-   }
+   // Through the sound barrier the flame of the three-way car becomes a row of shock diamonds.
+   const float beyond=view.model==0?ND::sat((sim.mach()-1.f)/.06f):0.f;
+   CraftGear::burners(glows,car,fit,wings,burn*wings*(1.f-.75f*beyond),view.clock,sim.bank,sim.nose,from,view.model==0?&nozzle:nullptr);
+   CraftGear::diamonds(glows,car,nozzle,beyond,burn,sim.high,view.clock,sim.bank,sim.nose,from);
   }
   // Tests always start on the same road surface.
   // Leaving the event's city by any other way ends it.

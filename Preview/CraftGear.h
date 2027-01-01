@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include "WarPaint.h"
 
 // What the car carries for water and air: floats with a jet at the stern,
@@ -188,38 +189,42 @@ inline void burners(std::vector<V>& glow,const Frame3& o,const Fit& fit,float t,
   at(-1,-1);at(1,-1);at(1,1);at(1,1);at(-1,1);at(-1,-1);
  }
 }
-// Faster than sound: a row of bright rings stands in the jet behind the nozzle,
-// more of them the faster it goes.
-inline void rings(std::vector<V>& glow,const Frame3& o,const P& jet,float mach,float clock,float bank,float nose){
- const float on=ND::sat((mach-1.f)/.12f);if(on<=.01f)return;
+// Faster than sound the flame turns into shock diamonds: one long see-through
+// plume, and standing in its middle a row of solid bright spots, each where the
+// gas is squeezed and burns again. Dark from the nozzle to the first; each one
+// weaker than the last; higher up, in thinner air, larger and fewer. on: 0 to 1.
+inline void diamonds(std::vector<V>& glow,const Frame3& o,const P& jet,float on,float burn,float high,float clock,float bank,float nose,const float* eye){
+ on*=.45f+.55f*burn;if(on<=.01f)return;
  const float cb=std::cos(bank),sb=std::sin(bank),cn=std::cos(nose),sn=std::sin(nose);
  auto place=[&](float r,float y,float f){y-=.42f;const float R=r*cb+y*sb,Y=y*cb-r*sb,F=f*cn-Y*sn,Z=Y*cn+f*sn;return P{o.x+R*o.c+F*o.s,o.y+.42f+Z,o.z+F*o.c-R*o.s};};
- const float many=3.f+4.f*ND::sat((mach-1.f)/.8f),gap=.66f+.16f*ND::sat(mach-1.f);constexpr int n=20;
+ const float thin=ND::sat((high-1500.f)/6000.f),gap=.72f+.42f*thin,wide=.235f+.075f*thin,count=7.f-2.f*thin,first=.62f*gap,length=first+gap*(count+.6f);
+ // The jet's own axis, and across it as seen from the eye.
+ const P a=place(jet.r,jet.y,jet.f),b=place(jet.r,jet.y,jet.f-1.f);const float ax=b.r-a.r,ay=b.y-a.y,az=b.f-a.f;
+ auto across=[&](const P& m,float* s,float* v){
+  float lx=eye[0]-m.r,ly=eye[1]-m.y,lz=eye[2]-m.f;const float l=1.f/std::max(1e-4f,std::sqrt(lx*lx+ly*ly+lz*lz));v[0]=lx*l;v[1]=ly*l;v[2]=lz*l;
+  s[0]=ay*v[2]-az*v[1];s[1]=az*v[0]-ax*v[2];s[2]=ax*v[1]-ay*v[0];const float k=std::sqrt(s[0]*s[0]+s[1]*s[1]+s[2]*s[2]);for(int i=0;i<3;i++)s[i]/=std::max(1e-3f,k);return k;}; // 1 from the side, 0 from straight behind.
+ auto at=[&](float d){return P{a.r+ax*d,a.y+ay*d,a.f+az*d};};
+ auto put=[&](const P& m,const float* u,float U,const float* w,float W,float x,float y,uint32_t rgb,float force){glow.push_back({m.r+u[0]*U+w[0]*W,m.y+u[1]*U+w[1]*W,m.f+u[2]*U+w[2]*W,rgb,x,y,force,112});};
+ const float axis[3]={ax,ay,az},flick=1.f+.035f*std::sin(clock*71.f)+.025f*std::sin(clock*113.f);
+ // The plume: soft puffs so close that they run together, drawn in at every diamond.
+ {const int n=46;for(int i=0;i<n;i++){
+  const float u=(i+.5f)/n,d=length*u,cell=(d-first)/gap,pinch=.5f+.5f*std::cos(6.2831853f*cell),R=wide*(1.18f-.20f*pinch+.30f*u)*flick;const P m=at(d);
+  float s[3],v[3];across(m,s,v);const float t[3]={s[1]*v[2]-s[2]*v[1],s[2]*v[0]-s[0]*v[2],s[0]*v[1]-s[1]*v[0]};
+  const float near=ND::sat(d/(first*.9f)),force=on*.25f*(.35f+.65f*near)*std::pow(1.f-u,.8f);const uint32_t rgb=u<.3f?0x6a86ff:0x5a78f0;
+  for(const auto& q:{std::array<float,2>{-1,-1},{1,-1},{1,1},{1,1},{-1,1},{-1,-1}})put(m,s,q[0]*R,t,q[1]*R,q[0],q[1],rgb,force);}}
+ // The diamonds.
  for(int k=0;k<7;k++){
-  const float here=ND::sat(many-k)*on;if(here<=.01f)break;
-  const float beat=1.f+.05f*std::sin(clock*53.f+k*1.9f),R=(.33f-.022f*k)*beat,z=jet.f-.62f-gap*k,bright=here*(1.15f-.12f*k)*beat;
-  const uint32_t rgb=k<2?0xffd9b0:0x9fd4ff;
-  auto strip=[&](float r0,float f0,float r1,float f1,float force){for(int i=0;i<n;i++){
-   const float a=6.2831853f*i/n,b=6.2831853f*(i+1)/n;
-   auto at=[&](float u,float r,float f,float v){const P p=place(jet.r+r*std::cos(u),jet.y+r*std::sin(u),z+f);glow.push_back({p.r,p.y,p.f,rgb,0,v,force,112});};
-   at(a,r0,f0,-1);at(b,r0,f0,-1);at(b,r1,f1,1);at(b,r1,f1,1);at(a,r1,f1,1);at(a,r0,f0,-1);}};
-  strip(R-.085f,0,R+.085f,0,bright*.62f); // Seen from behind.
-  strip(R,-.10f,R,.10f,bright*.55f);      // And from the side.
-  strip(.0f,-.05f,.17f,.0f,bright*.35f);
+  const float here=ND::sat(count-k);if(here<=.01f)break;
+  const float d=first+gap*k,fade=std::pow(.80f,float(k)),beat=1.f+.06f*std::sin(clock*59.f+k*2.3f),R=wide*(.86f-.045f*k)*beat,force=on*here*fade*beat;const P m=at(d);
+  const uint32_t rgb=k<2?0xffc88c:k<4?0xffb4a8:0xc4b4ff;float s[3],v[3];const float side=across(m,s,v);
+  // Its outline from the side: blunt towards the nozzle, drawn out behind.
+  const float head=-.20f*gap,tail=.40f*gap,tip[4][2]={{head,0},{0,R},{tail,0},{0,-R}},uv[4][2]={{-1,0},{0,1},{1,0},{0,-1}};
+  for(float grow:{1.f,1.9f}){const float f=(grow>1?.36f:.92f)*force*(.35f+.65f*side);const uint32_t c=grow>1?0x7f8cff:rgb;
+   for(int i=0;i<4;i++){const int j=(i+1)&3;put(m,axis,0,s,0,0,0,c,f);put(m,axis,tip[i][0]*grow,s,tip[i][1]*grow,uv[i][0]*.96f,uv[i][1]*.96f,c,f);put(m,axis,tip[j][0]*grow,s,tip[j][1]*grow,uv[j][0]*.96f,uv[j][1]*.96f,c,f);}}
+  // The shock itself, a full disc across the jet: what one sees from behind.
+  const P c=place(jet.r+R*.8f,jet.y,jet.f-d),e=place(jet.r,jet.y+R*.8f,jet.f-d);const float p[3]={c.r-m.r,c.y-m.y,c.f-m.f},w[3]={e.r-m.r,e.y-m.y,e.f-m.f};
+  for(const auto& q:{std::array<float,2>{-1,-1},{1,-1},{1,1},{1,1},{-1,1},{-1,-1}})put(m,p,q[0],w,q[1],q[0],q[1],rgb,force*.55f*(1.f-.5f*side));
  }
-}
-// Around the speed of sound the air's water turns to cloud: a cone of mist that
-// stands on the car while it goes through, and is gone again once it is faster.
-inline void shockCloud(std::vector<V>& glow,const Frame3& o,float mach,float clock,const float* eye){
- const float on=ND::sat((mach-.93f)/.06f)*ND::sat((1.16f-mach)/.10f);if(on<=.01f)return;
- constexpr int rows=7,parts=24;struct Q{float X,Y,Z,rim,along;};Q g[rows+1][parts+1];
- for(int i=0;i<=rows;i++)for(int j=0;j<=parts;j++){
-  const float t=float(i)/rows,a=6.2831853f*j/parts,f=.9f-4.3f*t,w=(.95f+3.3f*std::pow(t,.72f))*(1.f+.05f*std::sin(a*5.f+clock*31.f)*t),r=w*std::cos(a),y=.62f+w*std::sin(a)*.86f;
-  const float X=o.x+r*o.c+f*o.s,Y=o.y+y,Z=o.z-r*o.s+f*o.c,d=std::sqrt((eye[0]-X)*(eye[0]-X)+(eye[1]-Y)*(eye[1]-Y)+(eye[2]-Z)*(eye[2]-Z));
-  g[i][j]={X,Y,Z,on*1.75f*std::sin(3.1415927f*std::min(1.f,.08f+t*.92f))*ND::sat((d-1.5f)*.4f),f};
- }
- const uint32_t tint=uint32_t(clock*64.f*6.f)&0xffffu;
- for(int i=0;i<rows;i++)for(int j=0;j<parts;j++)for(int k:{0,1,3,3,2,0}){const auto& q=g[i+(k>>1)][j+(k&1)];glow.push_back({q.X,q.Y,q.Z,tint,float(j+(k&1))*.45f,q.along,q.rim,118});}
 }
 // Two lamps under the floor that look down and ahead when it comes in to land.
 inline void belly(std::vector<V>& out,const Frame3& o,const Fit& fit,float on){

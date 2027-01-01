@@ -2,6 +2,11 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
+## 原生 Vulkan 1.51（草稿，尚未發布）
+
+- 突破音障後，火焰變成真正的馬赫環：一條連續的尾焰，中間一串實心亮斑，越往後越淡，飛得越高越大越少。
+- 拿掉穿過音障時車身外的白色氣流；音爆聲和馬赫數保留。
+
 ## 原生 Vulkan 1.5（草稿，尚未發布）
 
 - 主畫面直接進「全國地圖」，點哪裡就從哪裡出發，一路開都沒有邊界。
