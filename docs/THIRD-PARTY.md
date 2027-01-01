@@ -80,3 +80,8 @@ and `thunder0.wav`, `thunder1.wav` were cut, filtered, layered and looped for th
 | [Stream](https://freesound.org/people/gluckose/sounds/333987/) | gluckose | CC0 |
 
 `jetroar.wav` and `jetwhine.wav` are not recordings; `Tests/Tools/jet_sounds.py` makes them.
+
+## National map
+
+- `Preview/src/Outline.java`: [Natural Earth](https://www.naturalearthdata.com/) 1:50m land, simplified. Public domain.
+- Coordinates in `Preview/src/Gazetteer.java` were checked against [GeoNames](https://www.geonames.org/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

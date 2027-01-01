@@ -61,11 +61,11 @@ public final class DriveReports {
         for(int i=0;i<names.length;i++)for(String[] r:RENAMED)if(names[i].equals(r[0]))names[i]=r[1];
         return names;
     }
-    private String zone="";private float zoneX,zoneZ;
+    private String zone="";private float zoneX,zoneZ,zoneUp;
     /** Where the car is. Another district starts another line of the log. */
-    public synchronized void place(String name,boolean apart,float x,float z){
+    public synchronized void place(String name,boolean apart,float x,float z,float up){
         if(apart&&!name.equals(zone)&&stats.count>0)flush();
-        zone=name;zoneX=x;zoneZ=z;
+        zone=name;zoneX=x;zoneZ=z;zoneUp=up;
     }
     public boolean enabled(){return peer!=null||keeping;}
     int kept(){return kept;}
@@ -190,7 +190,7 @@ public final class DriveReports {
     }
     private void finish(){
         DriveReportStats a=stats;stats=new DriveReportStats();
-        JSONObject p=peer;final String where=zone;final float atX=zoneX,atZ=zoneZ;
+        JSONObject p=peer;final String where=zone;final float atX=zoneX,atZ=zoneZ,up=zoneUp;
         if(a.count==0||(p==null&&!keeping)||a.ms<1000)return;
         disk.execute(()->{
             try{
@@ -214,7 +214,7 @@ public final class DriveReports {
         Map<String,Object> m=new HashMap<>();
         for(Iterator<String> i=e.keys();i.hasNext();){String k=i.next();m.put(k,e.get(k));}
         for(String[] r:RENAMED)if(m.containsKey(r[0]))m.put(r[1],m.remove(r[0]));
-        if(!where.isEmpty()){m.put("zone",where);m.put("x",Math.round(atX));m.put("z",Math.round(atZ));}
+        if(!where.isEmpty()){m.put("zone",where);m.put("x",Math.round(atX));m.put("z",Math.round(atZ));m.put("above",Math.round(up));}
         m.put("time",new java.text.SimpleDateFormat("MM-dd HH:mm:ss",Locale.US).format(new Date(e.getLong("at"))));
         if("exit".equals(e.getString("kind")))m.put("kind","exit reason "+e.optInt("reason")+" status "+e.optInt("status")+" MB "+e.optLong("pssKB")/1024+(note==null?"":" "+note));
         log.add(log.line(m));kept=log.count();

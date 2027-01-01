@@ -13,7 +13,7 @@ final class DriveReportLog {
     private final String header;
     DriveReportLog(File f,String[] fields){
         file=f;
-        header="time,version,model,kind,mode,width,height,rt,cap,traffic,frames,fps,low1,worstMs,below45,over100,"+String.join(",",fields)+",zone,x,z";
+        header="time,version,model,kind,mode,width,height,rt,cap,traffic,frames,fps,low1,worstMs,below45,over100,"+String.join(",",fields)+",zone,x,z,above";
     }
     String header(){return header;}
     /** Values in the order of the header. Missing ones stay empty. */

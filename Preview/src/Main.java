@@ -378,7 +378,7 @@ static native void leave(boolean on);
        boolean active=visible&&!paused&&!still&&!preview&&status[8]==0&&status[FINISH]<=0&&status[ST_RESULT]<=0&&status[14]!=2;
        int mode=measuring?(referenceTest?4:5):status[STAGE]>=0?3:status[RUN]>0?6:status[7]>0?1:2;
        // The receiver only takes the fields it knows, so the place goes with the mode.
-       if(active&&hud!=null)try{reports.place(hud.zone(),status[STREET]<0,status[21],status[22]);}catch(RuntimeException ignored){/* The map is still loading. */}
+       if(active&&hud!=null)try{reports.place(hud.zone(),status[STREET]<0,status[21],status[22],Math.max(0,status[MODE]-2));}catch(RuntimeException ignored){/* The map is still loading. */}
        reports.frame(active?mode+(status[STREET]>=0?10:0)+(armed?20:0):0,(int)status[11],(int)status[12],(int)status[9],(int)status[33],cap,status,WAIT_MS);
       }
       motor.tick(chosen,status,GEAR,(controls&1)!=0||status[AUTO]>0||(status[14]==1),(controls&2)!=0,preview,
@@ -748,7 +748,7 @@ static native void leave(boolean on);
      }
      worldStart(w.path(),o,a);townNow=World.TOWN;if(hopping)hop(0,0,true);
      getSharedPreferences("drive",0).edit().putInt("town",World.TOWN).apply();
-     command.set(CHONGQING);if(!hopping){paused=false;message(said);}
+     command.set(CHONGQING);if(!hopping){paused=picker.open=paper.open=false;message(said);}
     });
    },"world start").start();
   }
@@ -842,7 +842,7 @@ static native void leave(boolean on);
   void enter(int id,int pick,String said){
    if(id==World.TOWN&&townNow!=id){goWorld(paper.atLat,paper.atLon,said,false);return;}
    ++going;toldInvented=false;
-   Runnable go=()->{if(paper.drive==null||paper.drive.id!=id)paper.load(id,true);getSharedPreferences("drive",0).edit().putInt("town",id).apply();command.set(CHONGQING+pick);paused=false;message(said);};
+   Runnable go=()->{if(paper.drive==null||paper.drive.id!=id)paper.load(id,true);getSharedPreferences("drive",0).edit().putInt("town",id).apply();command.set(CHONGQING+pick);paused=picker.open=paper.open=false;message(said);};
    if(townNow==id||id==0){if(townNow!=0&&id==0)town(0,null,null,null);townNow=id;go.run();return;}
    message("正在載入 "+said);
    new Thread(()->{
