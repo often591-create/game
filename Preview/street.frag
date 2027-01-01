@@ -963,7 +963,7 @@ void main(){
   vec3 dir=normalize(vec3(q.x*pc.lens.y/pc.lens.x,-(q.y+.154+pc.lens.w)/pc.lens.x,1.));
   float a=pc.eye.w;dir.xz=mat2(cos(a),-sin(a),sin(a),cos(a))*dir.xz;
 #ifdef CLOUD_ABOVE
-  frag=cloudVeil(dir,1e4,20.,.3);return;
+  frag=cloudVeil(dir,1e4,14.,.3);return;
 #endif
 #ifndef SKY_ONLY
   if(pc.cycle.y<0.){

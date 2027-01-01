@@ -188,7 +188,7 @@ float dropDome=0.;
 // rgb their light, a what passes through. They are soft, the ground is not, and
 // it always lies behind all of them, so one sample does for many pixels.
 // CloudPass::above draws it into the last layer of the dome's image.
-const vec2 aboveSize=vec2(864.,392.);
+const vec2 aboveSize=vec2(592.,268.);
 vec4 aboveTap(vec3 v){
  float a=pc.eye.w,s=sin(a),c=cos(a);vec3 q=vec3(c*v.x-s*v.z,v.y,s*v.x+c*v.z);
  vec2 at=vec2(q.x/q.z*pc.lens.x/pc.lens.y,-q.y/q.z*pc.lens.x-.154-pc.lens.w)*.5+.5;

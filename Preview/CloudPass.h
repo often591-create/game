@@ -7,7 +7,7 @@
 struct CloudPass {
  static constexpr uint32_t width=3072,height=768,layers=3,strips=96;
  // One more layer holds the clouds below the eye as the screen sees them (Clouds.glsl, aboveTap).
- static constexpr uint32_t aboveWidth=864,aboveHeight=392;
+ static constexpr uint32_t aboveWidth=592,aboveHeight=268;
  // After a jump the new dome is filled this many strips per frame.
  static constexpr uint32_t urgentStrips=12;
  VkImage image{};VkDeviceMemory memory{};VkImageView all{},layer[layers+1]{};

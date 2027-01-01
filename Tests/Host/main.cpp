@@ -157,6 +157,7 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
    if(const char* g_=getenv("GLASS"))Renderer::glassPane=std::floor(.03f*4095.f)+float(atof(g_));
    if(getenv("DIVE"))R->realPitch=atof(getenv("DIVE"));
    if(getenv("CRUISE")&&R->sim.body.u>atof(getenv("CRUISE")))keysNow&=~1; // Holds a speed: no throttle above it.
+   if(getenv("NORAYS"))R->rays=0; // As on a phone with ray tracing off.
    const bool timed=getenv("TIMES")&&k>=0;if(timed)vkDeviceWaitIdle(R->dev);const auto began=std::chrono::steady_clock::now();
    R->render(steerNow,keysNow,0,st,0,0,turned,lifted,near_);
    // TIMES=1: what one frame costs, drawing included (Tests/Tools/dev/cost.sh).
