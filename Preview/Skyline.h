@@ -53,6 +53,8 @@ struct Skyline {
  // A square of ground, its corners in the order of Painter::quad, cut along the
  // shore: wet above one half is water, lying flat, the rest is land. Never both
  // at one place, and the shore runs aslant instead of in steps.
+ // Water given lower than Lying has no level of its own and stays on the ground.
+ static constexpr float Lying=-1e8f;
  static void shore(std::vector<V>& land,std::vector<V>& sea,const V (&q)[4],const float (&wet)[4],const V& water){
   for(int t=0;t<2;t++){const int at[3]={0,t+1,t+2};
    for(int side=0;side<2;side++){ // 0: land, 1: water.
@@ -62,7 +64,7 @@ struct Skyline {
      if((f>0)==(side==1))poly[n++]=a;
      if((f>0)!=(g>0)){const float k=f/(f-g);V m=a;m.x+=k*(b.x-a.x);m.y+=k*(b.y-a.y);m.z+=k*(b.z-a.z);m.nx+=k*(b.nx-a.nx);m.ny+=k*(b.ny-a.ny);m.nz+=k*(b.nz-a.nz);poly[n++]=m;}
     }
-    for(int i=1;i+1<n;i++)for(int k:{0,i,i+1}){V v=poly[k];if(side){v=water;v.x=poly[k].x;v.z=poly[k].z;}(side?sea:land).push_back(v);}
+    for(int i=1;i+1<n;i++)for(int k:{0,i,i+1}){V v=poly[k];if(side){v=water;v.x=poly[k].x;v.z=poly[k].z;if(water.y<Lying)v.y=poly[k].y;}(side?sea:land).push_back(v);}
    }
   }
  }
@@ -75,6 +77,9 @@ struct Skyline {
   if(wets==0||wets==(n+1)*(n+1)){const float all=wets?1.f:0.f,w[4]={all,all,all,all};shore(land,sea,q,w,water);return;}
   for(int j=0;j<n;j++)for(int i=0;i<n;i++){const V part[4]={at(i,j),at(i,j+1),at(i+1,j+1),at(i+1,j)};const float w[4]={wet(i,j),wet(i,j+1),wet(i+1,j+1),wet(i+1,j)};shore(land,sea,part,w,water);}
  }
+ // The share of water in a square of w metres around a point: a shore drawn where
+ // it passes one half runs smoothly, however coarse the squares.
+ template<class Wet> static float share_(float x,float z,float w,Wet&& wet){int n=0;for(int j=-2;j<=2;j++)for(int i=-2;i<=2;i++)n+=wet(x+i*w*.2f,z+j*w*.2f);return n*.04f;}
  // How much of a town lies around a point, 0 to 1. Past the edge of the map it
  // thins out, so that the map does not end in a straight line.
  static float town_(const City& c,float x,float z){
@@ -162,9 +167,10 @@ uint32_t begun=uint32_t(verts.size());
    // Where a river or a lake lies in the cell, its shore is followed in steps of 62.5 m.
    bool waters=false;if(inside&&!c.open&&low<3.f&&verts.size()+river.size()<Whole*3/4) // Shores take room; never all of it.
     for(int b=0;b<=4&&!waters;b++)for(int a=0;a<=4&&!waters;a++)waters=c.covered(ox+a*62.5f,oz+b*62.5f)==2;
+   auto wetHere=[&](float X,float Z){return c.open?c.watery(X,Z):c.covered(X,Z)==2&&c.terrain(X,Z)<3.f;};
+   float part[5][5]={};const int parts=waters?4:c.open?n:0;if(parts)for(int b=0;b<=parts;b++)for(int a=0;a<=parts;a++)part[b][a]=share_(ox+a*250.f/parts,oz+b*250.f/parts,250.f/parts,wetHere)*(c.open?1.25f:1.f); // A narrow river is seen from afar too.
    if(high>0||waters)for(int b=0;b<n;b++)for(int a=0;a<n;a++){
     const float x=ox+a*w,z=oz+b*w;const P3 q[4]={{x,grid[b][a],z},{x,grid[b+1][a],z+w},{x+w,grid[b+1][a+1],z+w},{x+w,grid[b][a+1],z}};
-    if(c.open&&c.watery(x+w*.5f,z+w*.5f)){Painter r{verts,p.ox,p.oz};r.quad(q[0],q[1],q[2],q[3],0x3f6b62,12);continue;}
     if(!waters&&std::max({q[0].y,q[1].y,q[2].y,q[3].y})<0)continue;
     // Dense blocks look grey from afar, slopes green.
     const float slope=std::max({q[0].y,q[1].y,q[2].y,q[3].y})-std::min({q[0].y,q[1].y,q[2].y,q[3].y});const float g=inside?sat(.25f+slope*.03f):1.f;
@@ -173,11 +179,12 @@ uint32_t begun=uint32_t(verts.size());
     else{
      // In a city the same mixture of town and fields as the squares beyond.
      V v[4];for(int k=0;k<4;k++){v[k]={q[k].x-p.ox,q[k].y,q[k].z-p.oz,0x5c5e60,g,0,c.ground_(q[k].y),36};if(!c.land)v[k]={v[k].x,v[k].y,v[k].z,0x5c5e61,0,0,6.01f+.9f*townAt(q[k].x,q[k].z),40};}
-     if(!waters)for(int k:{0,1,2,0,2,3})verts.push_back(v[k]);
+     if(c.open){const float wet[4]={part[b][a],part[b+1][a],part[b+1][a+1],part[b][a+1]};shore(verts,verts,v,wet,V{0,2*Lying,0,0x3f6b62,0,1,0,12});}
+     else if(!waters)for(int k:{0,1,2,0,2,3})verts.push_back(v[k]);
      else{
       const float y=-.03f;std::vector<V> one;Painter{one,p.ox,p.oz}.quad({ox,y,oz},{ox,y,oz+250},{ox+250,y,oz+250},{ox+250,y,oz},0x3f6b62,12);
       V u[4]={v[0],v[1],v[2],v[3]};for(auto& k:u)k.y=std::max(k.y,0.f);
-      shores(verts,river,u,one[0],4/n,[&](int i,int j){const float s=float(a*(4/n)+i),t=float(b*(4/n)+j),X=ox+s*62.5f,Z=oz+t*62.5f;return c.covered(X,Z)==2&&c.terrain(X,Z)<3.f?1.f:0.f;});
+      shores(verts,river,u,one[0],4/n,[&](int i,int j){return part[b*(4/n)+j][a*(4/n)+i];});
      }
     }
    }
@@ -217,13 +224,13 @@ uint32_t begun=uint32_t(verts.size());
      if(x>=X0*250.f-1&&x+w<=(X1+1)*250.f+1&&z>=Z0*250.f-1&&z+w<=(Z1+1)*250.f+1)continue;
      const P3 q[4]={{x,h(x,z),z},{x,h(x,z+w),z+w},{x+w,h(x+w,z+w),z+w},{x+w,h(x+w,z),z}};const float top_=std::max({q[0].y,q[1].y,q[2].y,q[3].y});
      if(c.open){ // Out in the world: water lies on the ground, at its height.
-     if(verts.size()+river.size()+6+Outer>Whole)break;
+     if(verts.size()+river.size()+18+Outer>Whole)break;
      // Water lies flat; a square with streets in it is town.
      const float mx=x+w*.5f,mz=z+w*.5f;int busy=0;if(!wild&&!c.outside(mx,mz))for(float u:{-150.f,0.f,150.f})for(float v:{-150.f,0.f,150.f})busy+=!c.outside(mx+u,mz+v)&&!c.segs[c.bucket(mx+u,mz+v)].empty();
-     const bool sea=c.open?c.watery(mx,mz):top_<2.f||(!c.outside(mx,mz)&&c.covered(mx,mz)==2);
-     for(int k:{0,1,2,0,2,3}){const auto s=c.lie(q[k].x,q[k].z,150.f);
-      if(sea)verts.push_back({q[k].x-p.ox,c.open?q[k].y-4.f:-.3f,q[k].z-p.oz,wild?0x5c5e60u:0x5c5e61u,0,0,7.02f,40});
-      else verts.push_back({q[k].x-p.ox,q[k].y-6.f,q[k].z-p.oz,wild?0x5c5e60u:0x5c5e61u,s[0],s[1],busy>1?6.02f+.1f*busy:c.land?c.ground_(q[k].y):5.02f,40});}
+     V corner[4];float wet[4];
+     for(int k=0;k<4;k++){const auto s=c.lie(q[k].x,q[k].z,150.f);wet[k]=1.2f*share_(q[k].x,q[k].z,w,[&](float X,float Z){return c.watery(X,Z);});
+      corner[k]=V{q[k].x-p.ox,q[k].y-6.f,q[k].z-p.oz,wild?0x5c5e60u:0x5c5e61u,s[0],s[1],busy>1?6.02f+.1f*busy:c.land?c.ground_(q[k].y):5.02f,40};}
+     V lake=sea_;lake.y=2*Lying;shore(verts,verts,corner,wet,lake);
      }else{
      if(verts.size()+river.size()+300+Outer>Whole)break;
      // Water lies flat, its shore followed where the map knows it.

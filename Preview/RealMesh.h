@@ -571,6 +571,33 @@ inline void road(Painter& p,const City& c,const Seg& s,int lod){
   }
  }
 }
+// A square of ground, cut along the shore where wet passes one
+// half: land on one side, water on the other, never both at one place. n.y of the
+// land and n.x of the water say how near the waterline is, for bank and foam.
+inline void shoreline(Painter& p,const V (&q)[4],const float (&wet)[4],const float (&near_)[4],bool made){
+ // The water stays level up to its edge, at the height of the wet end of each side, so
+ // that neighbours agree. Where the land comes down steeply it ends in a low wall; in a made city,
+ // with its deep river beds, it goes down all the way.
+ for(int t=0;t<2;t++){const int at[3]={0,t+1,t+2};
+  for(int side=0;side<2;side++){
+   V poly[4],cut[2];float level[2];int n=0,cuts=0;
+   for(int i=0;i<3;i++){
+    const int A=at[i],B=at[(i+1)%3];const V &a=q[A],&b=q[B];const float f=wet[A]-.5f,g=wet[B]-.5f;
+    if((f>0)==(side==1)){V m=a;if(side){m.nx=near_[A];m.ny=1;m.nz=0;}else m.ny=near_[A];poly[n++]=m;}
+    if((f>0)!=(g>0)){const float k=f/(f-g);V m=a;m.x+=k*(b.x-a.x);m.y+=k*(b.y-a.y);m.z+=k*(b.z-a.z);m.nx+=k*(b.nx-a.nx);m.nz+=k*(b.nz-a.nz);m.ny=1;
+     const float low=f>0?a.y:b.y;if(side){m.nx=1;m.nz=0;m.y=low;}else if(made||m.y<low+.35f)m.y=low;
+     level[cuts]=low;cut[cuts++]=m;poly[n++]=m;}
+   }
+   if(side)for(int i=0;i<n;i++){poly[i].rgb=0x3f6b62;poly[i].kind=12;}
+   for(int i=1;i+1<n;i++)for(int k:{0,i,i+1})p.out.push_back(poly[k]);
+   if(!side&&cuts==2&&(cut[0].y!=level[0]||cut[1].y!=level[1])){
+    V a=cut[0],b=cut[1],d=b,e=a;d.y=level[1];e.y=level[0];
+    // Seen from the water, whichever way round the land was cut.
+    for(const V& v:{a,e,d,a,d,b})p.out.push_back(v);
+   }
+  }
+ }
+}
 inline void earth(Painter& p,const City& c,int ix,int iz,int lod){
  const int step=lod?5:1,n=int(Stream::width/c.cell);
  const int i0=int(std::lround((ix*Stream::width-c.x0)/c.cell)),j0=int(std::lround((iz*Stream::width-c.z0)/c.cell));
@@ -579,12 +606,28 @@ inline void earth(Painter& p,const City& c,int ix,int iz,int lod){
   // Seen from afar the ground stays below every road.
   float y=1e9f;for(int a=-step/2;a<=step/2;a+=lod)for(int b=-step/2;b<=step/2;b+=lod)y=std::min(y,c.sample(i+a,j+b));return y;
  };
+ // How much water lies around each corner, 0 to 1, so that the
+ // shore runs smoothly between the squares of the map. A corner that counts as
+ // water stays water, so wheels and eyes agree to within half a square.
+ static thread_local std::vector<std::array<float,2>> wets;const int row=n/step+1;bool shores=false;
+ {
+  auto is=[&](int i,int j){return c.open?c.cover[size_t(std::clamp(j,0,c.nz-1))*c.nx+std::clamp(i,0,c.nx-1)]==2:c.sample(i,j)<0;};
+  for(int j=-2;j<=n+2&&!shores;j++)for(int i=-2;i<=n+2&&!shores;i++)shores=is(i0+i,j0+j);
+  if(shores){wets.assign(size_t(row)*row,{0,0});constexpr float w[5]={.0625f,.25f,.375f,.25f,.0625f};
+   for(int b=0;b<row;b++)for(int a=0;a<row;a++){
+    float sum=0;const int u=i0+a*step,v=j0+b*step;for(int k=-2;k<=2;k++)for(int l=-2;l<=2;l++)if(is(u+l,v+k))sum+=lod?.04f:w[k+2]*w[l+2];
+    const bool own=is(u,v);wets[size_t(b)*row+a]={lod?sum:own?std::max(.56f,sum):std::min(.44f,sum),sat(2*(own?1-sum:sum))};
+   }}
+ }
  for(int j=0;j<n;j+=step)for(int i=0;i<n;i+=step){
   const int u=i0+i,v=j0+j;const float x=c.x0+u*c.cell,z=c.z0+v*c.cell,w=step*c.cell;
   const P3 a{x,h(u,v),z},b{x+w,h(u+step,v),z},d{x,h(u,v+step),z+w},e{x+w,h(u+step,v+step),z+w};
   const uint8_t cover=c.covered(x+w*.5f,z+w*.5f);
   // Out in the world water lies on the ground, at whatever height that is.
-  if(c.open&&cover==2){p.quad(a,d,e,b,0x3f6b62,12);continue;}
+  bool cut=false;float wet[4]={},near_[4]={};
+  if(shores){const size_t k=size_t(j/step)*row+i/step;const auto *A=&wets[k],*D=A+row;int all=0;const std::array<float,2> at[4]={A[0],D[0],D[1],A[1]};for(int q=0;q<4;q++){wet[q]=at[q][0];near_[q]=at[q][1];all+=wet[q]>.5f;}
+   cut=all>0&&all<4;
+   if(all==4){const P3 q[4]={a,d,e,b};for(int o:{0,1,2,0,2,3})p.out.push_back({q[o].x-p.ox,c.open?q[o].y:0.f,q[o].z-p.oz,0x3f6b62,near_[o],1,0,12});continue;}}
   if(cover==2&&std::max({a.y,b.y,d.y,e.y})<-.5f){p.quad({a.x,0,a.z},{d.x,0,d.z},{e.x,0,e.z},{b.x,0,b.z},0x3f6b62,12);continue;}
   // Whatever is neither street nor yard is overgrown in this climate.
   auto lay=[&](const P3& q){
@@ -592,7 +635,7 @@ inline void earth(Painter& p,const City& c,int ix,int iz,int lod){
    // The centre is paved from wall to wall; green clings to what is steep.
    float gx=0,gz=0;c.terrain(q.x,q.z,&gx,&gz);const float steep=sat((std::hypot(gx,gz)-.10f)/.22f),far=sat((std::hypot(q.x-c.heartX,q.z-c.heartZ)-c.paved)/1000.f);
    const float g=sat((std::min(r-(park?1.5f:5.5f),(h-(park?1.f:3.f))*1.6f))/4.f)*(park?1.f:std::max(steep,c.land?far:.75f*far));
-   p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,0x525355,g,q.y<2.5f?1.f:0.f,c.ground_(q.y),36});
+   p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,0x525355,g,!c.open&&c.land==City::Winter&&q.y<2.5f?1.f:0.f,c.ground_(q.y),36});
   };
   // Where a tunnel comes to the surface the ground is cut along its very walls:
   // out goes only what lies between them, above the asphalt and below the
@@ -604,7 +647,12 @@ inline void earth(Painter& p,const City& c,int ix,int iz,int lod){
    if(std::max(q.y,t.y)+5.2f<std::min({a.y,b.y,d.y,e.y})||std::min(q.y,t.y)-.3f>std::max({a.y,b.y,d.y,e.y}))continue;
    bool had=false;for(const auto& k:bores)had|=k.edge==s.edge&&k.k==s.k;if(!had)bores.push_back(s);
   }
-  if(bores.empty())for(const P3& q:{a,d,e,a,e,b})lay(q);
+  if(bores.empty()&&(cut||near_[0]+near_[1]+near_[2]+near_[3]>0)){
+   const size_t k=p.out.size();for(const P3& q:{a,d,e,b})lay(q);V q[4];for(int o=0;o<4;o++)q[o]=p.out[k+o];p.out.resize(k);
+   if(!c.open)for(int o=0;o<4;o++)q[o].y=wet[o]>.5f?0.f:std::max(q[o].y,.05f);
+   for(int o=0;o<4;o++)near_[o]=std::max(near_[o],q[o].ny);
+   if(cut)shoreline(p,q,wet,near_,!c.open);else for(int o:{0,1,2,0,2,3}){V m=q[o];m.ny=near_[o];p.out.push_back(m);}
+  }else if(bores.empty())for(const P3& q:{a,d,e,a,e,b})lay(q);
   else{
    using Shape=std::vector<P3>;std::vector<Shape> left{{a,d,e},{a,e,b}},rest;
    for(const auto& s:bores){
@@ -637,7 +685,7 @@ inline void earth(Painter& p,const City& c,int ix,int iz,int lod){
     lay(p0);lay(p1);lay(p2);
    }
   }
-  if(!c.open&&(cover==2||a.y<1||e.y<1))p.quad({a.x,0,a.z},{d.x,0,d.z},{e.x,0,e.z},{b.x,0,b.z},0x3f6b62,12);
+  if(!c.open&&!bores.empty()&&(cover==2||a.y<1||e.y<1))p.quad({a.x,0,a.z},{d.x,0,d.z},{e.x,0,e.z},{b.x,0,b.z},0x3f6b62,12);
  }
 }
 // Made once, by whoever needs it first.

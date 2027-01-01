@@ -266,6 +266,33 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
    }
   }
  }
+ // --- the bed of rivers and lakes. The satellite saw their banks and bridges
+ // too: water is levelled over some hundred metres and lies a little lower, and
+ // the land comes down to it as a beach instead of ending at a knife edge.
+ std::vector<uint8_t> away; // Half squares to the nearest water, where there is any.
+ if(std::find(cover.begin(),cover.end(),uint8_t(2))!=cover.end()){
+  constexpr int R=12;constexpr uint8_t Away=8;std::vector<float> sum(H.size(),0),part(H.size(),0),line;
+  for(size_t i=0;i<H.size();i++)if(cover[i]==2){sum[i]=H[i];part[i]=1;}
+  // The mean height of the water around, as sums that slide along rows and columns.
+  for(auto* f:{&sum,&part}){
+   line.resize(std::max(nx,nz));
+   for(int j=0;j<nz;j++){float* q=f->data()+size_t(j)*nx;double s=0;for(int i=0;i<R;i++)s+=q[i];for(int i=0;i<nx;i++){if(i+R<nx)s+=q[i+R];line[i]=float(s);if(i>=R)s-=q[i-R];}std::copy(line.begin(),line.begin()+nx,q);}
+   std::vector<double> s(nx,0);std::vector<float> old(size_t(R+1)*nx,0);auto* q=f->data();
+   for(int j=0;j<R;j++)for(int i=0;i<nx;i++)s[i]+=q[size_t(j)*nx+i];
+   for(int j=0;j<nz;j++){float* keep=&old[size_t(j%(R+1))*nx];const float* gone=&old[size_t((j+1)%(R+1))*nx];
+    for(int i=0;i<nx;i++){if(j+R<nz)s[i]+=q[size_t(j+R)*nx+i];keep[i]=q[size_t(j)*nx+i];q[size_t(j)*nx+i]=float(s[i]);if(j>=R)s[i]-=gone[i];}}
+  }
+  // How many squares it is to the water, aslant counted as one and a half.
+  away.assign(H.size(),Away*2);for(size_t i=0;i<H.size();i++)if(cover[i]==2)away[i]=0;
+  auto from=[&](size_t at,int i,int j,int du,int dv){if(i+du>=0&&i+du<nx&&j+dv>=0&&j+dv<nz)away[at]=std::min<int>(away[at],away[at+std::ptrdiff_t(dv)*nx+du]+(du&&dv?3:2));};
+  for(int j=0;j<nz;j++)for(int i=0;i<nx;i++){const size_t at=size_t(j)*nx+i;if(away[at]){from(at,i,j,-1,0);from(at,i,j,0,-1);from(at,i,j,-1,-1);from(at,i,j,1,-1);}}
+  for(int j=nz-1;j>=0;j--)for(int i=nx-1;i>=0;i--){const size_t at=size_t(j)*nx+i;if(away[at]){from(at,i,j,1,0);from(at,i,j,0,1);from(at,i,j,1,1);from(at,i,j,-1,1);}}
+  for(size_t i=0;i<H.size();i++){
+   if(away[i]>=Away*2||part[i]<.5f)continue;const float level=std::max(1.f,sum[i]/part[i]-.6f),d=away[i]*.5f*Cell;
+   // Flat at the water, then steeper: .3 m at 5 m, 1.5 at 10, 3.5 at 15, 10 at 25.
+   H[i]=away[i]?std::clamp(H[i],level+std::min(.2f,.04f*d),level+.3f+std::max(0.f,d-5.f)*(.14f+.018f*d)):level;
+  }
+ }
  auto cellOf=[&](float x,float z){return size_t(std::clamp(int((z-z0)/Cell+.5f),0,nz-1))*nx+size_t(std::clamp(int((x-x0)/Cell+.5f),0,nx-1));};
  auto ground=[&](float x,float z){
   const float u=std::clamp((x-x0)/Cell,0.f,nx-1.001f),v=std::clamp((z-z0)/Cell,0.f,nz-1.001f);const int i=int(u),j=int(v);const float s=u-i,t=v-j;
@@ -456,7 +483,8 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
     }
    }
   }
-  for(size_t i=0;i<H.size();i++)if(near_[i]<13.5f){float k=sat((near_[i]-4.5f)/9.f);k=k*k*(3-2*k);H[i]=std::max(1.f,(T[i]-.12f)*(1-k)+H[i]*k);}
+  for(size_t i=0;i<H.size();i++)if(near_[i]<13.5f){float k=cover[i]==2?sat(near_[i]/3.f):!away.empty()&&away[i]<=5?sat((near_[i]-2.f)/4.f):sat((near_[i]-4.5f)/9.f); // A street beside the water lifts neither it nor its bank.
+   k=k*k*(3-2*k);H[i]=std::max(1.f,(T[i]-.12f)*(1-k)+H[i]*k);}
  }
  // --- houses
  struct Made {std::vector<P2> ring;float base,top,front;uint32_t seed;};
