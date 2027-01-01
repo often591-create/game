@@ -56,6 +56,11 @@ int main(){
   std::printf("air: top %.0f km/h, still flying %d\n",top*3.6f,int(g->gliding));CHECK(g->gliding&&top*3.6f>2000);
   // A height chosen by hand is kept.
   for(int i=0;i<120*25;i++)g->pilot(H,false,true);const float chosen=g->high;for(int i=0;i<120*20;i++)g->pilot(H,false,false);std::printf("height by hand: %.0f m, later %.0f m\n",chosen,g->high);CHECK(chosen<6000&&std::abs(g->high-chosen)<300+.2f*chosen);}
+ // Kilometres of land are speed times the hours on the clock, high up and on the streets.
+ for(int k=0;k<2;k++){auto g=make(0,0);if(k){const auto& a=c.places[0];g->realPlace(a[0],a[1],a[2]);}else{g->realStand(c.x0+1500,0,RoadPi/2);g->body.u=560;g->alt=7300;g->airborne=true;}
+  g->pilotStart(-1);for(int i=0;i<120*6;i++)g->pilot(H,false,false);float was=g->hour;double gone=0,said=0,hours=0;
+  for(int i=0;i<120*6;i++){const double X=g->sx,Z=g->sz;g->pilot(H,false,false);gone+=std::hypot(g->sx-X,g->sz-Z)/Real::Wide/1000;const float h=std::remainder(g->hour-was,24.f);was=g->hour;hours+=h;said+=g->body.pace()*3.6*h;}
+  std::printf("way and clock: %.3f km in %.5f h, %.3f km by the speed, stretch %.2f\n",gone,hours,said,g->stretch);CHECK(g->linked()&&gone>.1&&std::abs(said/gone-1)<.05&&(k||g->stretch>1.9f));}
  // To a place by air: there, and round it, without a touch.
  {int there=0,hits=0;float top=0,near=0;for(int s=0;s<4;s++){auto g=make(0,0);g->realStand(-1400,-1700,.6f);g->body.u=80;g->alt=400;g->airborne=true;for(int i=0;i<120;i++)g->step(H,0,true,false,false);
    g->pilotStart((s*5+6)%int(c.places.size()));for(int i=0;i<120*150&&g->automatic;i++){g->pilot(H,false,false);top=std::max(top,g->body.u);}there+=g->arrivals>0;hits+=g->impacts;near=std::max(near,std::hypot(g->goalX-g->x,g->goalZ-g->z));}

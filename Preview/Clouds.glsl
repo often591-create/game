@@ -133,7 +133,7 @@ vec3 atmosphereSeen(vec3 v){
 // dome. info: older layer, newer layer, blend, filled.
 layout(constant_id=1) const bool CLOUD_DOME=false;
 layout(set=0,binding=9) uniform sampler2DArray cloudDome;
-layout(set=0,binding=10,std140) uniform CloudView{vec4 origin[2];vec4 info;uvec4 glyph[396];} cloudView;
+layout(set=0,binding=10,std140) uniform CloudView{vec4 origin[2];vec4 info;vec4 aboveFrom;vec4 aboveLens;uvec4 glyph[396];} cloudView;
 // Longitude across, elevation down with more texels near the horizon.
 const float domeFloor=.038;
 #ifdef CLOUD_MARCH
@@ -189,10 +189,16 @@ float dropDome=0.;
 // it always lies behind all of them, so one sample does for many pixels.
 // CloudPass::above draws it into the last layer of the dome's image.
 const vec2 aboveSize=vec2(592.,268.);
+// It was drawn over the last few frames, from where the eye was then: find what
+// v meets in the middle of the clouds as it lay from there.
 vec4 aboveTap(vec3 v){
- float a=pc.eye.w,s=sin(a),c=cos(a);vec3 q=vec3(c*v.x-s*v.z,v.y,s*v.x+c*v.z);
- vec2 at=vec2(q.x/q.z*pc.lens.x/pc.lens.y,-q.y/q.z*pc.lens.x-.154-pc.lens.w)*.5+.5;
- return textureLod(cloudDome,vec3(clamp(at*aboveSize,vec2(.5),aboveSize-.5)/vec2(3072.,768.),3.),0.);
+ vec3 eye=vec3(pc.eye.x+pc.base.z,pc.eye.y,pc.eye.z+pc.base.w)*.001;
+ float vy=abs(v.y)<.0001?.0001:v.y,t=clamp((floorKm+.55*thickness-eye.y)/vy,0.,40.);if(t<=0.)t=4.;
+ float drift=(pc.action.z-cloudView.aboveFrom.w)/720.;drift-=floor(drift+.5);
+ vec3 d=eye+v*max(t,.4)-cloudView.aboveFrom.xyz;d.xz-=vec2(10.,-10.)*drift;
+ float a=cloudView.aboveLens.x,s=sin(a),c=cos(a);vec3 q=vec3(c*d.x-s*d.z,d.y,s*d.x+c*d.z);q.z=max(q.z,.01);
+ vec2 at=vec2(q.x/q.z*cloudView.aboveLens.y/pc.lens.y,-q.y/q.z*cloudView.aboveLens.y-.154-cloudView.aboveLens.z)*.5+.5;
+ return textureLod(cloudDome,vec3((clamp(at*aboveSize,vec2(.5),aboveSize-.5)+vec2(cloudView.aboveLens.w,0.))/vec2(3072.,768.),3.),0.);
 }
 vec4 cloudVeil(vec3 v,float endKm,float most,float loose){
  vec3 eye=vec3(pc.eye.x+pc.base.z,pc.eye.y,pc.eye.z+pc.base.w)*.001;

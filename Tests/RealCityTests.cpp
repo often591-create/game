@@ -236,7 +236,7 @@ int main(){
    const float x=g->x,z=g->z,y=g->alt;const int was=g->rescued;const float body=g->lift;g->step(H,s,gas,br,false);m.tick(*g,H,s);
    {const float v=(g->lift-body)/H;if(road&&i>30&&g->rescued==was)jolts+=std::abs(v-rise)>.9f;rise=v;}
    CHECK(std::isfinite(g->x+g->z+g->alt+g->body.u+g->lift+g->lean+g->dive));CHECK(g->real());
-   if(g->rescued==was){const float q=std::hypot(g->x-x,g->z-z);metres+=q;CHECK(q<5&&std::abs(g->alt-y)<5);}
+   if(g->rescued==was){const float q=std::hypot(g->x-x,g->z-z);metres+=q;CHECK(q<5*g->stretch+.01f&&std::abs(g->alt-y)<5);}
   }
   (road?careful:help)+=g->rescued;
  }

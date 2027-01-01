@@ -126,6 +126,9 @@ constexpr DriveProfile driveProfiles[]={
 }
 #include "Guide.h"
 namespace ND {
+// Fast forward: never so fast that the next two and a half seconds lead off
+// the map that is loaded, and never slower than usual.
+inline float hurry(float asked,float room,float pace){return sat(room/(2.5f*std::max(1.f,pace)),1.f,asked);}
 struct Game {
  // A real constructor: GCC 13 fails internally when it builds a record of
  // this size as a temporary from its default member values alone.
@@ -256,11 +259,15 @@ struct Game {
   hour=std::fmod(h,24.f);if(hour<0)hour+=24.f;
   phase=hour;autoTime=automatic;density(true,!frame);
  }
+ // Out of the two metres that the map has for one of the land, how many are gone for one that
+ // was driven. And whether the clock keeps to the way: kilometres are speed times hours then.
+ float stretch=1.f;bool led=false;
+ bool linked()const{return real()&&(automatic||led||stretch>1.5f);}
  // Moves the sun. `day` follows any hour that was set from outside.
  void advanceDay(float dt){
   if(!autoTime)return;
   if(float(day)!=hour)day=hour;
-  day+=double(dt)/TrafficClock::daySecondsPerHour;if(day>=24.)day-=24.;
+  day+=linked()?double(dt)*stretch/Real::Wide/3600.:double(dt)/TrafficClock::daySecondsPerHour;if(day>=24.)day-=24.;
   hour=float(day);
  }
  void advanceTime(float dt){

@@ -319,6 +319,11 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
    bank+=(toBank-bank)*std::min(1.f,dt*(airborne?4.f:7.f));nose+=(toNose-nose)*std::min(1.f,dt*(airborne?3.2f:6.f));
    if(!gliding&&hull<=0&&!airborne&&std::abs(bank)+std::abs(nose)<.002f)bank=nose=0;
   }
+  // The map is drawn twice as wide as the land is, for the streets to be wide enough. Well
+  // above the roofs the way is made up for that, so that the speed on show is true to it.
+  {const float pace=std::max(1.f,body.pace()),free_=gliding?1.f+(Real::Wide-1.f)*sat((clear-250.f)/450.f):1.f;
+   stretch+=sat(std::max(1.f,std::min(free_,ahead()/(2.5f*pace)))-stretch,-1.2f*dt,.35f*dt);
+   if(stretch>1.f){X+=(X-sx)*(stretch-1.f);Z+=(Z-sz)*(stretch-1.f);}}
   sx=X;sz=Z;x=float(sx);z=float(sz);angle=heading;
   // Held against something with the throttle: back out, as elsewhere.
   if(gas&&!brake&&backing<=0){

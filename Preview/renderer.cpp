@@ -189,6 +189,7 @@ struct Renderer {
  int lampMode=-1;
  bool ghostSeen=false;
  Game sim,parkedCity; Batch objects;std::vector<V> vertices,glows;
+ int fast=1;float hasten=1; // How many times as fast everything runs, as asked and as it is.
  int rays=0,askedRays=2;bool wasPaused=true; // askedRays: what the player chose, also while this start has to do without.
  using Time=std::chrono::steady_clock;Time::time_point last{},nextGpuSample{};
  uint32_t memType(uint32_t mask,VkMemoryPropertyFlags props){
@@ -439,7 +440,8 @@ struct Renderer {
  static inline thread_local int withMap=0;static inline thread_local bool forCity=false;bool dressedCity=false,cityMade=false;
  // Two pixels side by side may share one shading result, where the chip can do
  // that. Depth and outlines stay as fine as ever. Zero: it cannot.
- bool pairs=false;
+ bool pairs=false;PFN_vkCmdSetFragmentShadingRateKHR setRate=nullptr;
+ void share(uint32_t w,uint32_t h){if(!setRate)return;const VkExtent2D size_{w,h};const VkFragmentShadingRateCombinerOpKHR keep[2]={VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR,VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR};setRate(cb,&size_,keep);}
  // The real city with ray tracing off: a small shader for each kind of surface
  // instead of the one that knows them all, and the same pairs. withMap is -1 for these.
  Dress lean;
@@ -488,6 +490,7 @@ struct Renderer {
   if(waterPipe)cuts.push_back({&spare.water,Pass::Water,0,true,false});
   if(cloudPass.march)cuts.push_back({&spare.march,Pass::Sky,0,true,true});
   cuts.push_back({&lean.road,Pass::Road,-1,true,false});cuts.push_back({&lean.solid,Pass::Solid,-1,true,false});cuts.push_back({&lean.water,Pass::Water,-1,true,false});
+  if(pairs)cuts.push_back({&lean.ray,Pass::Surface,-1,true,false}); // The same as pipe, for what may share its shading.
   cutPictured(1);
  }
  void wearCity(bool city){
@@ -501,7 +504,7 @@ struct Renderer {
    try{if(controlPipe)spare.control=pipeline(Pass::Control);if(baseSkyPipe)spare.skyBase=pipeline(Pass::SkyBase);}catch(...){forCity=false;throw;}
    forCity=false;cityMade=true;
    // The characters on the shop signs lie behind the clouds' own numbers.
-   static_assert(sizeof(Signs::Glyph)==396*16&&sizeof(CloudPass::View)==48);
+   static_assert(sizeof(Signs::Glyph)==396*16&&sizeof(CloudPass::View)==80);
    VkMemoryBarrier m{VK_STRUCTURE_TYPE_MEMORY_BARRIER};m.srcAccessMask=VK_ACCESS_UNIFORM_READ_BIT;m.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
    vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,1,&m,0,nullptr,0,nullptr);
    vkCmdUpdateBuffer(cb,cloudPass.view.b,sizeof(CloudPass::View),sizeof(Signs::Glyph),Signs::Glyph);
@@ -515,7 +518,7 @@ struct Renderer {
  VkPipeline pipeline(Pass kind,bool direct=false){
   if(leaving)throw std::runtime_error("Leaving");
   const bool post=kind==Pass::Post||kind==Pass::PostFast, glow=kind==Pass::Glow, depthPass=kind==Pass::Depth;
-  const bool bare=withMap<0;
+  const bool bare=withMap<0,paced=bare&&pairs&&setRate;
   VkShaderModule vs=shader(post?"post.vert.spv":"street.vert.spv"),fs=depthPass?VK_NULL_HANDLE:shader(kind==Pass::PostFast?"post_fast.spv":post?"post.frag.spv":glow?"traffic.frag.spv":
      kind==Pass::Road?bare?"bare_road.spv":"rt_road.spv":kind==Pass::Solid?bare?"bare_solid.spv":"rt_solid.spv":kind==Pass::Water?bare?"bare_water.spv":"rt_water.spv":kind==Pass::Control?"rt_control.spv":
      kind==Pass::SkyCopy?"skycopy.frag.spv":kind==Pass::SkyBase?"sky_base.spv":kind==Pass::Sky?"sky.spv":kind==Pass::Probe?"effect.spv":kind==Pass::RayProbe?"effect_rt.spv":kind==Pass::RaySurface?"rt.spv":"street.frag.spv");
@@ -547,8 +550,8 @@ struct Renderer {
    blend.srcAlphaBlendFactor=VK_BLEND_FACTOR_ONE;blend.dstAlphaBlendFactor=VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
   }
   VkPipelineColorBlendStateCreateInfo bs{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};bs.attachmentCount=1;bs.pAttachments=&blend;
-  VkDynamicState dyn[]={VK_DYNAMIC_STATE_VIEWPORT,VK_DYNAMIC_STATE_SCISSOR};
-  VkPipelineDynamicStateCreateInfo dyns{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};dyns.dynamicStateCount=2;dyns.pDynamicStates=dyn;
+  VkDynamicState dyn[]={VK_DYNAMIC_STATE_VIEWPORT,VK_DYNAMIC_STATE_SCISSOR,VK_DYNAMIC_STATE_FRAGMENT_SHADING_RATE_KHR};
+  VkPipelineDynamicStateCreateInfo dyns{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};dyns.dynamicStateCount=paced?3:2;dyns.pDynamicStates=dyn;
   VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};info.stageCount=depthPass?1:2;info.pStages=stages;info.pVertexInputState=&vi;info.pInputAssemblyState=&ia;
   info.pViewportState=&vp;info.pRasterizationState=&rs;info.pMultisampleState=&ms;info.pDepthStencilState=&ds;info.pColorBlendState=&bs;info.pDynamicState=&dyns;
   info.layout=post?screenLayout:layout;info.renderPass=post?present:pass;
@@ -744,7 +747,7 @@ struct Renderer {
   auto& w=world();if(touring||!sim.real()||!Real::city().ready||Real::city().id!=WorldTown||!w.on())return;
   auto& c=Real::city();
   const float f=std::sin(sim.heading),g=std::cos(sim.heading);
-  if(!w.tick(c,sim.x,sim.z,sim.body.u*f+sim.body.w*g,sim.body.u*g-sim.body.w*f))return;
+  if(!w.tick(c,sim.x,sim.z,(sim.body.u*f+sim.body.w*g)*hasten*sim.stretch,(sim.body.u*g-sim.body.w*f)*hasten*sim.stretch))return;
   if(!cache.idle())return;
   if(skylineWork.valid()){if(skylineWork.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;skylineWork.get();}
   skylineNext=false;
@@ -908,7 +911,7 @@ struct Renderer {
   if(lightStorage)drawFeatures.shaderStorageImageExtendedFormats=VK_TRUE;di.pEnabledFeatures=&drawFeatures;
   if(rt)di.pNext=&ba;
   if(rt&&pairs)rq.pNext=&fsr;else if(pairs)di.pNext=&fsr;
-  CK(vkCreateDevice(gpu,&di,nullptr,&dev));vkGetDeviceQueue(dev,family,0,&queue);
+  CK(vkCreateDevice(gpu,&di,nullptr,&dev));vkGetDeviceQueue(dev,family,0,&queue);if(pairs)setRate=(PFN_vkCmdSetFragmentShadingRateKHR)vkGetDeviceProcAddr(dev,"vkCmdSetFragmentShadingRateKHR");
   recall(prop.vendorID,prop.deviceID);readAhead();
   const auto stored=PipelineStore::load(cachePath,{prop.vendorID,prop.deviceID,prop.pipelineCacheUUID});
   VkPipelineCacheCreateInfo pc{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};pc.initialDataSize=stored.size();pc.pInitialData=stored.data();
@@ -1418,13 +1421,20 @@ struct Renderer {
   sim.stands=nullptr;if(sim.real()&&!touring){toppled.gather(cache.live);sim.stands=&toppled.stands;}
   sim.climb=int((keys&tw_neondrive_Main_RISE)!=0)-int((keys&tw_neondrive_Main_SINK)!=0);
   if(command>=tw_neondrive_Main_AUTO_DRIVE&&command<tw_neondrive_Main_AUTO_DRIVE+200&&sim.real()&&sim.loose){const int to=command-tw_neondrive_Main_AUTO_DRIVE-1;if(to<0&&sim.automatic)sim.pilotEnd();else{sim.pilotStart(to);if(to<0&&guide.on)sim.pilotTo(guide.goalX,guide.goalZ);}} // With a navigation running that is where it goes.
+  // Everything runs faster while it drives by itself: asked for, and what the map loaded so far allows.
+  if(command>tw_neondrive_Main_FAST&&command<=tw_neondrive_Main_FAST+8)fast=command-tw_neondrive_Main_FAST;
   // The wheel or the brake takes over at once.
   if(sim.automatic&&(!sim.real()||!sim.loose||std::abs(steering)>.28f||(keys&6)||race.state!=Race::Idle))sim.pilotEnd();
+  if(!sim.automatic)fast=1;
+  hasten=sim.automatic&&!paused&&!bench?ND::hurry(float(fast),sim.ahead(),sim.body.pace()*sim.stretch):1.f;
+  const float run=std::min(elapsed,.12f)*hasten;
   if(!paused&&!bench){
-   peopleClock+=std::min(elapsed,.12f);
-   storm.tick(std::min(elapsed,.12f),touring||powerRun?0.f:Wetness::rainfall(weather,skyTime));
-   skyTime=std::fmod(skyTime+std::min(elapsed,.12f),Weather::period);
-   for(float left=std::min(elapsed,.12f);left>0;left-=.008333333f){
+   peopleClock+=run;
+   storm.tick(run,touring||powerRun?0.f:Wetness::rainfall(weather,skyTime));
+   skyTime=std::fmod(skyTime+run,Weather::period);
+   const bool alone=sim.automatic;
+   for(float left=run;left>0;left-=.008333333f){
+    if(alone&&!sim.automatic)break; // Given back in the middle of it: from here at the usual pace.
     float dt=std::min(left,.008333333f);
     if(stage.id>=0){
      if(stage.finish>0)break;
@@ -1451,7 +1461,7 @@ struct Renderer {
    if(asked&&!paused)sim.gearbox.request(asked,std::max(0.f,sim.speed));
    if(!paused||sim.gearbox.car!=carId)sim.gearbox.tick(carId,paused?0.f:std::min(elapsed,.12f),sim.speed,(keys&1)||bench==1||powerRun);
   }
-  if(!paused&&!bench)motion.tick(sim,std::min(elapsed,.12f),powerRun?0.f:steering);
+  if(!paused&&!bench)motion.tick(sim,std::min(run,.12f),powerRun?0.f:steering);
   begin();
   auto gpuStamp=[&](unsigned i){
    if(recorded[slot])vkCmdWriteTimestamp(cb,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,clocks,first+i);
@@ -1942,6 +1952,7 @@ struct Renderer {
   const VkExtent2D scaled=internal;
   const float aspect=constants.lens[1],tanFov=aspect/focal;
   unsigned movingDraws=0;
+  fine.coarse=sim.real()&&!(rt&&rays)&&setRate&&lean.road&&lean.ray?260.f:0.f;
   const bool refined=!preview&&!reference&&prepareFine(slot,
     {X,eyeY,Z,constants.eye[3],focal,aspect,shift},{X,Z,sa,ca,tanFov},touring,
     vertices,carStarts.data(),shown,ox,oz,dynamicStart,opaqueCount-movingCount,movingDraws);
@@ -1978,7 +1989,7 @@ struct Renderer {
    &&!getenv("DENSE") // To compare with the one large shader.
 #endif
    ;
-  const VkPipeline rayNow=sparse?pipe:looked?other.ray:rayPipe,roadNow=sparse?lean.road:looked?other.road:roadPipe,solidNow=sparse?lean.solid:looked?walls:solidPipe,riverNow=sparse?lean.water:looked?other.water:waterPipe;
+  const VkPipeline rayNow=sparse?lean.ray?lean.ray:pipe:looked?other.ray:rayPipe,roadNow=sparse?lean.road:looked?other.road:roadPipe,solidNow=sparse?lean.solid:looked?walls:solidPipe,riverNow=sparse?lean.water:looked?other.water:waterPipe;
   // Benchmark A marches every pixel; everything else reads the sky dome.
   updateClouds(constants,skyTime,!preview&&!reference,real);
   const VkPipeline visibleSky=reference&&skyDirect?skyDirect:skyPipe;
@@ -2069,9 +2080,11 @@ struct Renderer {
        auto family=fine.families[start];
        unsigned end=start+1;
        while(end<fine.count&&fine.families[end]==family)++end;
+       const bool far_=family>=Visibility::Far;family=Visibility::Material(family&3);
        VkPipeline p=family==Visibility::Solid?solidNow:control?controlPipe:
                     family==Visibility::Road?roadNow:family==Visibility::Water&&riverNow?riverNow:rayNow;
        vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,p);
+       if(sparse)share(far_||family!=Visibility::Mixed?2:1,far_||family==Visibility::Water?2:1);
        drawFine(slot,start,end);
        start=end;
       }
@@ -2080,6 +2093,7 @@ struct Renderer {
      else if(!preview)drawCity(slot,reference);
      if(real){
       if(refined&&(profile||control)&&sorted&&solidNow)vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,solidNow);
+      if(sparse)share(2,2);
       drawHorizon(0,horizonSolid);
       if(refined&&(profile||control)&&sorted&&solidNow)vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,control?controlPipe:rayNow);
       drawHorizon(horizonSolid,unsigned(horizon.size()));
@@ -2224,7 +2238,7 @@ struct Renderer {
    real?float(sim.around.street):-1.f,sim.alt,float(sim.around.under),float(sim.around.over),
    float(sim.shots),float(sim.blasts),std::max(0.f,sim.tube),std::max(0.f,sim.stall),
    !real?0.f:sim.gliding?2.f+std::max(0.f,sim.high):sim.hull>.4f?1.f+.9f*sim.bubble:0.f,real&&sim.gliding?sim.fall:0.f,real&&sim.outOfTown?1.f:0.f,
-   real&&sim.automatic?sim.gliding?2.f:1.f:0.f,real&&sim.automatic?sim.toGoal:-1.f,float(sim.arrivals),float(sim.automatic?sim.goal:-1),float(sim.refusals)};
+   real&&sim.automatic?sim.gliding?2.f:1.f:0.f,real&&sim.automatic?sim.toGoal:-1.f,float(sim.arrivals),float(sim.automatic?sim.goal:-1),float(sim.refusals),real&&sim.automatic?float(fast):1.f};
   static_assert(sizeof(data)==tw_neondrive_Main_METRICS*sizeof(float));
   memcpy(stats,data,sizeof(data));
  }
@@ -2274,7 +2288,7 @@ struct Renderer {
    vkDeviceWaitIdle(dev);
    if(clocks)vkDestroyQueryPool(dev,clocks,nullptr);
    if(duelClock)vkDestroyQueryPool(dev,duelClock,nullptr);
-   for(auto q:{lean.road,lean.solid,lean.water})vkDestroyPipeline(dev,q,nullptr);for(auto& c:pictures)for(auto& d:c)for(auto q:{d.ray,d.road,d.solid,d.water})vkDestroyPipeline(dev,q,nullptr);
+   for(auto q:{lean.road,lean.solid,lean.water,lean.ray})vkDestroyPipeline(dev,q,nullptr);for(auto& c:pictures)for(auto& d:c)for(auto q:{d.ray,d.road,d.solid,d.water})vkDestroyPipeline(dev,q,nullptr);
    vkDestroyFramebuffer(dev,testFb,nullptr);
    for(auto p:{spare.pipe,spare.ray,spare.road,spare.solid,spare.water,spare.control,spare.sky,spare.skyBase,spare.march})vkDestroyPipeline(dev,p,nullptr);
    for(auto p:{skyPipe,probePipe,rayProbe,baseSkyPipe})vkDestroyPipeline(dev,p,nullptr);
@@ -2487,8 +2501,8 @@ extern "C" JNIEXPORT jint JNICALL Java_tw_neondrive_Main_course(JNIEnv* e,jclass
 // its angle, the street after it, 1 if the way reaches the goal; then x, z of the way ahead.
 extern "C" JNIEXPORT jint JNICALL Java_tw_neondrive_Main_guide(JNIEnv* e,jclass,jlong p,jfloat x,jfloat z,jboolean on,jfloatArray out){
  if(!p)return 0;auto& g=((Renderer*)p)->sim;
- if(!on||!g.real()){guide.stop();if(g.automatic)g.pilotFree();return 0;}
- guide.to(x,z);if(g.automatic)g.pilotTo(x,z);if(!guide.tick(g.x,g.alt,g.z,g.heading,g.gliding,.2f))return 0;
+ if(!on||!g.real()){guide.stop();g.led=false;if(g.automatic)g.pilotFree();return 0;}
+ guide.to(x,z);g.led=true;if(g.automatic)g.pilotTo(x,z);if(!guide.tick(g.x,g.alt,g.z,g.heading,g.gliding,.2f))return 0;
  const int room=e->GetArrayLength(out);std::vector<float> v{guide.left,guide.turn.in,guide.turn.angle,float(guide.turn.name),guide.whole?1.f:0.f};
  // Close by every point, further on fewer and fewer.
  float last=-1e9f,here=guide.way.empty()?0.f:guide.way[guide.at].along;

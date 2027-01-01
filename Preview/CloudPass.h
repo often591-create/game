@@ -14,7 +14,10 @@ struct CloudPass {
  VkFramebuffer target[layers+1]{};VkRenderPass pass{};VkPipeline march{},above{};
  Buf view{};
  // Matches CloudView in Clouds.glsl. origin: km and wind seconds.
- struct View {float origin[2][4],info[4];} state{};
+ struct View {float origin[2][4],info[4],aboveFrom[4],aboveLens[4];} state{}; // From: km and wind. Lens: yaw, focal, shift, where it begins.
+ // The picture from above is made a third at a time beside the one on show, a little wider than the screen.
+ static constexpr uint32_t aboveParts=3,aboveStep=640;static constexpr float aboveWider=1.09f;
+ Frame aboveSeen[2]{};uint32_t aboveShown=0,abovePart=0;bool aboveReady=false;
  Frame snapshot[layers]{};
  uint32_t older=0,newer=1,building=2,strip=0;
  float hour=0,cover=0,blend=1;
@@ -170,6 +173,19 @@ void updateClouds(Frame frame,float wind,bool refresh,bool city=false){
   if(!c.urgent&&c.older!=c.newer)c.blend=std::min(1.f,float(c.strip)/(c.quick?CloudPass::strips/4:CloudPass::strips));
  }
  auto& s=c.state;
+ uint32_t part0=0,parts=0,side=0;
+ if(!aloft)c.aboveReady=false;
+ else{
+  Frame wide=seen;wide.lens[0]/=CloudPass::aboveWider;wide.lens[3]=(.154f+seen.lens[3])/CloudPass::aboveWider-.154f;
+  const auto apart=[&](const Frame& a){
+   const float dx=seen.eye[0]+seen.base[2]-a.eye[0]-a.base[2],dz=seen.eye[2]+seen.base[3]-a.eye[2]-a.base[3],dy=seen.eye[1]-a.eye[1];
+   return dx*dx+dz*dz+dy*dy>260.f*260.f||std::abs(std::remainder(seen.eye[3]-a.eye[3],6.2831853f))>.075f||std::abs(wide.lens[0]/a.lens[0]-1.f)>.06f||std::abs(wide.lens[3]-a.lens[3])>.08f||std::abs(std::remainder(seen.cycle[0]-a.cycle[0],24.f))>.12f||std::abs(seen.cycle[1]-a.cycle[1])>.04f;};
+  if(!c.aboveReady||apart(c.aboveSeen[c.aboveShown])){side=c.aboveShown;c.aboveSeen[side]=wide;parts=CloudPass::aboveParts;c.abovePart=0;c.aboveReady=true;} // A jump: all of it at once.
+  else{side=1-c.aboveShown;if(!c.abovePart)c.aboveSeen[side]=wide;part0=c.abovePart;parts=1;if(++c.abovePart==CloudPass::aboveParts){c.abovePart=0;c.aboveShown=side;}}
+  const Frame& f=c.aboveSeen[c.aboveShown];
+  s.aboveFrom[0]=(f.eye[0]+f.base[2])*.001f;s.aboveFrom[1]=f.eye[1]*.001f;s.aboveFrom[2]=(f.eye[2]+f.base[3])*.001f;s.aboveFrom[3]=f.action[2];
+  s.aboveLens[0]=f.eye[3];s.aboveLens[1]=f.lens[0];s.aboveLens[2]=f.lens[3];s.aboveLens[3]=float(c.aboveShown*CloudPass::aboveStep);
+ }
  const uint32_t shown[2]={c.older,c.newer};
  for(int i=0;i<2;i++){
   const Frame& f=c.snapshot[shown[i]];
@@ -186,12 +202,13 @@ void updateClouds(Frame frame,float wind,bool refresh,bool city=false){
  if(count)marchDome(into,first,count);
  if(aloft){
   VkRenderPassBeginInfo bi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};bi.renderPass=c.pass;bi.framebuffer=c.target[CloudPass::layers];
-  bi.renderArea.extent={CloudPass::aboveWidth,CloudPass::aboveHeight};
+  const uint32_t x0=CloudPass::aboveWidth*part0/CloudPass::aboveParts,x1=CloudPass::aboveWidth*(part0+parts)/CloudPass::aboveParts;
+  bi.renderArea={{int32_t(side*CloudPass::aboveStep+x0),0},{x1-x0,CloudPass::aboveHeight}};
   vkCmdBeginRenderPass(cb,&bi,VK_SUBPASS_CONTENTS_INLINE);
-  VkViewport vp{0,0,float(CloudPass::aboveWidth),float(CloudPass::aboveHeight),0,1};vkCmdSetViewport(cb,0,1,&vp);vkCmdSetScissor(cb,0,1,&bi.renderArea);
+  VkViewport vp{float(side*CloudPass::aboveStep),0,float(CloudPass::aboveWidth),float(CloudPass::aboveHeight),0,1};vkCmdSetViewport(cb,0,1,&vp);vkCmdSetScissor(cb,0,1,&bi.renderArea);
   vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,c.above);
   vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,layout,0,1,&rtSet,0,nullptr);
-  vkCmdPushConstants(cb,layout,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(Frame),&seen);
+  vkCmdPushConstants(cb,layout,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(Frame),&c.aboveSeen[side]);
   vkCmdDraw(cb,3,1,0,0);
   vkCmdEndRenderPass(cb);
  }

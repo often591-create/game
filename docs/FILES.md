@@ -37,6 +37,7 @@
 | `Preview/src/World.java` | 下載和快取圖磚、地形；11 座精緻城市的範圍 |
 | `Preview/src/WorldPicker.java`、`Gazetteer.java` | 全國地圖選點、搜尋、內建地點表（座標、名字先後） |
 | `Preview/src/Outline.java` | 全國地圖沒有圖磚時的陸地輪廓（Natural Earth，公有領域；只有陸地，不含國界） |
+| `Preview/src/Update.java` | 遊戲內更新：找已發布的新版、下載、核對、安裝 |
 | `Tests/PilotTests.cpp` | 自動駕駛在路上、水上、空中的極速、平均、碰撞和抵達，以及有沒有照導航路線走；`TR=1` 印出每次碰撞的位置 |
 | `Tests/WorldMapTests.cpp`、`Tests/Tools/dev/fetch_world.py` | 大地圖測試和抓測試圖磚；`Tests/Host` 用 `WORLD=資料夾,經度,緯度` 出圖 |
 | `Tests/Tools/dev/carview.cpp`、`carview.sh` | 不用 Vulkan 畫出鯤鵬 T1 的六個角度，改外形時用 |

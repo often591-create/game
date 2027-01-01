@@ -133,19 +133,49 @@ struct Skyline {
    if(k%12==0)p.bar({a.x-2,under-3,a.z},{a.x+2,under-3,a.z},2,0,a.y-under+2,0x8a8c8b,0,true);
    decked+=deck.size();auto& in=decks[key(i,j)];in.insert(in.end(),deck.begin(),deck.end());
   }
-  // The streets, as one sees them from the air: every one that carries traffic,
-  // the great ones first. n: metres along, side, and 8 for what it is.
-  std::map<int,std::vector<V>> ways;
+  // The streets, as one sees them from afar: every one that carries traffic, as long
+  // stretches that bend where it bends, cut where a cell ends, so that none has a gap
+  // where the detailed tiles begin. What does not fit is the small ones that are farthest,
+  // where they are thinner than a pixel; the great ones go on to the end of the map, and
+  // beyond it straight on, until the real way is loaded. n: metres along, side, and 8 for what it is.
+  struct Strip {V v[6];};std::map<int,std::vector<Strip>> ways[2];std::map<std::pair<int,int>,std::vector<Strip>> farWays; // [0]: also seen from the ground.
   {
-   struct Way {float far;int edge,k;};std::vector<Way> all_;const size_t WayRoom=std::min<size_t>(96000,Whole>Land+decked+spent+fake+44000?Whole-Land-decked-spent-fake-44000:0);
-   for(size_t n=0;n<c.edges.size();n++){const auto& e=c.edges[n];if(e.tunnel()||e.kind>4)continue;
-    for(int k=0;k+1<e.count;k+=8){const P3& a=c.at(e,k);if(std::abs(a.x-ex)<(Reach+.5f)*250.f&&std::abs(a.z-ez)<(Reach+.5f)*250.f)all_.push_back({std::hypot(a.x-ex,a.z-ez)*(e.kind<2?.35f:e.kind==2?.6f:e.kind==3?.9f:1.5f),int(n),k});}}
-   const size_t most=WayRoom/6;if(all_.size()>most){std::nth_element(all_.begin(),all_.begin()+std::ptrdiff_t(most),all_.end(),[](const Way& a,const Way& b){return a.far<b.far;});all_.resize(most);}
-   for(const auto& w:all_){const auto& e=c.edges[w.edge];const int k1=std::min<int>(w.k+8,e.count-1);const P3 a=c.at(e,w.k),b=c.at(e,k1);float ax,az,bx,bz;c.across(e,w.k,ax,az);c.across(e,k1,bx,bz);
-    const float h=e.width*.5f+1.5f,run=w.k*8.f,len=std::hypot(b.x-a.x,b.z-a.z),up=e.bridge()?.3f:1.2f,X=CX*250.f,Z=CZ*250.f,code=8.02f+.1f*float(e.kind);
-    auto& in=ways[key(std::clamp(Stream::grid(.5f*(a.x+b.x)),X0,X1),std::clamp(Stream::grid(.5f*(a.z+b.z)),Z0,Z1))];
-    const V v[4]={{a.x-ax*h-X,a.y+up,a.z-az*h-Z,0x34373b,run,-1,code,40},{b.x-bx*h-X,b.y+up,b.z-bz*h-Z,0x34373b,run+len,-1,code,40},{b.x+bx*h-X,b.y+up,b.z+bz*h-Z,0x34373b,run+len,1,code,40},{a.x+ax*h-X,a.y+up,a.z+az*h-Z,0x34373b,run,1,code,40}};
-    for(int i:{0,1,2,0,2,3})in.push_back(v[i]);}
+   struct Way {float far;int edge,k,end;P3 a,b;float ax,az,bx,bz;};std::vector<Way> all_;const size_t WayRoom=std::min<size_t>(150000,Whole>Land+decked+spent+fake+44000?Whole-Land-decked-spent-fake-44000:0);
+   auto weigh=[&](const P3& a,const P3& b,int kind){return std::hypot(.5f*(a.x+b.x)-ex,.5f*(a.z+b.z)-ez)*(kind<3?.13f:kind==3?.35f:1.f);};
+   for(size_t n=0;n<c.edges.size();n++){const auto& e=c.edges[n];if(e.tunnel()||e.kind>4||e.count<2)continue;
+    for(int k=0;k+1<e.count;){
+     const P3 p=c.at(e,k);const float away=std::max(std::abs(p.x-ex),std::abs(p.z-ez)),loose=away>Reach*250.f?6.f:away>3000.f?3.f:1.2f;int m=k+1;
+     for(;m+1<e.count;m++){const P3 q=c.at(e,m+1);const float vx=q.x-p.x,vz=q.z-p.z,l=std::max(1.f,std::hypot(vx,vz));if(l>400.f)break;bool ok=true;
+      for(int o_=k+1;o_<=m&&ok;o_++){const P3 o=c.at(e,o_);const float t=((o.x-p.x)*vx+(o.z-p.z)*vz)/(l*l);ok=std::abs((o.x-p.x)*vz-(o.z-p.z)*vx)<loose*l&&std::abs(p.y+t*(q.y-p.y)-o.y)<.6f*loose;}
+      if(!ok)break;}
+     Way w{0,int(n),k,m,p,c.at(e,m),0,0,0,0};c.across(e,k,w.ax,w.az);c.across(e,m,w.bx,w.bz);w.far=weigh(w.a,w.b,e.kind);all_.push_back(w);k=m;}
+    // At the edge of what is loaded.
+    if(e.kind<3)for(int side=0;side<2;side++){
+     const P3 p=c.at(e,side?e.count-1:0);if(p.x>c.x0+260&&p.x<c.X1()-260&&p.z>c.z0+260&&p.z<c.Z1()-260)continue;
+     if(c.arms[c.ids[side?e.first+e.count-1:e.first]].size()>1)continue;
+     int o=side?e.count-1:0;while(o+(side?-1:1)>=0&&o+(side?-1:1)<e.count&&std::hypot(c.at(e,o).x-p.x,c.at(e,o).z-p.z)<160.f)o+=side?-1:1;
+     const P3 from=c.at(e,o);float ux=p.x-from.x,uz=p.z-from.z;const float l=std::hypot(ux,uz);if(l<20.f)continue;ux/=l;uz/=l;
+     // Outwards only, and not into the sea.
+     if(!c.outside(p.x+ux*700.f,p.z+uz*700.f))continue;P3 at=p;
+     for(int q=1;q<=16;q++){P3 to{p.x+ux*500.f*q,0,p.z+uz*500.f*q};to.y=c.outside(to.x,to.z)?c.beyond(to.x,to.z):c.terrain(to.x,to.z);if(to.y<1.5f&&!c.open)break;
+      Way w{0,int(n),0,0,at,to,uz,-ux,uz,-ux};w.far=weigh(at,to,e.kind);all_.push_back(w);at=to;}
+    }}
+   const size_t most=WayRoom/7;if(all_.size()>most){std::nth_element(all_.begin(),all_.begin()+std::ptrdiff_t(most),all_.end(),[](const Way& a,const Way& b){return a.far<b.far;});all_.resize(most);}
+   size_t used=0;const float X=CX*250.f,Z=CZ*250.f;
+   for(const auto& w:all_){const auto& e=c.edges[w.edge];const float h=e.width*.5f+1.5f,len=std::hypot(w.b.x-w.a.x,w.b.z-w.a.z),up=e.bridge()&&w.end?.3f:1.2f,code=8.02f+.1f*float(e.kind),run=float(w.k%64)*8.f;
+    // Where it passes from one cell into the next.
+    std::array<float,16> cut{0.f};int cuts=1;const bool near_=std::max(std::abs(.5f*(w.a.x+w.b.x)-ex),std::abs(.5f*(w.a.z+w.b.z)-ez))<Reach*250.f;
+    if(near_)for(int axis=0;axis<2;axis++){const float u=axis?w.a.z:w.a.x,v=axis?w.b.z:w.b.x;if(std::abs(v-u)<.01f)continue;
+     for(int g=Stream::grid(std::min(u,v))+1;g*250.f<std::max(u,v)&&cuts<14;g++){const float t=(g*250.f-u)/(v-u);if(t>.002f&&t<.998f)cut[size_t(cuts++)]=t;}}
+    std::sort(cut.begin(),cut.begin()+cuts);cut[size_t(cuts)]=1.f;
+    for(int q=0;q<cuts&&used+6<=WayRoom;q++){
+     auto at=[&](float t,float s){const float nx=w.ax+t*(w.bx-w.ax),nz=w.az+t*(w.bz-w.az);return V{w.a.x+t*(w.b.x-w.a.x)+s*nx*h-X,w.a.y+t*(w.b.y-w.a.y)+up,w.a.z+t*(w.b.z-w.a.z)+s*nz*h-Z,0x34373b,run+t*len,s,code,40};};
+     const float t0=cut[size_t(q)],t1=cut[size_t(q+1)];const V v[4]={at(t0,-1),at(t1,-1),at(t1,1),at(t0,1)};
+     const float mx=w.a.x+.5f*(t0+t1)*(w.b.x-w.a.x),mz=w.a.z+.5f*(t0+t1)*(w.b.z-w.a.z);const int i=Stream::grid(mx),j=Stream::grid(mz);used+=6;
+     const Strip strip{{v[0],v[1],v[2],v[0],v[2],v[3]}};
+     if(i<X0||i>X1||j<Z0||j>Z1)farWays[{int(std::floor(i/16.f)),int(std::floor(j/16.f))}].push_back(strip);
+     else ways[e.kind>3||std::max(std::abs(i-cx),std::abs(j-cz))>14].operator[](key(i,j)).push_back(strip);}
+   }
   }
   std::vector<V> river;
   std::unordered_map<uint64_t,float> towns; // At the corners, each asked for by up to four squares.
@@ -197,9 +227,16 @@ uint32_t begun=uint32_t(verts.size());
     for(const auto& b:t->second)if((b.x>ox+125)+2*(b.z>oz+125)==part)if(b.mark)seen(p,b);else tower(p,b.x,b.z,b.w,b.l,b.turn,b.base,b.front,b.top,b.rgb,crown(b.seed,b.top-b.front),c.land==City::Winter?0xbfc6cf:0x5d6064);
     close();
    }
-   const auto way=ways.find(key(i,j));if(way!=ways.end()){verts.insert(verts.end(),way->second.begin(),way->second.end());close();cells.back().air=true;}
+   for(int high_=0;high_<2;high_++){const auto way=ways[high_].find(key(i,j));if(way==ways[high_].end())continue;for(const auto& q:way->second)verts.insert(verts.end(),q.v,q.v+6);close();cells.back().air=high_;}
    const auto over=decks.find(key(i,j));if(over!=decks.end())verts.insert(verts.end(),over->second.begin(),over->second.end());
    close();
+  }
+  // The great roads beyond the cells, in blocks of four kilometres.
+  for(const auto& [at,strips]:farWays){
+   const int i=at.first*16+8,j=at.second*16+8;const uint32_t begun=uint32_t(verts.size());for(const auto& q:strips)verts.insert(verts.end(),q.v,q.v+6);
+   Cell q{i,j,begun,uint32_t(verts.size())-begun,1e9f,1e9f,1e9f,-1e9f,-1e9f,-1e9f,true};const float sx=(CX-i)*Stream::width,sz=(CZ-j)*Stream::width;
+   for(size_t k=begun;k<verts.size();k++){const V& v=verts[k];q.x0=std::min(q.x0,v.x+sx);q.x1=std::max(q.x1,v.x+sx);q.y0=std::min(q.y0,v.y);q.y1=std::max(q.y1,v.y);q.z0=std::min(q.z0,v.z+sz);q.z1=std::max(q.z1,v.z+sz);}
+   cells.push_back(q);
   }
   // Where there are mountains one sees them from much further than the city:
   // squares of 500 m to the end of the map and somewhat beyond.

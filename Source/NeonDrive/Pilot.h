@@ -73,6 +73,11 @@ void pilotTo(float X,float Z){
 }
 // It was ended: near the place the last bit is still driven, else it goes on without one.
 void pilotFree(){if(goal!=Guided||std::hypot(goalX-x,goalZ-z)<900.f)return;goal=-1;toGoal=-1;path.clear();ours.clear();at=0;lost=0;circling=false;}
+// How far the loaded map goes on this course.
+float ahead()const{
+ if(!real())return 1e9f;const auto& c=Real::city();const float f=std::sin(heading),g=std::cos(heading);
+ const float a=f>1e-3f?(c.X1()-x)/f:f<-1e-3f?(c.x0-x)/f:1e9f,b=g>1e-3f?(c.Z1()-z)/g:g<-1e-3f?(c.z0-z)/g:1e9f;return std::max(0.f,std::min(a,b));
+}
 void pilotEnd(){automatic=false;goal=-1;toGoal=-1;path.clear();ours.clear();at=0;climb=0;}
 void pave(int e,bool back,int from,int to){ // Points of one edge, in the order they are driven.
  const auto& c=Real::city();const auto& r=c.edges[e];
@@ -150,7 +155,7 @@ void pilot(float dt,bool rise,bool sink){
  if(gliding){
   wasFlying=true;const float v=std::max(20.f,body.pace()),f=std::sin(heading),g=std::cos(heading);
   // The highest thing on the next stretch: hill, or tower to either side.
-  if(frame%6==0||floorAhead<-1e8f){float top=-1e9f;if(high<2600.f)for(float d=0;d<std::max(500.f,v*4.5f);d+=std::max(16.f,v*.09f))for(float s:{-9.f,0.f,9.f}){const float X=x+f*d+g*s,Z=z+g*d-f*s;top=std::max(top,c.terrain(X,Z)+28.f);for(int b:c.roofs[c.bucket(X,Z)]){const auto& h=c.buildings[b];if(h.top+14.f>top&&c.inside(h,X,Z))top=h.top+14.f;}}floorAhead=top;}
+  if(frame%6==0||floorAhead<-1e8f){float top=-1e9f;if(high<2600.f)for(float d=0;d<std::max(500.f,v*4.5f*stretch);d+=std::max(16.f,v*.09f))for(float s:{-9.f,0.f,9.f}){const float X=x+f*d+g*s,Z=z+g*d-f*s;top=std::max(top,c.terrain(X,Z)+28.f);for(int b:c.roofs[c.bucket(X,Z)]){const auto& h=c.buildings[b];if(h.top+14.f>top&&c.inside(h,X,Z))top=h.top+14.f;}}floorAhead=top;}
   // It came off the road over a crest: down again, and on.
   if(!aloft&&!rise){const float way=at+1<path.size()?std::atan2(path[at+1].x-path[at].x,path[at+1].z-path[at].z):heading;climb=clear>1.f?-1:0;step(dt,towards(way,1.2f),false,v>45.f,false);return;}
   aloft=true;
@@ -158,7 +163,7 @@ void pilot(float dt,bool rise,bool sink){
   // Full speed is high up: it climbs there, unless the height has been chosen by hand.
   if(rise||sink)cruiseHigh=high;float level=cruiseHigh;
   if(goal>=0){
-   const float dx=goalX-x,dz=goalZ-z,D=std::hypot(dx,dz);toGoal=D;want=std::min(soar(),62.f+std::sqrt(2.f*11.f*std::max(0.f,D-620.f)));level=std::min(level,190.f+.28f*std::max(0.f,D-2600.f));
+   const float dx=goalX-x,dz=goalZ-z,D=std::hypot(dx,dz),far_=D/stretch;toGoal=D;want=std::min(soar(),62.f+std::sqrt(2.f*11.f*std::max(0.f,far_-620.f)));level=std::min(level,190.f+.28f*std::max(0.f,far_-2600.f));
    if(!circling&&D<420.f){circling=true;arrivals++;}if(circling&&D>2500.f)circling=false;
    w=std::atan2(dx,dz);if(circling)w+=1.571f-sat((D-300.f)/260.f,-.9f,.9f);
   }

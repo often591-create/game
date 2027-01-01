@@ -59,7 +59,7 @@ static native void leave(boolean on);
   ST_NEXT=64,ST_LANE=65,ST_OFFSET=66,ST_GHOST=67,BENCH_MS=68,BEAM=69,WAIT_MS=70,
   CHAIN=WAIT_MS+26,POWERING=CHAIN+8,
   GEAR=CHAIN+9,GEAR_REFUSED=GEAR+4,GEAR_LIMIT=GEAR+5,GEAR_MANUAL=GEAR+6,
-  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,FAULTS=LOOSE+11,MARKS=LOOSE+12,STRIKES=LOOSE+13,STRIKE_FAR=LOOSE+14,HOPS=LOOSE+15,HOP=LOOSE+16,EVENT=LOOSE+17,STREET=EVENT+20,WAR=STREET+4,MODE=WAR+4,CLIMB=WAR+5,EDGE=WAR+6,AUTO=WAR+7,AUTO_LEFT=WAR+8,AUTO_DONE=WAR+9,AUTO_GOAL=WAR+10,AUTO_NO=WAR+11,METRICS=WAR+12,DAYLIGHT=26,RAINING=27;
+  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,FAULTS=LOOSE+11,MARKS=LOOSE+12,STRIKES=LOOSE+13,STRIKE_FAR=LOOSE+14,HOPS=LOOSE+15,HOP=LOOSE+16,EVENT=LOOSE+17,STREET=EVENT+20,WAR=STREET+4,MODE=WAR+4,CLIMB=WAR+5,EDGE=WAR+6,AUTO=WAR+7,AUTO_LEFT=WAR+8,AUTO_DONE=WAR+9,AUTO_GOAL=WAR+10,AUTO_NO=WAR+11,RUSH=WAR+12,METRICS=WAR+13,DAYLIGHT=26,RAINING=27;
  // From GEAR: gear, rpm, upshifts, downshifts, refused requests, limiter, manual.
  // From CHAIN: pending score, multiplier, time left, passes, grade, gain, ended chains, settled score.
  static final int HIDE_GHOST=1<<17,LAMP_SHIFT=18,PANORAMA=1<<20,REFERENCE_TEST=1<<21;
@@ -75,7 +75,7 @@ static native void leave(boolean on);
  final CoDriver passenger=new CoDriver();final CityMemory city=new CityMemory();final Diary diary=new Diary();
  long lookedAt,savedAt,leftAt;final CoDriver.Sight sight=new CoDriver.Sight();
  volatile int lampMode;
- static final int NEXT_LIGHT=43,STAGE_START=44,DESTINATION=47,VISIT=64,CHONGQING=98,AUTO_DRIVE=500,PLAN_SITES=425,PLAN_SIZE=PLAN_SITES+16;
+ static final int NEXT_LIGHT=43,STAGE_START=44,DESTINATION=47,VISIT=64,CHONGQING=98,AUTO_DRIVE=500,FAST=700,PLAN_SITES=425,PLAN_SIZE=PLAN_SITES+16;
  static final int[] CAPS={0,60,45,40,30,90,120};
  volatile int capIndex;
  // Scene height before upscaling to the screen; 0 renders natively. The HUD is always native.
@@ -246,12 +246,13 @@ static native void leave(boolean on);
   }else if(!paused){hold();}
  }
  @Override protected void onPause(){visible=false;hold();remember();leftAt=SystemClock.elapsedRealtime();reports.flush();motor.quiet();if(film!=null)film.pause(true);if(hud!=null)hud.fromDrive=false;super.onPause();}
+ Update update;
  @Override protected void onResume(){
-  super.onResume();visible=true;if(film!=null)film.pause(false);
+  super.onResume();visible=true;if(update==null)update=new Update(this,()->{if(hud!=null)hud.postInvalidate();});update.look();if(film!=null)film.pause(false);
   // Back after a while: that was the end of one drive.
   if(leftAt>0&&SystemClock.elapsedRealtime()-leftAt>10*60000L)diary.finish();
  }
- @Override protected void onDestroy(){motor.release();effects.release();album.release();sensors.shutdownNow();super.onDestroy();}
+ @Override protected void onDestroy(){if(update!=null)update.close();motor.release();effects.release();album.release();sensors.shutdownNow();super.onDestroy();}
  @Override public void surfaceCreated(SurfaceHolder h){}
  @Override public void surfaceChanged(SurfaceHolder h,int fmt,int w,int height){
   stopRender();hold();hud.visitSlot=-1;running=true;error="";gpu="";command.set(0);
@@ -1697,6 +1698,7 @@ static native void leave(boolean on);
    rect(c,17,157.5f,264,1,0x334f6a86,0);
    for(int i=0;i<PAGE[tab].length;i++)tile(c,PAGE[tab][i],17+136*(i&1),170+40*(i>>1));
    c.restore();
+   if(update!=null&&update.state!=Update.NONE)key(c,update.line(),336,H/2-169,190,40,update.state==Update.READY?cyan:slate,update.state==Update.READY?dark:white);
   }
   // Tells the renderer where the pane is, only when that changes.
   boolean glassShown;float glassLeft,glassTall;
@@ -1757,6 +1759,7 @@ static native void leave(boolean on);
    }
   }
   void menuInput(float x,float y){
+   if(update!=null&&update.state!=Update.NONE&&x>=334&&x<=528&&y>=H/2-171&&y<=H/2-127){update.press();return;}
    x-=26;y-=H/2-169;
    if(x<13||x>285||y<0||y>338)return;
    if(y>=74&&y<=120){
@@ -2070,7 +2073,8 @@ static native void leave(boolean on);
     if(led){final float[] g=guided;text(c,goalName+"    剩 "+distance(g.length>0?g[0]/RealMap.WIDE:0),mid,51,11,white,false,true);}
     if(navigating)text(c,place(pinned)+"    "+distance(routeMeters),mid,51,11,white,false,true);
     }
-    if(autoShown()){boolean on=s[AUTO]>0;float ax=autoX(),ay=autoY();rect(c,ax,ay,50,29,on?cyan:glass,10);type(c,"自動",ax+25,ay+19,12.5f,on?ink:white,strong,Paint.Align.CENTER);}
+    if(autoShown()){boolean on=s[AUTO]>0;float ax=autoX(),ay=autoY();rect(c,ax,ay,50,29,on?cyan:glass,10);type(c,"自動",ax+25,ay+19,12.5f,on?ink:white,strong,Paint.Align.CENTER);
+     if(on){int q=Math.max(1,(int)s[RUSH]);rect(c,ax,ay+33,50,27,q>1?gold:glass,10);type(c,"▶ "+q+"×",ax+25,ay+51,12,q>1?ink:white,strong,Paint.Align.CENTER);}}
     float wx=free?pads.x(Pads.WHEEL,W):106,wy=free?pads.y(Pads.WHEEL,H):H-60,wr=free?pads.r(Pads.WHEEL):36,wide=wr*42/36;
     pad(c,"",wx-wide,wy,wr,white,steering<-.2f,-1);
     pad(c,"",wx+wide,wy,wr,white,steering>.2f,1);
@@ -2349,6 +2353,9 @@ static native void leave(boolean on);
      return true;
     }
     else if(clockOpen){pickHour(x,y);return true;}
+    else if(!paused&&s[8]==0&&s[14]==0&&autoShown()&&s[AUTO]>0&&x>=autoX()-4&&x<=autoX()+54&&y>=autoY()+31&&y<=autoY()+68){
+     int q=s[RUSH]<1.5f?2:s[RUSH]<3?4:s[RUSH]<6?8:1;command.set(FAST+q);message(q>1?"快轉 "+q+" 倍  ·  時間和距離一起變快":"恢復正常速度");return true;
+    }
     else if(!paused&&s[8]==0&&s[14]==0&&autoShown()&&x>=autoX()-2&&x<=autoX()+52&&y>=autoY()-14&&y<=autoY()+41){
      boolean on=s[AUTO]>0;autoPressed=true;buttons=0;steering=0;command.set(AUTO_DRIVE);message(on?"自動駕駛關閉":guiding()?"自動駕駛開啟  ·  照路線去 "+goalName:"自動駕駛開啟  ·  打方向或踩煞車就換你開");return true;
     }

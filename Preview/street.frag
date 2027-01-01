@@ -63,7 +63,7 @@ vec3 crag(vec2 p,float fine){
 vec3 natural(float code,float up,vec2 p){
  float kind=floor(code),snow=(code-kind-.02)/.93,a=fb(p*.021),b_=fb(p*.13+5.),steep=smoothstep(.90,.72,up+.10*(b_-.5));
  vec3 g;
- if(kind>7.5)return vec3(.255,.262,.272)*(.9+.2*b_);
+ if(kind>7.5)return mix(vec3(.170,.175,.185),vec3(.195,.200,.207),smoothstep(8.2,8.4,kind))*(.94+.12*b_); // Darker than the town around it, or it is lost there and seems to end.
  if(kind>6.5)return mix(vec3(.235,.345,.365),vec3(.175,.285,.280),smoothstep(300.,1600.,pc.eye.y));
  if(kind>5.5){
   // Land from many miles off: fields and woods, and where a town lies (the

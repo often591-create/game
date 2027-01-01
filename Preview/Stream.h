@@ -24,7 +24,7 @@ constexpr int tileVerts(int lod){return boxes[lod]*36;}
 constexpr int mobileStart=base[1]*tileVerts(0);
 constexpr int dynamicSlots=111360;
 constexpr int maxVertices=mobileStart+2*dynamicSlots;
-constexpr int maxRoad=501600; // The far view needs some 100000 for shores and the land out to 60 km.
+constexpr int maxRoad=564000; // The far view needs some 100000 for shores and the land out to 60 km.
 constexpr int readable=maxVertices+maxRoad;
 constexpr int first(int lod){return !lod?0:lod==1?readable:first(lod-1)+(base[lod]-base[lod-1])*tileVerts(lod-1);}
 constexpr int allVertices=first(3);
