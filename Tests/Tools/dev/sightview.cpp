@@ -6,7 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 using namespace ND;
-static constexpr int W=300,H=300,Small=90;
+static constexpr int W=300,H=300,Small=75;
 static void draw(std::vector<uint8_t>& img,int SW,int ox,int oy,int w,int h,const std::vector<V>& m,float R,float tall,float a,float e){
  std::vector<float> depth(size_t(w)*h,1e9f);const float fx=-std::sin(a)*std::cos(e),fy=-std::sin(e),fz=-std::cos(a)*std::cos(e),rx=-std::cos(a),rz=std::sin(a),ux=-std::sin(a)*std::sin(e),uy=std::cos(e),uz=-std::cos(a)*std::sin(e);
  const float sc=std::min(w*.46f/R,h*.92f/(tall*std::cos(e)+2*R*std::sin(e)*.9f));

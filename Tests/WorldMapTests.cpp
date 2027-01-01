@@ -18,6 +18,17 @@ static void limits(const Real::City& made,size_t& most,size_t& sky){
  auto s=std::make_unique<Real::Skyline>();s->build(c,Stream::maxRoad-3200,px,pz);sky=s->verts.size();CHECK(sky<=size_t(Stream::maxRoad));
  CHECK(c.buildings.size()<=55000);
 }
+// Each landmark is within 30 m (true) of where the list has it, and no street touches it.
+static int landmarks(const Real::City& c){
+ int n=0;const Atlas::Frame f{c.originLon,c.originLat};
+ for(const auto& b:c.buildings)if(b.placed()){n++;float x=0,z=0,best=1e9f;for(int k=0;k<4;k++){x+=c.corners[b.corner+k][0]*.25f;z+=c.corners[b.corner+k][1]*.25f;}
+  for(size_t i=0;i<Sights::Count;i++){const auto& q=Sights::List[i];if(q.kind==b.placed())best=std::min(best,std::hypot(f.x(q.lon)-x*.5f,f.z(q.lat)-z*.5f));}CHECK(best<30.f);
+  float lo=1e9f;int in=0;for(int i=0;i<4;i++){const auto& a=c.corners[b.corner+i];const auto& e=c.corners[b.corner+(i+1)%4];for(int k=0;k<12;k++){const float X=a[0]+(e[0]-a[0])*k/12,Z=a[1]+(e[1]-a[1])*k/12;lo=std::min(lo,c.terrain(X,Z));
+    for(const auto& s:c.segs[c.bucket(X,Z)]){const auto& q=c.edges[s.edge];if(q.tunnel())continue;const auto& u=c.at(q,s.k);const auto& v=c.at(q,s.k+1);const float vx=v.x-u.x,vz=v.z-u.z,t=sat(((X-u.x)*vx+(Z-u.z)*vz)/std::max(1e-4f,vx*vx+vz*vz));in+=std::hypot(X-u.x-t*vx,Z-u.z-t*vz)<q.width*.5f;}}}
+  CHECK(in==0);CHECK(b.front-9.5f<lo);CHECK(!c.watery(x,z));
+  int others=0;for(const auto& h:c.buildings)if(!h.placed()&&h.corners>2){const auto& q=c.corners[h.corner];others+=c.inside(b,q[0],q[1]);}CHECK(others==0);}
+ return n;
+}
 // A tile as a map server would send it, for the towns below.
 struct Maker {
  std::string layers;
@@ -78,6 +89,15 @@ int main(int argc,char** argv){
    for(const auto& t:Atlas::square(mid,3))std::remove((dir+"/"+Atlas::vectorName(t)).c_str());std::remove(dir.c_str());
   }
  }
+ // Landmarks in the middle of such towns: put up, clear of the streets, and at the same spot for who comes from next door.
+ if(Sights::Count){size_t at[]={0,Sights::Count/5,Sights::Count*2/5,Sights::Count*3/5,Sights::Count*4/5,Sights::Count-1};int seen=0;
+  for(size_t i:at){const auto& q=Sights::List[i];const std::string dir=makeTown(q.lon,q.lat,520,900);CHECK(!dir.empty());if(dir.empty())break;
+   Atlas::Request r;r.dir=dir;r.lon=r.atLon=q.lon;r.lat=r.atLat=q.lat;Atlas::Cache cache;auto a=Atlas::build(r,cache);r.base=a?a->base:0;r.atLon=Atlas::lonOf(int(Atlas::tileX(q.lon))+1.5);auto b=Atlas::build(r,cache);CHECK(a&&b);
+   if(a&&b){const int n=landmarks(*a->city);landmarks(*b->city);seen+=n>0;
+    auto find=[&](const Real::City& c){std::array<float,3> s{1e9f,0,0};for(const auto& h:c.buildings)if(h.placed()==q.kind){const auto& p=c.corners[h.corner];if(std::hypot(p[0],p[1])<std::hypot(s[0],s[1]))s={p[0],p[1],h.front};}return s;};
+    const auto u=find(*a->city),v=find(*b->city);CHECK(std::abs(u[0]-v[0])<.5f&&std::abs(u[1]-v[1])<.5f&&std::abs(u[2]-v[2])<1.f);std::printf("%s: %d landmarks\n",q.name,n);}
+   for(const auto& t:Atlas::square({int(Atlas::tileX(q.lon)),int(Atlas::tileY(q.lat))},3))std::remove((dir+"/"+Atlas::vectorName(t)).c_str());std::remove(dir.c_str());}
+  CHECK(seen>=4);}
  // A tile made by hand: one layer, one line with one tag.
  {
   const uint8_t tile[]={0x1a,0x2d, 0x78,2, 0x0a,14,'t','r','a','n','s','p','o','r','t','a','t','i','o','n',
@@ -105,6 +125,7 @@ int main(int argc,char** argv){
   CHECK(made&&made->city);if(!made||!made->city)return 1;
   auto again=Atlas::build(r,cache);auto t2=std::chrono::steady_clock::now();
   const auto& c=*made->city;
+  std::printf("landmarks %d\n",landmarks(c));
   CHECK(c.ready);CHECK(c.nx>2&&c.nz>2);CHECK(c.points.size()==again->city->points.size());CHECK(c.buildings.size()==again->city->buildings.size());CHECK(c.heights==again->city->heights);
   for(size_t i=0;i<c.points.size();i++){const auto& a=c.points[i];const auto& b=again->city->points[i];CHECK(std::isfinite(a.x)&&std::isfinite(a.y)&&std::isfinite(a.z));if(a.x!=b.x||a.y!=b.y){CHECK(false);break;}}
   CHECK(std::fmod(std::abs(c.x0),250.f)<.01f);CHECK(std::fmod(std::abs(c.X1()),250.f)<.01f);

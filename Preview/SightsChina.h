@@ -8,21 +8,24 @@ enum Kind {Palace=21,Temple,CityGate,RedGate,Meridian,BrickPagoda,WoodPagoda,Clo
  Clock=101,Whirl,Wok,Bust,Hands,Crown,Vault,Columns,Bazaar,Cave,Seated,Yurts,Nine,Dangling,LastKind=Dangling};
 using S=Sculptor;
 constexpr uint32_t Yellow=0xd09a30,Red=0x9c3424,Grey=0x5b625f,Marble=0xd8d4ca,Brick=0x8a7d70,Glass=0x86a9c2,Steel=0xc3ccd2,Gold=0xd9a63a,Dark=0x2c2825,Lamp=0xffc878,White=0xd6d3cb;
+// A triangle whose floodlight is as dim as that of Sculptor::face.
+inline void T(const S& s,const P3& a,const P3& b,const P3& c,uint32_t rgb,uint32_t kind,float nx,float ny,float nz){s.p.tri(a,b,c,kind==39?shade(rgb,s.tone):rgb,kind,nx,ny,nz);}
 inline P3 ell(const S& s,float a,float w,float d,float t){return s.put(std::sin(a)*w,std::cos(a)*d,t);}
 inline void ering(S& s,int n,float w0,float d0,float w1,float d1,float t0,float t1,uint32_t rgb,uint32_t kind=39){
  for(int i=0;i<n;i++){const float a=6.2831853f*i/n,b=6.2831853f*(i+1)/n;s.face(ell(s,a,w0,d0,t0),ell(s,b,w0,d0,t0),ell(s,b,w1,d1,t1),ell(s,a,w1,d1,t1),rgb,kind);}}
-inline void elid(S& s,int n,float w,float d,float t,uint32_t rgb){const P3 c=s.put(0,0,t);for(int i=0;i<n;i++)s.p.tri(c,ell(s,6.2831853f*i/n,w,d,t),ell(s,6.2831853f*(i+1)/n,w,d,t),rgb,0,0,1,0);}
+inline void elid(S& s,int n,float w,float d,float t,uint32_t rgb){const P3 c=s.put(0,0,t);for(int i=0;i<n;i++)T(s,c,ell(s,6.2831853f*i/n,w,d,t),ell(s,6.2831853f*(i+1)/n,w,d,t),rgb,0,0,1,0);}
 // Four corners below and four above, in the order of Sculptor::block.
 inline void prism(S& s,const P3 (&b)[4],const P3 (&t)[4],uint32_t rgb,uint32_t kind,uint32_t roof=0x6b7a84,bool under=false){
  for(int i=0;i<4;i++){const int j=(i+1)&3;s.face(b[i],b[j],t[j],t[i],rgb,kind);}s.face(t[0],t[1],t[2],t[3],roof);if(under)s.face(b[3],b[2],b[1],b[0],shade(roof,.6f));}
 // A doorway with a round head, on the front at v or, turned, on the back at -v.
 inline void arch(S& s,float u,float v,float half,float t0,float t1,uint32_t rgb,uint32_t kind=0){
  const float r=half/s.H,ts=std::max(t0,t1-r),k=t1-ts;s.face(s.put(u-half,v,t0),s.put(u+half,v,t0),s.put(u+half,v,ts),s.put(u-half,v,ts),rgb,kind);
- const float nx=std::sin(s.turn),nz=std::cos(s.turn);const int n=s.lod<2?6:3;for(int i=0;i<n;i++){const float a=3.1415927f*i/n,b=3.1415927f*(i+1)/n;s.p.tri(s.put(u,v,ts),s.put(u+half*std::cos(a),v,ts+k*std::sin(a)),s.put(u+half*std::cos(b),v,ts+k*std::sin(b)),rgb,kind,nx,0,nz);}}
+ const float nx=std::sin(s.turn),nz=std::cos(s.turn);const int n=s.lod<2?6:3;for(int i=0;i<n;i++){const float a=3.1415927f*i/n,b=3.1415927f*(i+1)/n;T(s,s.put(u,v,ts),s.put(u+half*std::cos(a),v,ts+k*std::sin(a)),s.put(u+half*std::cos(b),v,ts+k*std::sin(b)),rgb,kind,nx,0,nz);}}
 template<class F> void bothWays(S& s,F&& f){f();s.turn+=3.1415927f;f();s.turn-=3.1415927f;}
 inline void band(S& s,float u,float v,float a,float b,float t0,float t1,uint32_t rgb){for(int i=0;i<4;i++){constexpr float q[5][2]={{-1,1},{1,1},{1,-1},{-1,-1},{-1,1}};s.face(s.put(u+q[i][0]*a,v+q[i][1]*b,t0),s.put(u+q[i+1][0]*a,v+q[i+1][1]*b,t0),s.put(u+q[i+1][0]*a,v+q[i+1][1]*b,t1),s.put(u+q[i][0]*a,v+q[i][1]*b,t1),rgb,3);}}
 // A wooden hall, a by b at its walls, under one or two tiled roofs.
 inline void hall(S& s,float u,float v,float a,float b,float t0,float t1,int eaves,uint32_t wall,uint32_t roof){
+ b=std::min(b,(t1-t0)*s.H*1.25f);a=std::min(a,(t1-t0)*s.H*4.f); // Upon a broad gate the hall keeps its proportions.
  const float h=t1-t0,o=std::min(a,b)*.24f,lift=.045f*h,k=eaves>1?.34f:.46f;s.block(u,v,a,b,a,b,t0,t0+k*h,wall,39);band(s,u,v,a*1.006f,b*1.01f,t0+k*h*.80f,t0+k*h*.92f,Lamp);
  if(s.lod<2){const int n=std::clamp(int(a/(b*.34f)),4,9);for(int i=0;i<=n;i++)for(float e:{-1.f,1.f})s.rod(s.put(u+a*(2.f*i/n-1),v+e*(b+o*.45f),t0),s.put(u+a*(2.f*i/n-1),v+e*(b+o*.45f),t0+k*h),std::min(a,b)*.035f,shade(wall,1.25f),39);
   bothWays(s,[&]{const float e=s.turn;(void)e;});s.face(s.put(u-a*.12f,v+b*1.012f,t0),s.put(u+a*.12f,v+b*1.012f,t0),s.put(u+a*.12f,v+b*1.012f,t0+k*h*.7f),s.put(u-a*.12f,v+b*1.012f,t0+k*h*.7f),Dark);}
@@ -42,7 +45,9 @@ inline void glow(S& s,float a,float b,float t,float thick,uint32_t rgb=0xfff0d0)
 // A robed figure: pairs of half width and height, flattened from front to back.
 inline void robe(S& s,const float (*q)[2],int n,float flat,float t0,float t1,uint32_t rgb,float u=0,float v=0){
  const int m=s.lod<2?14:8;S k=s.beside(u,v);for(int i=0;i+1<n;i++)ering(k,m,q[i][0],q[i][0]*flat,q[i+1][0],q[i+1][0]*flat,t0+(t1-t0)*q[i][1],t0+(t1-t0)*q[i+1][1],shade(rgb,i&1?1.05f:.95f));}
-inline void egg(S& s,float u,float v,float r,float t,uint32_t rgb){S k=s.beside(u,v);k.ball(s.lod<2?12:8,r,t,rgb);}
+inline void egg(S& s,float u,float v,float r,float t,uint32_t rgb){S k=s.beside(u,v);k.ball(s.lod<2?12:8,r,t,shade(rgb,s.tone));}
+// A small gilt ball with a point, high in metres.
+inline void knob(S& s,float r,float t,float high){s.ball(s.lod<2?8:6,r,t+r/s.H,shade(Gold,.7f));s.rod(s.at(0,0,t),s.at(0,0,std::min(1.f,t+high/s.H)),r*.3f,Gold,39);}
 
 inline bool shape(int kind,Painter& p,float x,float z,float turn,float w,float d,float y0,float top,int lod){
  if(!((kind>=Palace&&kind<=Obelisk)||(kind>=Clock&&kind<=LastKind)))return false;
@@ -77,7 +82,7 @@ inline bool shape(int kind,Painter& p,float x,float z,float turn,float w,float d
   const float ratio=tall/w; // Half widths are twice as wide in the game.
   const uint32_t wall=0x8e4630;if(ratio<.9f){s.walls(8,w*.96f,w*.96f,low,.06f,0xb5afa4);s.top(8,w*.96f,.06f,0x9a948a);s.walls(8,w*.80f,w*.80f,.06f,.36f,0xc8b9a0);s.walls(8,w*.806f,w*.806f,.30f,.34f,Lamp,3);s.eave(8,w*.92f,w*.66f,.36f,.47f,.01f,0x2f5f94);s.walls(8,w*.64f,w*.64f,.47f,.58f,Red);s.eave(8,w*.76f,w*.05f,.58f,.94f,.012f,0x2f5f94);s.finial(w*.045f,.93f,Gold);
    for(int i=0;i<4;i++){S k=s;k.turn+=1.5707963f*i;k.block(0,w*.86f,w*.34f,w*.12f,w*.34f,w*.12f,low,.30f,Red,39);k.hip(0,w*.86f,w*.40f,w*.18f,w*.26f,0,.30f,.45f,.01f,0x2f5f94);}break;}
-  const int n=std::clamp(int(1.05f*ratio+.5f),2,9);const uint32_t roof=n<5?0x4f6a52:0x4c4a44;s.walls(8,w,w*.98f,low,.045f,0xa9a398);s.top(8,w*.98f,.045f,0x96908a);
+  const int n=std::clamp(int(1.5f*ratio+.5f),2,9);const uint32_t roof=n<5?0x4f6a52:0x4c4a44;s.walls(8,w,w*.98f,low,.045f,0xa9a398);s.top(8,w*.98f,.045f,0x96908a);
   float t=.045f;const float h=(n<4?.72f:.80f)/n;for(int i=0;i<n;i++){const float a=w*(.74f-.30f*i/n),hi=h*(1.08f-.16f*i/n);s.floor(8,a,a+w*.20f,a*.94f,t,t+hi*.62f,t+hi,.06f*hi,wall,roof);
    if(near_&&n<8)for(int k=0;k<8;k++)s.rod(s.at(a*1.17f,k*.7853982f+.3926991f,t),s.at(a*1.17f,k*.7853982f+.3926991f,t+hi*.64f),w*.018f,0xa65238,39);t+=hi;}
   const float a=w*.50f;s.eave(8,a+w*.10f,w*.04f,t-.3f*h,t+.35f*h,.012f,roof);s.finial(w*.055f,t+.3f*h,n<5?Gold:0x9a8048);break;}
@@ -101,7 +106,7 @@ inline bool shape(int kind,Painter& p,float x,float z,float turn,float w,float d
   {const float r=std::max(w*.10f,(w-d)*.7f);s.rod(s.put(-r,0,.965f),s.put(r,0,.965f),m*.035f,shade(roof,1.25f),39);for(float e:{-1.f,1.f})s.rod(s.put(e*r,0,.95f),s.put(e*r,0,1),m*.04f,shade(roof,1.25f),39);}
   if(tall>50)for(float e:{-1.f,1.f}){s.block(e*w*.80f,0,w*.13f,d*.30f,w*.13f,d*.30f,foot,foot+h*.8f,wall,39);s.hip(e*w*.80f,0,w*.19f,d*.40f,w*.10f,0,foot+h*.8f,foot+h*1.5f,.02f,roof);}break;}
  case Nest:{ // Woven steel around a red bowl, its rim high at the sides and low at the ends.
-  const int n=near_?36:14;auto rim=[&](float a){const float c=std::cos(a);return .74f+.25f*(1-c*c);};auto pt=[&](float a,int ring){constexpr float r[]={.84f,1.f,.95f,.60f};const float y=ring==0?0:ring==1?rim(a)*.80f:ring==2?rim(a):rim(a)*.93f;return ell(s,a,w*r[ring],d*r[ring],y);};
+  const int n=near_?32:12;auto rim=[&](float a){const float c=std::cos(a);return .74f+.25f*(1-c*c);};auto pt=[&](float a,int ring){constexpr float r[]={.84f,1.f,.95f,.60f};const float y=ring==0?0:ring==1?rim(a)*.80f:ring==2?rim(a):rim(a)*.93f;return ell(s,a,w*r[ring],d*r[ring],y);};
   ering(s,near_?28:14,w*.74f,d*.74f,w*.86f,d*.86f,low,.70f,0xa8301f);ering(s,near_?28:14,w*.745f,d*.745f,w*.80f,d*.80f,.20f,.26f,0xffb070,3);
   for(int i=0;i<n;i++){const float a=6.2831853f*i/n,b=6.2831853f*(i+1)/n,g=6.2831853f*2.4f/n,q=m*.011f;
    for(float e:{-g,g}){s.rod(pt(a,0),pt(a+e*.5f,1),q,0xb9c0c4,39);s.rod(pt(a+e*.5f,1),pt(a+e*.8f,2),q,0xb9c0c4,39);s.rod(pt(a+e*.8f,2),pt(a+e*2.2f,3),q,0xb9c0c4,39);}
@@ -119,7 +124,7 @@ inline bool shape(int kind,Painter& p,float x,float z,float turn,float w,float d
  case Cube:{ // Bubbles of foil: cells of many sizes and blues.
   base(w,d,1,0x5f9fc8);const int nu=near_?16:6,nt=near_?5:2;const float was=s.turn;for(int side=0;side<4;side++){s.turn=was+1.5707963f*side;const float a=side&1?d:w,b=side&1?w:d;
    for(int i=0;i<nu;i++)for(int j=0;j<nt;j++){const float r=rough(i*7+side*31,j*13),q=rough(i*5+j,side*17+3);const float u=a*(2*(i+.5f+.25f*(r-.5f))/nu-1),t=(j+.5f+.3f*(q-.5f))/nt,h=a/nu*(.80f+.35f*r),g=.5f/nt*(.80f+.35f*q);const uint32_t c=r<.33f?0x8fd0f0u:r<.66f?0x6ab4e4u:0xb4e2f6u;
-    const int e=6;for(int k=0;k<e;k++){const float A=6.2831853f*k/e,B=6.2831853f*(k+1)/e;auto pt=[&](float o){return s.put(std::clamp(u+h*std::sin(o),-a,a),b*1.004f,std::clamp(t+g*std::cos(o),0.f,1.f));};p.tri(s.put(u,b*1.012f,t),pt(B),pt(A),c,(i*3+j*5)%7==0?3:39,std::sin(s.turn),0,std::cos(s.turn));}}}
+    const int e=6;for(int k=0;k<e;k++){const float A=6.2831853f*k/e,B=6.2831853f*(k+1)/e;auto pt=[&](float o){return s.put(std::clamp(u+h*std::sin(o),-a,a),b*1.004f,std::clamp(t+g*std::cos(o),0.f,1.f));};T(s,s.put(u,b*1.012f,t),pt(B),pt(A),c,(i*3+j*5)%7==0?3:39,std::sin(s.turn),0,std::cos(s.turn));}}}
   s.turn=was;s.block(0,0,w*.985f,d*.985f,w*.985f,d*.985f,1,1.004f,0x8fc4e0,39,0x86b4cc);break;}
  case Loop:{ // The headquarters of the television: two towers leaning at each other, joined by an L below and another above.
   constexpr uint32_t g=0x6f8698;auto box=[&](float u0,float v0,float a0,float b0,float t0,float u1,float v1,float a1,float b1,float t1,bool under){constexpr float q[4][2]={{-1,1},{1,1},{1,-1},{-1,-1}};P3 B[4],T[4];for(int i=0;i<4;i++){B[i]=s.put(w*(u0+q[i][0]*a0),d*(v0+q[i][1]*b0),t0);T[i]=s.put(w*(u1+q[i][0]*a1),d*(v1+q[i][1]*b1),t1);}prism(s,B,T,g,35,0x59636b,under);
@@ -154,7 +159,7 @@ inline bool shape(int kind,Painter& p,float x,float z,float turn,float w,float d
   const int n=near_?20:12,l=near_?12:5;auto f=[&](float t){return .92f+.085f*std::sin(std::min(t,.6f)*2.9f)-.58f*std::pow(std::max(0.f,t-.34f)/.66f,2.4f);};auto R=[&](int i){const float a=6.2831853f*i/n;return 1.f/std::pow(std::pow(std::abs(std::sin(a)),3.2f)+std::pow(std::abs(std::cos(a)),3.2f),1/3.2f);};
   auto pt=[&](int i,float t,float o=1){const float k=std::min(1.f,f(std::max(0.f,t)))*R(i%n)*.97f*o,a=6.2831853f*i/n;return ell(s,a,w*k,d*k,t);};
   for(int j=0;j<l;j++){const float a=j?.96f*j/l:low,b=.96f*(j+1)/l;for(int i=0;i<n;i++){s.face(pt(i,a),pt(i+1,a),pt(i+1,b),pt(i,b),Glass,35);if(near_&&i%2==0)s.rod(pt(i,a,1.004f),pt(i,b,1.004f),m*.011f,0xd6e0e6,39);}}
-  for(int i=0;i<n;i++){p.tri(s.put(0,0,.965f),pt(i,.96f),pt(i+1,.96f),0x6b7a84,0,0,1,0);for(float t:{.945f,.70f})s.face(pt(i,t,1.012f),pt(i+1,t,1.012f),pt(i+1,t+.006f,1.012f),pt(i,t+.006f,1.012f),0xe8f2ff,3);}
+  for(int i=0;i<n;i++){T(s,s.put(0,0,.965f),pt(i,.96f),pt(i+1,.96f),0x6b7a84,0,0,1,0);for(float t:{.945f,.70f})s.face(pt(i,t,1.012f),pt(i+1,t,1.012f),pt(i+1,t+.006f,1.012f),pt(i,t+.006f,1.012f),0xe8f2ff,3);}
   s.drum(8,m*.16f,m*.05f,.955f,1,Steel,39);break;}
  case Round:{const int n=near_?24:12;auto r=[&](float t){return w*(.97f-.05f*t);};const int l=near_?10:5;
   for(int j=0;j<l;j++){const float a=j?.93f*j/l:low,b=.93f*(j+1)/l;s.drum(n,r(std::max(0.f,a)),r(b),a,b,j&1?0x9db4bf:Glass,35);s.drum(n,r(b)*1.014f,r(b)*1.014f,b-.006f,b-.002f,0xffe7bc,3);}
@@ -176,7 +181,7 @@ inline bool shape(int kind,Painter& p,float x,float z,float turn,float w,float d
    s.rod(s.put(c[i][0]*w,c[i][1]*d,low),A,w*.022f,White,39);}
   for(float e:{-1.f,1.f})s.rod(s.put(e*w*.16f,d*.25f,.84f),s.put(e*w*.16f,d*.25f,1),w*.016f,White,39);break;}
  case Claws:{constexpr float k[][3]={{1,-1,.58f},{.94f,.58f,.76f},{.87f,.76f,.88f},{.78f,.88f,.945f}};for(const auto& q:k)glass(s,w*q[0],d*q[0],.26f,std::max(low,q[1]),q[2],1,0xa9bac4,[](float){return 1.f;});
-  for(float t:{.57f,.75f,.87f})glow(s,w*.99f,d*.99f,t,.003f);const int n=near_?7:3;const float was=s.turn;for(int i=0;i<4;i++){s.turn=was+1.5707963f*i;for(int j=0;j<n;j++){const float u=w*.64f*(2.f*(j+.5f)/n-1);s.rod(s.put(u,w*.86f,.86f),s.put(u,w*.80f,.955f),w*.028f,0xd5dde2,39);s.rod(s.put(u,w*.80f,.955f),s.put(u*.92f,w*.60f,1),w*.024f,0xd5dde2,39);}s.face(s.put(-w*.6f,w*.765f,.90f),s.put(w*.6f,w*.765f,.90f),s.put(w*.6f,w*.765f,.94f),s.put(-w*.6f,w*.765f,.94f),0xfff0d8,3);}s.turn=was;break;}
+  for(const auto& q:k)glow(s,w*q[0]*.99f,d*q[0]*.99f,q[2]-.006f,.003f);const int n=near_?7:3;const float was=s.turn;for(int i=0;i<4;i++){s.turn=was+1.5707963f*i;for(int j=0;j<n;j++){const float u=w*.64f*(2.f*(j+.5f)/n-1);s.rod(s.put(u,w*.86f,.86f),s.put(u,w*.80f,.955f),w*.028f,0xd5dde2,39);s.rod(s.put(u,w*.80f,.955f),s.put(u*.92f,w*.60f,1),w*.024f,0xd5dde2,39);}s.face(s.put(-w*.6f,w*.765f,.90f),s.put(w*.6f,w*.765f,.90f),s.put(w*.6f,w*.765f,.94f),s.put(-w*.6f,w*.765f,.94f),0xfff0d8,3);}s.turn=was;break;}
  case Lotus:{ // The Grand Lisboa: an egg of gold below, and a stalk that opens like a lotus.
   constexpr uint32_t gold=0xd0a040;const int n=near_?24:12;s.drum(n,w,w*.98f,low,.02f,0x8a6a30,39);{S k=s;k.dome(0,0,n,w*.98f,.02f,H*.15f,gold);}for(float t:{.05f,.09f,.13f})s.drum(n,w*.985f*std::sqrt(std::max(.02f,1-std::pow((t-.02f)/.15f,2.f)))+.3f,w*.985f*std::sqrt(std::max(.02f,1-std::pow((t-.02f)/.15f,2.f)))+.3f,t,t+.006f,0xffd880,3);
   const int l=near_?10:5;auto r=[&](float t){return w*(.30f+.06f*std::cos(t*6)+.50f*std::pow(std::max(0.f,t-.30f)/.70f,1.7f));};constexpr int petals=8;
@@ -190,9 +195,9 @@ inline bool shape(int kind,Painter& p,float x,float z,float turn,float w,float d
   for(const auto& k:q){const float t0=std::max(low,k[1]);s.block(0,0,w*k[0],d*.72f,w*k[0],d*.72f,t0,k[2],stone,39,0xb0a58c);s.block(0,0,w*k[0]*1.03f,d,w*k[0]*1.03f,d,k[2]-.022f,k[2],0xd8cdb4,39);
    const int n=k[0]>.9f?10:k[0]>.6f?6:4;const float a=std::max(0.f,t0);bothWays(s,[&]{for(int i=0;i<=n;i++)if(near_||i%2==0)s.rod(s.put(w*k[0]*.95f*(2.f*i/n-1),d*.86f,a),s.put(w*k[0]*.95f*(2.f*i/n-1),d*.86f,k[2]-.02f),w*.020f,0xdcd2ba,39);});}
   bothWays(s,[&]{arch(s,0,d*.76f,w*.10f,.03f,.20f,Dark);for(float e:{-1.f,1.f}){arch(s,e*w*.48f,d*.76f,w*.07f,.03f,.16f,Dark);arch(s,e*w*.48f,d*.76f,w*.055f,.31f,.44f,0x3a4650);}arch(s,0,d*.76f,w*.07f,.31f,.45f,0x3a4650);arch(s,0,d*.76f,w*.06f,.53f,.64f,0x5a4a3a);arch(s,0,d*.76f,w*.05f,.70f,.78f,0x5a4a3a);
-   p.tri(s.put(-w*.52f,d*.72f,.82f),s.put(w*.52f,d*.72f,.82f),s.put(0,d*.72f,.955f),stone,39,std::sin(s.turn),0,std::cos(s.turn));
+   T(s,s.put(-w*.52f,d*.72f,.82f),s.put(w*.52f,d*.72f,.82f),s.put(0,d*.72f,.955f),stone,39,std::sin(s.turn),0,std::cos(s.turn));
    s.face(s.put(w*.52f,d*.72f,.82f),s.put(w*.52f,-d*.72f,.82f),s.put(0,-d*.72f,.955f),s.put(0,d*.72f,.955f),0xb8ac92,39);
-   for(float e:{-1.f,1.f})p.tri(s.put(e*w*.66f,d*.6f,.50f),s.put(e*w*(e>0?.98f:.66f)*(e>0?1:1),d*.6f,.50f),s.put(e*w*.66f,d*.6f,.64f),stone,39,std::sin(s.turn),0,std::cos(s.turn));});
+   for(float e:{-1.f,1.f})T(s,s.put(e*w*.66f,d*.6f,.50f),s.put(e*w*(e>0?.98f:.66f)*(e>0?1:1),d*.6f,.50f),s.put(e*w*.66f,d*.6f,.64f),stone,39,std::sin(s.turn),0,std::cos(s.turn));});
   for(float e:{-1.f,1.f})s.rod(s.put(e*w*.94f,0,.50f),s.put(e*w*.94f,0,.60f),w*.03f,stone,39);s.rod(s.put(0,0,.94f),s.put(0,0,1),w*.014f,0x8a8478,39);s.rod(s.put(-w*.05f,0,.98f),s.put(w*.05f,0,.98f),w*.014f,0x8a8478,39);break;}
  case Potala:{ // White walls that lean inwards, a red palace in their midst, gilt roofs.
   constexpr uint32_t white=0xdcd7cb,red=0x7e2f26,win=0x2e2620;
@@ -213,15 +218,15 @@ inline bool shape(int kind,Painter& p,float x,float z,float turn,float w,float d
   {S k=s.beside(0,-d*.10f,1.5707963f);k.gable(0,0,d*.88f,w*.66f,.30f,.50f,roof,stone);}for(float e:{-1.f,1.f})s.block(e*w*.80f,-d*.14f,w*.20f,d*.76f,w*.20f,d*.76f,low,.18f,stone,39,roof);s.block(0,-d*.42f,w*.98f,d*.16f,w*.98f,d*.16f,low,.30f,stone,39,roof); // Aisles and the crossing.
   for(float e:{-1.f,1.f}){const float u=e*(w*.98f-a),v=d-a;s.block(u,v,a,a,a*.95f,a*.95f,low,.62f,stone,39);s.block(u,v,a*1.04f,a*1.04f,a*1.04f,a*1.04f,.615f,.632f,shade(stone,1.15f),39);S k=s.beside(u,v);k.drum(8,a*.95f,a*.03f,.632f,.965f,roof==0?0:0x6a5048,39,.3926991f);k.rod(k.at(0,0,.955f),k.at(0,0,1),a*.06f,Gold,39);
    for(int i=0;i<4;i++){if(near_){S c=s.beside(u+(i&1?a:-a)*.86f,v+(i&2?a:-a)*.86f);c.drum(4,a*.15f,a*.02f,.63f,.72f,stone,39,.7853982f);}S g=s.beside(u,v,1.5707963f*i);arch(g,0,a*1.0f,a*.22f,.46f,.58f,Dark);if(near_){arch(g,0,a*1.01f,a*.18f,.28f,.38f,0x3a4650);g.face(g.put(-a,a*1.03f,.42f),g.put(a,a*1.03f,.42f),g.put(a,a*1.03f,.432f),g.put(-a,a*1.03f,.432f),shade(stone,1.2f),39);}}}
-  s.block(0,d-a*.9f,w*.44f,a*.7f,w*.44f,a*.7f,low,.44f,stone,39);{const float v=d-a*.19f;arch(s,0,v,w*.11f,0,.16f,Dark);S c=s.beside(0,v);const int n=near_?12:6;for(int i=0;i<n;i++){const float q=6.2831853f*i/n,q1=6.2831853f*(i+1)/n,r=w*.15f;p.tri(c.put(0,.05f,.31f),c.put(std::sin(q1)*r,.05f,.31f+std::cos(q1)*r/H),c.put(std::sin(q)*r,.05f,.31f+std::cos(q)*r/H),i&1?0x6a86c8:0xffc878,i&1?39:3,std::sin(turn),0,std::cos(turn));}
-   p.tri(s.put(-w*.44f,v,.44f),s.put(w*.44f,v,.44f),s.put(0,v,.56f),stone,39,std::sin(turn),0,std::cos(turn));}
+  s.block(0,d-a*.9f,w*.44f,a*.7f,w*.44f,a*.7f,low,.44f,stone,39);{const float v=d-a*.19f;arch(s,0,v,w*.11f,0,.16f,Dark);S c=s.beside(0,v);const int n=near_?12:6;for(int i=0;i<n;i++){const float q=6.2831853f*i/n,q1=6.2831853f*(i+1)/n,r=w*.15f;T(s,c.put(0,.05f,.31f),c.put(std::sin(q1)*r,.05f,.31f+std::cos(q1)*r/H),c.put(std::sin(q)*r,.05f,.31f+std::cos(q)*r/H),i&1?0x6a86c8:0xffc878,i&1?39:3,std::sin(turn),0,std::cos(turn));}
+   T(s,s.put(-w*.44f,v,.44f),s.put(w*.44f,v,.44f),s.put(0,v,.56f),stone,39,std::sin(turn),0,std::cos(turn));}
   break;}
  case Onion:{ // Brick, a great dome over the middle, tents and small domes around.
   const uint32_t brick=0x9a5038,green=0x3f7d5c;const int n=near_?16:10;s.block(0,0,w*.96f,d*.52f,w*.96f,d*.52f,low,.36f,brick,39);s.block(0,0,w*.52f,d*.97f,w*.52f,d*.97f,low,.40f,brick,39);s.block(0,0,w*.985f,d*.54f,w*.985f,d*.54f,.33f,.355f,0xd8c8a8,39);s.block(0,0,w*.54f,d*.985f,w*.54f,d*.985f,.37f,.395f,0xd8c8a8,39);
-  {const float was=s.turn;for(int i=0;i<4;i++){s.turn=was+1.5707963f*i;const float v=(i&1?w:d)*(i&1?.962f:.972f),q=m*.5f;arch(s,0,v,q*.30f,0,.20f,Dark);if(near_)for(float e:{-1.f,1.f})arch(s,e*q*.66f,v,q*.16f,.06f,.26f,0x3a4650);p.tri(s.put(-q,v,.395f),s.put(q,v,.395f),s.put(0,v,.50f),brick,39,std::sin(s.turn),0,std::cos(s.turn));}s.turn=was;}
+  {const float was=s.turn;for(int i=0;i<4;i++){s.turn=was+1.5707963f*i;const float v=(i&1?w:d)*(i&1?.962f:.972f),q=m*.5f;arch(s,0,v,q*.30f,0,.20f,Dark);if(near_)for(float e:{-1.f,1.f})arch(s,e*q*.66f,v,q*.16f,.06f,.26f,0x3a4650);T(s,s.put(-q,v,.395f),s.put(q,v,.395f),s.put(0,v,.50f),brick,39,std::sin(s.turn),0,std::cos(s.turn));}s.turn=was;}
   const float R=m*.50f;s.walls(8,R*1.02f,R*1.02f,.38f,.44f,brick);s.top(8,R*1.02f,.44f,0x6a5a50);s.drum(n,R*.90f,R*.90f,.44f,.60f,brick,39);if(near_){S k=s;for(int i=0;i<8;i++){k.turn=turn+.7853982f*i;arch(k,0,R*.905f,R*.13f,.465f,.58f,0xffcf88,3);}}s.drum(n,R*.95f,R*.95f,.595f,.612f,0xd8c8a8,39);
   const float q[][2]={{R*.90f,.61f},{R*1.06f,.66f},{R*1.08f,.70f},{R*.98f,.755f},{R*.74f,.81f},{R*.42f,.86f},{R*.16f,.90f},{R*.05f,.93f}};s.lathe(0,0,n,q,8,green);s.finial(R*.08f,.925f,Gold);
-  for(float a:{-1.f,1.f})for(float b:{-1.f,1.f}){S k=s.beside(a*w*.60f,b*d*.60f);k.walls(8,m*.17f,m*.17f,low,.46f,brick);k.drum(8,m*.22f,m*.03f,.46f,.66f,green,39);k.finial(m*.04f,.66f-.02f,Gold);(void)k;}
+  for(float a:{-1.f,1.f})for(float b:{-1.f,1.f}){S k=s.beside(a*w*.60f,b*d*.60f);k.walls(8,m*.17f,m*.17f,low,.46f,brick);k.drum(8,m*.22f,m*.03f,.46f,.66f,green,39);knob(k,m*.035f,.65f,m*.22f);}
   break;}
  case GreatWall:{ // A stretch of wall with its towers, battlements on both sides.
   constexpr uint32_t stone=0xa39a8b;const float b=d*.62f,t=.52f,q=std::min(w*.12f,d*1.2f);const int n=near_?30:8;s.block(0,0,w,b,w,b*.90f,low,t,stone,39,0x8f877a);
@@ -241,18 +246,21 @@ inline bool shape(int kind,Painter& p,float x,float z,float turn,float w,float d
    if(near_)for(int i=-2;i<=2;i++)s.rod(s.put(i*a*.20f,a*(.66f-.05f*std::abs(i)),t0),s.put(i*a*.13f,a*(.62f-.05f*std::abs(i)),t0+k*.58f),a*.035f,shade(rgb,.82f),39);}
   break;}
  case Seated:{ // A Buddha upon his seat: the great ones of Leshan, Longmen and Lantau.
-  const uint32_t rgb=tall>40?0x9c8468:tall>25?0x8f8462:0xb0a590;const float t0=.16f,R=m;const int n=near_?18:10;s.drum(n,w,w*.95f,low,.08f,0xa39c90,39);s.lid(n,w*.95f,.08f,0x96908a);{const float q[][2]={{R*.70f,.08f},{R*.92f,.12f},{R*.90f,.165f},{R*.2f,.17f}};s.lathe(0,0,n,q,4,shade(rgb,1.1f));}
-  const float k=1-t0;{const float q[][2]={{R*.60f,0},{R*.58f,.15f},{R*.50f,.32f},{R*.56f,.50f},{R*.58f,.56f},{R*.44f,.63f},{R*.19f,.665f},{R*.17f,.70f}};robe(s,q,8,.70f,t0,1,rgb,0,-R*.14f);}
-  for(float e:{-1.f,1.f}){s.rod(s.put(e*R*.34f,-R*.10f,t0+.07f*k),s.put(e*R*.62f,R*.44f,t0+.07f*k),R*.19f,rgb,39);egg(s,e*R*.64f,R*.44f,R*.21f,t0+.075f*k,rgb);s.rod(s.put(e*R*.62f,R*.50f,t0+.05f*k),s.put(-e*R*.10f,R*.70f,t0+.05f*k),R*.15f,rgb,39);
-   s.rod(s.put(e*R*.56f,-R*.12f,t0+.56f*k),s.put(e*R*.62f,R*.10f,t0+.32f*k),R*.12f,rgb,39);}
-  s.rod(s.put(R*.62f,R*.10f,t0+.32f*k),s.put(R*.50f,R*.52f,t0+.20f*k),R*.10f,rgb,39);s.rod(s.put(-R*.62f,R*.10f,t0+.32f*k),s.put(-R*.36f,R*.50f,t0+.46f*k),R*.10f,rgb,39);
-  {const float r=std::min(R*.30f,k*H*.115f);egg(s,0,-R*.08f,r,t0+.80f*k,rgb);egg(s,0,-R*.10f,r*.52f,1-r*.52f/H,shade(rgb,.8f));for(float e:{-1.f,1.f})s.rod(s.put(e*r*.95f,-R*.08f,t0+.84f*k),s.put(e*r*.95f,-R*.06f,t0+.73f*k),r*.10f,rgb,39);}
+  const uint32_t rgb=tall>40?0x9c8468:tall>25?0x8f8462:0xb0a590;const float R=std::min(m*.95f,H*.50f),t0=.14f,k=1-t0;const int n=near_?18:10;
+  s.drum(n,w,w*.95f,low,.06f,0xa39c90,39);s.lid(n,w*.95f,.06f,0x96908a);{const float q[][2]={{R*.74f,.06f},{R*.98f,.10f},{R*.95f,t0},{R*.2f,t0+.004f}};s.lathe(0,0,n,q,4,shade(rgb,1.12f));}
+  // The crossed legs as a flat cushion, the body, shoulders, neck; then the arms and the hands in the lap.
+  {const float q[][2]={{R*.84f,0},{R*.92f,.06f},{R*.86f,.13f},{R*.52f,.19f}};robe(s,q,4,.66f,t0,1,rgb,0,R*.20f);}
+  {const float q[][2]={{R*.50f,.10f},{R*.44f,.24f},{R*.50f,.42f},{R*.54f,.50f},{R*.42f,.565f},{R*.17f,.60f},{R*.16f,.64f}};robe(s,q,7,.64f,t0,1,rgb,0,-R*.10f);}
+  for(float e:{-1.f,1.f}){s.rod(s.put(e*R*.50f,-R*.08f,t0+.51f*k),s.put(e*R*.62f,R*.08f,t0+.27f*k),R*.12f,rgb,39);if(near_)for(int i=0;i<3;i++)s.rod(s.put(e*R*(.10f+.12f*i),R*(.28f-.05f*i),t0+.20f*k),s.put(-e*R*(.06f+.02f*i),R*(.22f-.03f*i),t0+(.44f+.03f*i)*k),R*.022f,shade(rgb,.8f),39);}
+  s.rod(s.put(R*.62f,R*.06f,t0+.28f*k),s.put(R*.12f,R*.54f,t0+.19f*k),R*.095f,rgb,39);s.rod(s.put(-R*.62f,R*.06f,t0+.28f*k),s.put(-R*.46f,R*.44f,t0+.42f*k),R*.09f,rgb,39);s.rod(s.put(-R*.46f,R*.42f,t0+.40f*k),s.put(-R*.44f,R*.46f,t0+.54f*k),R*.07f,shade(rgb,1.1f),39);
+  {const float r=k*H*.135f;S h=s.beside(0,-R*.06f);const float a=t0+.635f*k,q[][2]={{r*.46f,a},{r*.78f,a+.05f*k},{r*.86f,a+.13f*k},{r*.84f,a+.19f*k}};h.lathe(0,0,n,q,4,rgb);const float c[][2]={{r*.90f,a+.17f*k},{r*.88f,a+.24f*k},{r*.62f,a+.295f*k},{r*.40f,a+.31f*k},{r*.36f,a+.345f*k},{r*.03f,a+.365f*k}};h.lathe(0,0,n,c,6,shade(rgb,.72f));
+   for(float e:{-1.f,1.f}){h.rod(h.put(e*r*.90f,0,a+.15f*k),h.put(e*r*.88f,r*.06f,a+.03f*k),r*.09f,rgb,39);if(near_)h.rod(h.put(e*r*.14f,r*.86f,a+.135f*k),h.put(e*r*.46f,r*.74f,a+.135f*k),r*.03f,shade(rgb,.5f),39);}if(near_){h.rod(h.put(0,r*.88f,a+.14f*k),h.put(0,r*.90f,a+.075f*k),r*.06f,rgb,39);h.rod(h.put(-r*.2f,r*.78f,a+.04f*k),h.put(r*.2f,r*.78f,a+.04f*k),r*.035f,shade(rgb,.6f),39);}}
   break;}
  case Bust:{ // A great head and shoulders of stone, looking out over the river.
-  constexpr uint32_t stone=0xb98f78;const int n=near_?16:10;auto rock=[&](float u,float v,float a,float b,float t0,float t1,float in){ering(s,n,0,0,0,0,0,0,stone);S k=s.beside(u,v);ering(k,n,a,b,a*in,b*in,t0,t1,stone);elid(k,n,a*in,b*in,t1,shade(stone,.9f));};(void)rock;
-  const float q[][4]={{1,1,-1,.10f},{.98f,.96f,.10f,.26f},{.84f,.86f,.26f,.38f},{.52f,.66f,.38f,.44f},{.24f,.42f,.44f,.47f}};for(int i=0;i<4;i++)ering(s,n,w*q[i][0],d*q[i][1],w*q[i+1][0],d*q[i+1][1],i?q[i][2]:low,q[i][3],shade(stone,i&1?1.05f:.95f));
-  ering(s,n,w*.24f,d*.42f,w*.22f,d*.40f,.43f,.56f,stone);{const float c[][3]={{.22f,.40f,.52f},{.29f,.52f,.60f},{.31f,.58f,.70f},{.32f,.62f,.80f}};for(int i=0;i<3;i++)ering(s,n,w*c[i][0],d*c[i][1],w*c[i+1][0],d*c[i+1][1],c[i][2],c[i+1][2],stone);const float h[][3]={{.36f,.66f,.74f},{.40f,.72f,.84f},{.36f,.64f,.93f},{.20f,.38f,.985f},{.02f,.04f,1}};S k=s.beside(0,-d*.08f);for(int i=0;i<4;i++)ering(k,n,w*h[i][0],d*h[i][1],w*h[i+1][0],d*h[i+1][1],h[i][2],h[i+1][2],shade(stone,.72f));}
-  s.rod(s.put(0,d*.60f,.74f),s.put(0,d*.70f,.66f),w*.035f,stone,39);for(float e:{-1.f,1.f}){s.rod(s.put(e*w*.07f,d*.62f,.755f),s.put(e*w*.20f,d*.54f,.755f),w*.018f,shade(stone,.55f),39);s.rod(s.put(e*w*.16f,d*.80f,.24f),s.put(e*w*.06f,d*.52f,.46f),w*.05f,shade(stone,1.1f),39);}s.rod(s.put(-w*.08f,d*.57f,.615f),s.put(w*.08f,d*.57f,.615f),w*.014f,shade(stone,.6f),39);break;}
+  constexpr uint32_t stone=0xb98f78;const int n=near_?16:10;const float r=H*.27f;
+  const float q[][4]={{1,1,-1,.10f},{.96f,.94f,.10f,.24f},{.80f,.80f,.24f,.34f},{.44f,.56f,.34f,.40f},{.18f,.34f,.40f,.42f}};for(int i=0;i<4;i++)ering(s,n,w*q[i][0],d*q[i][1],w*q[i+1][0],d*q[i+1][1],i?q[i][2]:low,q[i][3],shade(stone,i&1?1.05f:.95f));
+  const float c[][2]={{r*.52f,.38f},{r*.54f,.48f},{r*.70f,.50f},{r*.88f,.60f},{r*.92f,.74f},{r*.90f,.84f}};s.lathe(0,0,n,c,6,stone);const float h[][2]={{r*.94f,.62f},{r*1.02f,.74f},{r*1.06f,.84f},{r*.96f,.92f},{r*.62f,.98f},{r*.05f,1}};{S k=s.beside(0,-r*.16f);k.lathe(0,0,n,h,6,shade(stone,.66f));}
+  s.rod(s.put(0,r*.90f,.75f),s.put(0,r*1.04f,.65f),r*.11f,stone,39);s.rod(s.put(-r*.26f,r*.82f,.585f),s.put(r*.26f,r*.82f,.585f),r*.05f,shade(stone,.6f),39);for(float e:{-1.f,1.f}){s.rod(s.put(e*r*.20f,r*.90f,.755f),s.put(e*r*.58f,r*.72f,.76f),r*.06f,shade(stone,.5f),39);s.rod(s.put(e*w*.16f,d*.80f,.24f),s.put(e*w*.05f,r*.55f,.43f),w*.04f,shade(stone,1.1f),39);}break;}
  case Hanging:case Dangling:{ // Wooden halls on stilts against a wall of rock.
   constexpr uint32_t rock=0x8f7b62;const int n=near_?9:5;for(int i=0;i<n;i++){const float u=w*(2*(i+.5f)/n-1),r=rough(i*7,3),q=rough(i*3,11);s.block(u,-d*(.62f-.10f*r),w*1.12f/n,d*(.36f+.10f*r),w*.98f/n,d*(.26f+.10f*q),low,.80f+.20f*(i==n/2?1:q),shade(rock,.88f+.2f*r),39,0x6f7a50);}
   const bool tiers=kind==Dangling;const int m_=tiers?(near_?7:5):3;
@@ -296,12 +304,12 @@ inline bool shape(int kind,Painter& p,float x,float z,float turn,float w,float d
   auto in=[&](float a){if(!coin)return hole;const float c=std::max(std::abs(std::sin(a)),std::abs(std::cos(a)));return hole/c*.85f;};const uint32_t rgb=coin?0x9fb6bf:0xc8a660;
   for(int i=0;i<n;i++){const float a=6.2831853f*i/n,b=6.2831853f*(i+1)/n;s.face(pt(a,1,1),pt(b,1,1),pt(b,1,-1),pt(a,1,-1),shade(rgb,.9f),39);
    auto ring=[&](float ra,float rb,float Ra,float Rb,uint32_t c,uint32_t k){ // Front and back, inner radius first.
-    s.face(pt(b,rb,1),pt(a,ra,1),pt(a,Ra,1),pt(b,Rb,1),c,k);s.face(pt(a,ra,-1),pt(b,rb,-1),pt(b,Rb,-1),pt(a,Ra,-1),c,k);};
+    s.face(pt(a,ra,1),pt(b,rb,1),pt(b,Rb,1),pt(a,Ra,1),c,k);s.face(pt(b,rb,-1),pt(a,ra,-1),pt(a,Ra,-1),pt(b,Rb,-1),c,k);};
    ring(in(a),in(b),.62f,.62f,rgb,39);ring(.62f,.62f,.66f,.66f,0xffd890,3);ring(.66f,.66f,1,1,i%2?rgb:shade(rgb,1.12f),39);
    s.face(pt(b,in(b),1),pt(a,in(a),1),pt(a,in(a),-1),pt(b,in(b),-1),shade(rgb,.6f),39);}
-  s.block(0,0,w*.60f,d*.99f,w*.52f,d*.99f,low,.10f,shade(rgb,.8f),39);if(near_&&!coin)for(float q:{.44f,.53f,.75f,.84f,.93f})for(int i=0;i<n;i++)for(float v:{-1.015f,1.015f})s.rod(pt(6.2831853f*i/n,q,v),pt(6.2831853f*(i+1)/n,q,v),m*.035f,0x8a6a34,39);break;}
+  s.block(0,0,w*.60f,d*.99f,w*.52f,d*.99f,low,.10f,shade(rgb,.8f),39);if(near_&&!coin)for(float q:{.48f,.80f,.92f})for(int i=0;i<n;i++)for(float v:{-1.015f,1.015f})s.rod(pt(6.2831853f*i/n,q,v),pt(6.2831853f*(i+1)/n,q,v),m*.035f,0x8a6a34,39);break;}
  case Tulou:{ // A round house of earth, open in the middle.
-  const int n=near_?32:14;constexpr uint32_t earth=0xc2a276,tile=0x4a4844;s.drum(n,w*.93f,w*.90f,low,.72f,earth,39);s.drum(n,w*1.0f,w*.80f,.66f,.985f,tile,39);s.drum(n,w*.80f,w*.60f,.985f,.68f,tile,39);s.drum(n,w*.66f,w*.66f,low,.72f,0x6a4630,39);for(int i=0;i<n;i++){const float a=6.2831853f*i/n,b=6.2831853f*(i+1)/n;s.face(s.at(w*.655f,b,0),s.at(w*.655f,a,0),s.at(w*.655f,a,.70f),s.at(w*.655f,b,.70f),0x7a5236,39);p.tri(s.at(0,0,.01f),s.at(w*.66f,a,.01f),s.at(w*.66f,b,.01f),0x9a9286,0,0,1,0);if(near_)for(float t:{.40f,.56f}){const float m_=.5f*(a+b),q=.12f*(b-a);s.face(s.at(w*.925f,m_-q,t),s.at(w*.925f,m_+q,t),s.at(w*.92f,m_+q,t+.06f),s.at(w*.92f,m_-q,t+.06f),(i*7)%5?Dark:Lamp,(i*7)%5?0:3);}}
+  const int n=near_?32:14;constexpr uint32_t earth=0xc2a276,tile=0x4a4844;s.drum(n,w*.93f,w*.90f,low,.72f,earth,39);s.drum(n,w*1.0f,w*.80f,.66f,.985f,tile,39);s.drum(n,w*.80f,w*.60f,.985f,.68f,tile,39);s.drum(n,w*.66f,w*.66f,low,.72f,0x6a4630,39);for(int i=0;i<n;i++){const float a=6.2831853f*i/n,b=6.2831853f*(i+1)/n;s.face(s.at(w*.655f,b,0),s.at(w*.655f,a,0),s.at(w*.655f,a,.70f),s.at(w*.655f,b,.70f),0x7a5236,39);T(s,s.at(0,0,.01f),s.at(w*.66f,a,.01f),s.at(w*.66f,b,.01f),0x9a9286,0,0,1,0);if(near_)for(float t:{.40f,.56f}){const float m_=.5f*(a+b),q=.12f*(b-a);s.face(s.at(w*.925f,m_-q,t),s.at(w*.925f,m_+q,t),s.at(w*.92f,m_+q,t+.06f),s.at(w*.92f,m_-q,t+.06f),(i*7)%5?Dark:Lamp,(i*7)%5?0:3);}}
   arch(s,0,w*.932f,w*.07f,0,.26f,Dark);for(float r:{.42f}){s.drum(n/2,w*r,w*r,0,.24f,0x8a5a3a,39);s.drum(n/2,w*(r+.05f),w*(r-.08f),.22f,.36f,tile,39);s.drum(n/2,w*(r-.08f),w*(r-.2f),.36f,.24f,tile,39);}s.block(0,0,w*.12f,w*.12f,w*.12f,w*.12f,0,.26f,0x9a4a30,39);s.hip(0,0,w*.19f,w*.17f,w*.08f,0,.26f,.44f,.01f,tile);break;}
  case Egg:{ // A shell of titanium, a curtain of glass drawn open along its middle.
   const int n=near_?36:16,l=near_?9:4;ering(s,n,w,d,w,d,low,.0f,0x8a9298);auto pt=[&](float a,float q){const float c=std::pow(std::cos(q),.80f);return ell(s,a,w*c,d*c,std::sin(q));};
@@ -312,7 +320,7 @@ inline bool shape(int kind,Painter& p,float x,float z,float turn,float w,float d
  case Shells:{ // The opera of Zhuhai: a large and a small shell, upright, back to back.
   const int n=near_?18:9,l=near_?6:3;base(w*.96f,d*.94f,.10f,0xb9bdbf);for(int k=0;k<2;k++){const float R=k?.56f:.88f,u0=k?w*.40f:-w*.20f,v0=k?d*.34f:-d*.20f,cy=.10f+.43f*R,bow=d*(k?.34f:.48f);
    auto pt=[&](float a,float r,float o){const float c=1-r*r;return s.put(u0+std::sin(a)*w*.78f*R*r,v0+(k?-1:1)*0.f+bow*(c*.9f+o)*(k?1.f:1.f),std::max(.02f,cy+std::cos(a)*.52f*R*r));};
-   for(int j=0;j<l;j++)for(int i=0;i<n;i++){const float a=6.2831853f*i/n,b=6.2831853f*(i+1)/n,r0=float(j)/l,r1=float(j+1)/l;s.face(pt(b,r0,0),pt(a,r0,0),pt(a,r1,0),pt(b,r1,0),i&1?0xe6e8e6:0xd2d8d8,39);s.face(pt(a,r0,-.12f),pt(b,r0,-.12f),pt(b,r1,-.12f),pt(a,r1,-.12f),i&1?0xb9c4c8:0xa9b6bc,39);if(j+1==l)s.face(pt(b,1,0),pt(a,1,0),pt(a,1,-.12f),pt(b,1,-.12f),0xfff0d8,3);}}
+   for(int j=0;j<l;j++)for(int i=0;i<n;i++){const float a=6.2831853f*i/n,b=6.2831853f*(i+1)/n,r0=float(j)/l,r1=float(j+1)/l;s.face(pt(a,r0,0),pt(b,r0,0),pt(b,r1,0),pt(a,r1,0),i&1?0xe6e8e6:0xd2d8d8,39);s.face(pt(b,r0,-.12f),pt(a,r0,-.12f),pt(a,r1,-.12f),pt(b,r1,-.12f),i&1?0xb9c4c8:0xa9b6bc,39);if(j+1==l)s.face(pt(b,1,0),pt(a,1,0),pt(a,1,-.12f),pt(b,1,-.12f),0xfff0d8,3);}}
   break;}
  case Crown:{ // The China Pavilion: beams of red, each ring wider than the one below, upon four legs.
   constexpr uint32_t red=0xb02a20;base(w*.62f,d*.62f,.10f,0xb9b2a6);for(float a:{-1.f,1.f})for(float b:{-1.f,1.f})s.block(a*w*.34f,b*d*.34f,w*.12f,d*.12f,w*.12f,d*.12f,.0f,.48f,shade(red,.85f),39);s.block(0,0,w*.46f,d*.46f,w*.46f,d*.46f,.42f,.47f,shade(red,.7f),39);s.face(s.put(-w*.46f,-d*.46f,.42f),s.put(w*.46f,-d*.46f,.42f),s.put(w*.46f,d*.46f,.42f),s.put(-w*.46f,d*.46f,.42f),0x5a1a14);
@@ -336,12 +344,12 @@ inline bool shape(int kind,Painter& p,float x,float z,float turn,float w,float d
  case Clock:{ // A square tower with a clock on every side.
   const uint32_t stone=tall>60?0xb0a899:0xb07a5c,trim=0xded6c4;s.block(0,0,w,d,w,d,low,.34f,stone,39,0x8a847a);s.block(0,0,w*1.03f,d*1.03f,w*1.03f,d*1.03f,.325f,.345f,trim,39);
   const float a=m*.62f;s.walls(4,a,a*.97f,.34f,.74f,stone);s.walls(4,a*1.07f,a*1.07f,.735f,.755f,trim);s.top(4,a*1.07f,.755f,trim);s.walls(4,a*.74f,a*.70f,.755f,.86f,stone);s.walls(4,a*.80f,a*.80f,.855f,.87f,trim);s.top(4,a*.8f,.87f,trim);s.eave(4,a*.74f,a*.06f,.87f,.965f,0,0x4f7a68);s.rod(s.at(0,0,.955f),s.at(0,0,1),a*.05f,Gold,39);
-  for(int i=0;i<4;i++){S k=s;k.turn+=1.5707963f*i;const float r=std::min(a*.55f,H*.065f),v=a*.99f+.1f;const int n=near_?16:8;for(int j=0;j<n;j++){const float q=6.2831853f*j/n,q1=6.2831853f*(j+1)/n;p.tri(k.put(0,v,.66f),k.put(std::sin(q1)*r,v,.66f+std::cos(q1)*r/H),k.put(std::sin(q)*r,v,.66f+std::cos(q)*r/H),0xfff1d6,3,std::sin(k.turn),0,std::cos(k.turn));}
+  for(int i=0;i<4;i++){S k=s;k.turn+=1.5707963f*i;const float r=std::min(a*.55f,H*.065f),v=a*.99f+.1f;const int n=near_?16:8;for(int j=0;j<n;j++){const float q=6.2831853f*j/n,q1=6.2831853f*(j+1)/n;T(s,k.put(0,v,.66f),k.put(std::sin(q1)*r,v,.66f+std::cos(q1)*r/H),k.put(std::sin(q)*r,v,.66f+std::cos(q)*r/H),0xfff1d6,3,std::sin(k.turn),0,std::cos(k.turn));}
    k.rod(k.put(0,v+.1f,.66f),k.put(r*.45f,v+.1f,.66f+r*.25f/H),r*.045f,0x1a1a1a);k.rod(k.put(0,v+.1f,.66f),k.put(-r*.15f,v+.1f,.66f+r*.78f/H),r*.035f,0x1a1a1a);arch(k,0,a*.725f,a*.26f,.77f,.845f,Dark);if(near_)for(float e:{-.5f,0.f,.5f}){arch(k,e*a,a*.995f,a*.13f,.40f,.52f,0x3a4650);arch(k,e*a*1.3f,(i&1?w:d)*1.004f,a*.20f,.06f,.24f,i==0&&e==0?Dark:0x3a4650);}}
   break;}
  case Whirl:{ // May Wind: rings of red steel, turned against each other like a gust.
   const int n=near_?28:14;s.drum(20,w*.9f,w*.9f,low,.02f,0xb5b2aa,39);s.lid(20,w*.9f,.02f,0xa5a29a);constexpr float q[][3]={{.44f,.05f,.10f},{.62f,.14f,.20f},{.78f,.24f,.31f},{.92f,.35f,.43f},{1,.47f,.55f},{.96f,.59f,.67f},{.84f,.70f,.78f},{.64f,.81f,.88f},{.40f,.91f,.97f}};
-  int k=0;for(const auto& o:q){const float tilt=.05f*((k&1)?1:-1),off=w*.10f*((k&1)?1:-1)*(1-o[0]*.8f);k++;for(int i=0;i<n;i++){const float a=6.2831853f*i/n,b=6.2831853f*(i+1)/n;auto pt=[&](float g,float t){return s.put(off+std::sin(g)*w*o[0]*.98f,std::cos(g)*w*o[0]*.98f,std::min(1.f,t+tilt*std::sin(g+.6f*k)*.5f+.02f));};s.face(pt(a,o[1]),pt(b,o[1]),pt(b,o[2]),pt(a,o[2]),i&1?0xd0281c:0xb82018,39);s.face(pt(b,o[1]),pt(a,o[1]),pt(a,o[2]),pt(b,o[2]),0x9a1a14,39);}}
+  int k=0;for(const auto& o:q){const float tilt=.05f*((k&1)?1:-1),off=w*.10f*((k&1)?1:-1)*(1-o[0]*.8f);k++;for(int i=0;i<n;i++){const float a=6.2831853f*i/n,b=6.2831853f*(i+1)/n;auto pt=[&](float g,float t){return s.put(off+std::sin(g)*w*o[0]*.98f,std::cos(g)*w*o[0]*.98f,std::min(1.f,t+tilt*std::sin(g+.6f*k)*.5f+.02f));};s.face(pt(a,o[1]),pt(b,o[1]),pt(b,o[2]),pt(a,o[2]),i&1?0xd0281c:0xb82018,39);{const P3 c=s.put(off,0,0);auto in=[&](P3 g){g.x=c.x+(g.x-c.x)*.96f;g.z=c.z+(g.z-c.z)*.96f;return g;};s.face(in(pt(b,o[1])),in(pt(a,o[1])),in(pt(a,o[2])),in(pt(b,o[2])),0x9a1a14,39);}}}
   s.drum(8,w*.10f,w*.05f,0,.96f,0xb82018,39);break;}
  case Wok:{ // The tower on Victoria Peak: a bowl held up by two walls.
   for(float e:{-1.f,1.f})s.block(e*w*.42f,0,w*.12f,d*.86f,w*.12f,d*.80f,low,.60f,0xc2c7ca,39);s.block(0,0,w*.60f,d*.80f,w*.60f,d*.80f,low,.34f,0x8fa4b0,35);const int n=near_?16:8;auto y=[&](float k){return .98f-.40f*(1-k*k)*1.f-.0f;};
@@ -356,7 +364,7 @@ inline bool shape(int kind,Painter& p,float x,float z,float turn,float w,float d
  case Vault:{ // The hall over the terracotta army: one great barrel.
   const int n=near_?14:7;constexpr float eave=.34f;base(w,d,eave,0xc8bda6);auto pt=[&](int i,float v){const float a=3.1415927f*i/n;return s.put(-std::cos(a)*w*.985f,v,eave+.62f*std::sin(a));};const int parts=near_?8:3;
   for(int j=0;j<parts;j++)for(int i=0;i<n;i++){const float v0=d*(1-2.f*j/parts)*.985f,v1=d*(1-2.f*(j+1)/parts)*.985f;s.face(pt(i,v0),pt(i+1,v0),pt(i+1,v1),pt(i,v1),(i+j)&1?0x9db0a4:0x93a69a,39);}
-  bothWays(s,[&]{for(int i=0;i<n;i++)p.tri(s.put(0,d*.985f,eave),pt(i+1,d*.985f),pt(i,d*.985f),0x9fb4c0,39,std::sin(s.turn),0,std::cos(s.turn));s.block(0,d*.95f,w*.52f,d*.045f,w*.52f,d*.045f,low,.62f,0xc8bda6,39);for(int i=-2;i<=2;i++)arch(s,i*w*.19f,d*.996f,w*.065f,0,.40f,0x3a342c);s.face(s.put(-w*.40f,d*.997f,.47f),s.put(w*.40f,d*.997f,.47f),s.put(w*.40f,d*.997f,.57f),s.put(-w*.40f,d*.997f,.57f),0x7a2a20,39);});
+  bothWays(s,[&]{for(int i=0;i<n;i++)T(s,s.put(0,d*.985f,eave),pt(i+1,d*.985f),pt(i,d*.985f),0x9fb4c0,39,std::sin(s.turn),0,std::cos(s.turn));s.block(0,d*.95f,w*.52f,d*.045f,w*.52f,d*.045f,low,.62f,0xc8bda6,39);for(int i=-2;i<=2;i++)arch(s,i*w*.19f,d*.996f,w*.065f,0,.40f,0x3a342c);s.face(s.put(-w*.40f,d*.997f,.47f),s.put(w*.40f,d*.997f,.47f),s.put(w*.40f,d*.997f,.57f),s.put(-w*.40f,d*.997f,.57f),0x7a2a20,39);});
   s.rod(s.put(0,-d*.9f,.955f),s.put(0,d*.9f,.955f),w*.03f,0xb4c4ba,39);s.block(0,0,w*.03f,w*.03f,w*.03f,w*.03f,.96f,1,0xb4c4ba,39);break;}
  default:return false;
  }

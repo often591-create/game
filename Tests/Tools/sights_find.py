@@ -39,7 +39,7 @@ rows=[];log=[];left=[]
 for line in open(src,encoding='utf-8'):
     line=line.rstrip('\n')
     if not line or line[0]=='#':continue
-    name,asks,must,prov,kind,w,d,h,clear,front=line.split('|');w,d,h,clear,front=map(float,(w,d,h,clear,front))
+    name,asks,must,prov,kind,w,d,h,clear,front=line.split('|');keep='!' in h;h=h.rstrip('!');w,d,h,clear,front=map(float,(w,d,h,clear,front))
     if ONLY and name not in ONLY:continue
     found=None
     for n,words in enumerate(asks.split(';')):
@@ -75,9 +75,9 @@ for line in open(src,encoding='utf-8'):
             lon,lat=b[1],b[2]
     else:note.append('a point')
     k=int(kind)
-    if k<=20 and k!=19:w=d=(w+d)/2
+    if k<=20 and k!=19 or k in (26,27,28,29,36,40,44,50,55,60,102,111):w=d=(w+d)/2 # These are as deep as wide.
     t=number(tags.get('height'))
-    if t and .6<t/h<1.6:
+    if t and .6<t/h<1.6 and not keep:
         if abs(t/h-1)>.12:note.append(f'height {h:.0f} in the list, {t:.0f} on the map')
         h=t
     elif t:note.append(f'height {t} on the map not believed')
