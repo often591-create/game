@@ -44,7 +44,7 @@ CITIES={
  'hangzhou':dict(at=(120.1551,30.2600),box=(-5500,7500,-5000,4500),low=160,woods=False,
   towers=[(-970,-2895,32,22,72,13,None)]), # By West Lake.
  'osaka':dict(at=(135.5013,34.6687),box=(-6000,5000,-4500,5000),low=200,woods=False,
-  towers=[(459,-1792,12,10,108,1,None,74),(1117,-2516,45,25,300,18,80,-13),(2248,2070,30,17,58,16,None,85)]), # Dotonbori.
+  towers=[(470,-1799,12,8,108,1,None,74),(1117,-2516,45,25,300,18,80,-13),(2248,2070,30,17,58,16,None,85)]), # Dotonbori. The first stands over a street in truth, here beside it.
  'busan':dict(at=(129.0590,35.1580),box=(-5000,10000,-7000,3500),low=120,woods=False,
   towers=[(-2436,-6287,24,9,120,20,None,27)]), # Seomyeon.
  'tainan':dict(at=(120.2050,23.0010),box=(-5000,5500,-5500,4500),low=120),
