@@ -186,6 +186,8 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
   constexpr float Land=18000.f; // So far that numbers stay exact.
   X=std::clamp(X,double(c.x0-Land),double(c.X1()+Land));Z=std::clamp(Z,double(c.z0-Land),double(c.Z1()+Land));
   float mean,grade,tilt;const bool onRoad=wheels(X,Z,mean,grade,tilt);
+  // Skimming the water into its bank is a landing.
+  if(gliding&&dry<1.5f&&mean-alt>.7f&&mean-alt<3.f){gliding=airborne=false;fall=surge=airTime=clear=0;settled=0;}
   if(gliding&&mean-alt>.7f){
    // Into a hillside: as solid as a house.
    if(body.pace()>3.f)knock(std::min(12.f,body.pace()*.5f),f,g);
@@ -259,7 +261,7 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
     const float along=sat(grade*body.u,-24.f,24.f),meet=along-fall;
     if(meet>2.f){hops++;hop=std::min(1.f,meet/9.f);}
     if(soaked&&fall<-(gliding?6.f:2.f)){body.u*=.45f;}
-    else if(meet>(gliding?17.f:9.f))knock(std::min(12.f,meet*.6f),0,0);
+    else if(meet>(gliding?17.f:9.f)&&(gliding||dry>1.5f))knock(std::min(12.f,meet*.6f),0,0);
     if(gliding)settled=0;
     alt=mean;airborne=gliding=false;airTime=clear=0;fall=along;
    }

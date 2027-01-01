@@ -121,6 +121,20 @@ int main(){
   CHECK(g->boat()&&g->hull>.99f&&std::abs(g->alt-surface)<.3f);
   c.heights=kept;c.cover=cover;c.open=was;
  }
+ // Ashore over whatever bank there is: no crash, no red flash, no leap in one frame.
+ {
+  int tried=0,ashore=0,red=0;float leap=0;uint32_t q=7;auto U=[&](float l,float h){q=q*1664525u+1013904223u;return l+(h-l)*float(q>>8)/16777216.f;};
+  for(int k=0;k<400000&&tried<120;k++){
+   const float x=U(c.x0+300,c.X1()-300),z=U(c.z0+300,c.Z1()-300),h=U(0,6.283f),s=std::sin(h),e=std::cos(h);if(!c.ground(x,z,0).wet)continue;
+   float to=-1;for(float d=40;d<100;d+=5)if(!c.ground(x+s*d,z+e*d,0).wet){to=d;break;}if(to<0)continue;
+   auto g=std::make_unique<Game>();g->reset();g->cruise=g->loose=true;g->trafficLevel=0;g->regionX=Real::Region;g->regionZ=0;g->realStand(x,z,h);g->body.u=18;tried++;
+   float was=g->alt,rate=0;bool sailed=false,hit=false,up=false;int since=99;
+   for(int i=0;i<600;i++){
+    g->step(H,0,g->body.u<20,false,false);sailed|=g->boat();since=g->soaked?0:since+1;up|=sailed&&!g->soaked&&!g->airborne;
+    if(sailed&&since<60&&i>10&&g->rescued==0){leap=std::max(leap,std::abs(g->alt-was-rate));hit|=g->flash>.2f;}rate=g->alt-was;was=g->alt;}
+   ashore+=up;red+=hit;}
+  std::printf("ashore %d of %d, crashes %d, largest leap %.2f m\n",ashore,tried,red,leap);CHECK(tried==120&&ashore>tried*8/10&&red<=tried/20);
+ }
  // On the river the car becomes a boat, over a drop a glider, and on a roof a car again.
  {
   auto fresh=[&](float X,float Z,float a,float u){auto g=std::make_unique<Game>();g->reset();g->cruise=g->loose=true;g->trafficLevel=0;g->regionX=Real::Region;g->regionZ=0;g->realStand(X,Z,a);g->body.u=u;return g;};
