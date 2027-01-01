@@ -20,6 +20,8 @@ public class Main extends Activity implements SurfaceHolder.Callback {
  static native long create(Surface surface,AssetManager assets,String pipelineStore,int renderHeight);
  // A new visit starts at the title drive. Surface changes keep the current one.
  static native void forget();
+ // Why the picture stopped last; over: it runs again.
+ static native String trouble(boolean over);
  // The city the next trip into a real one goes to; 0 is Chongqing, which is in the app.
  static native void town(int id,byte[] city,byte[] rail,float[] places);
  // As the native side has it: kept as long as the process.
@@ -356,7 +358,7 @@ static native void leave(boolean on);
       townSize(region[0]==RealMap.REGION);
       boost.frame(now,cap,status[WAIT_MS],status[WAIT_MS+1],status[WAIT_MS+3]);
       // Only consecutive failures mean the device cannot continue.
-      if(++good==300)failures=0;
+      if(++good==300){if(failures>0){final String why=trouble(true);hud.post(()->hud.message("已用簡化畫面繼續  ·  原因 "+why));}failures=0;}
       measuring=status[14]==1;
       // Several seconds of driving below 48 frames: a smaller scene. The last
       // step is only for when even that stays slow.
@@ -407,7 +409,14 @@ static native void leave(boolean on);
       }
      }
     }finally{measuring=false;destroy(p);}
-    if(++failures>=3&&running){error="畫面初始化失敗";hud.postInvalidate();break;}
+    if(!running)break;
+    // First again as it was, then twice without rays, then from the title, and
+    // only then the end. Always with the reason, so that it can be mended.
+    final String why=trouble(false);failures++;
+    if(failures==4){
+     forget();townNow=0;getSharedPreferences("drive",0).edit().putInt("town",0).apply();
+     hud.post(()->{hold();hud.fromDrive=hud.navigating=false;hud.intro=true;hud.consumed=true;hud.message("這個地方畫不出來，先回主畫面  ·  原因 "+why);});
+    }else if(failures>=6){error="畫面初始化失敗\n"+why;hud.postInvalidate();break;}
    }
    boost.end();
   },"Neon.Vulkan");renderThread.start();
@@ -2048,7 +2057,8 @@ static native void leave(boolean on);
    c.save();c.translate(offsetX,offsetY);c.scale(k,k);
    if(!error.isEmpty()||s[11]<=0){
     c.drawColor(dark);type(c,"NEON  /  DRIVE",W/2,H/2-10,27,cyan,bold,Paint.Align.CENTER);
-    text(c,error.isEmpty()?"正在載入周圍街區":error,W/2,H/2+24,14,white,false,true);
+    if(error.isEmpty())text(c,"正在載入周圍街區",W/2,H/2+24,14,white,false,true);
+    else{int line=0;for(String part:error.split("\n"))text(c,part,W/2,H/2+24+18*line++,line==1?14:10,white,false,true);}
    }else if(visitSlot>=0){
     c.drawColor(0xbd091526);text(c,"前往"+place(selected)+"  ·  "+PERIODS_PHOTO[visitSlot/8],W/2,H/2,18,cyan,true,true);
    }else if(events.open)events.draw(c,W,H);

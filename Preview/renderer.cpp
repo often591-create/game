@@ -2373,6 +2373,9 @@ static Renderer::Session session;
 // A new visit discards what an earlier process saved. A visit that Android
 // restores does not call forget(), so it may continue from the file.
 static bool forgotten=false;
+// Why drawing stopped last, for the display, and how often in a row. After the
+// second time this process goes on without rays: a plainer picture beats none.
+static std::string trouble;static int stumbles=0;static bool plain=false;
 static std::string sessionFile;
 extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_plan(JNIEnv* e,jclass,jlong rx,jlong rz,jintArray layout){
  static_assert(tw_neondrive_Main_PLAN_SITES==25+20*20);
@@ -2406,7 +2409,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_tw_neondrive_Main_create(JNIEnv* e,jclas
   auto r=new Renderer();
   r->cachePath=path;r->renderHeight=renderHeight;
   try{
-   r->init(ANativeWindow_fromSurface(e,surface),AAssetManager_fromJava(e,assets),attempt==0);
+   r->init(ANativeWindow_fromSurface(e,surface),AAssetManager_fromJava(e,assets),attempt==0&&!plain);
    if(!path.empty()){
     sessionFile=path+".session";
     Renderer::Saved saved;
@@ -2427,7 +2430,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_tw_neondrive_Main_create(JNIEnv* e,jclas
    if(r->sim.real()&&!r->openCity())r->sim.reset();
    return (jlong)r;
   }catch(const std::exception& ex){
-   __android_log_print(ANDROID_LOG_ERROR,"NeonDrive","%s",ex.what());bool retry=r->rt&&!leaving;
+   trouble=std::string("start: ")+ex.what();__android_log_print(ANDROID_LOG_ERROR,"NeonDrive","%s",ex.what());bool retry=r->rt&&!leaving;
    delete r;if(!retry)break;
   }
  }
@@ -2503,7 +2506,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_tw_neondrive_Main_step(JNIEnv* e,jcla
   e->SetFloatArrayRegion(arr,0,tw_neondrive_Main_METRICS,stats);e->SetLongArrayRegion(region,0,2,coords);
   return true;
  }
- catch(const std::exception& ex){__android_log_print(ANDROID_LOG_ERROR,"NeonDrive","%s",ex.what());return false;}
+ catch(const std::exception& ex){trouble=ex.what();if(++stumbles>=2)plain=true;__android_log_print(ANDROID_LOG_ERROR,"NeonDrive","%s",ex.what());return false;}
 }
 extern "C" JNIEXPORT jboolean JNICALL Java_tw_neondrive_Main_loadRoute(JNIEnv* e,jclass,jlong p,jfloatArray pairs,jint theme){
  if(!p||!pairs)return false;
@@ -2549,4 +2552,6 @@ extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_destroy(JNIEnv*,jclass,
  }
  delete r;
 }
+// The reason for the last failure, or an empty text. Asking is taken as all being well again.
+extern "C" JNIEXPORT jstring JNICALL Java_tw_neondrive_Main_trouble(JNIEnv* e,jclass,jboolean over){if(over)stumbles=0;return e->NewStringUTF((trouble+(plain?" [plain]":"")).c_str());}
 extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_forget(JNIEnv*,jclass){session.valid=false;forgotten=true;}

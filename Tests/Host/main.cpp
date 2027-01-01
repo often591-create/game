@@ -104,6 +104,10 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
    Renderer::pack=std::move(pack);Renderer::townWanted=1;
   }
   R->render(0,extra,d==6?tw_neondrive_Main_CHONGQING+(getenv("PLACE")?atoi(getenv("PLACE")):0):tw_neondrive_Main_DESTINATION+d,st,0,0,0,2.2f,1);if(h>=0)R->render(0,extra,10+h,st,0,0,0,2.2f,1);R->weather=w;R->wetness.settle(w,R->skyTime,ND::TrafficClock::daylight(R->sim.hour));
+  // HOMEWARD=<frames>: from there over to Chongqing, every place in turn, as the map page does it.
+  if(getenv("HOMEWARD")){const int f=atoi(getenv("HOMEWARD"));try{for(int i=0;i<f;i++){R->render(0,extra,0,st,0,0,0,2.2f,1);FakeClock::t+=33333333;}printf("away: city %d\n",ND::Real::city().id);
+    for(int q=0;q<4;q++){Renderer::townWanted=0;for(int i=0;i<f;i++){R->render(0,extra,i?0:tw_neondrive_Main_CHONGQING+q,st,0,0,0,2.2f,1);FakeClock::t+=33333333;}printf("place %d fine at %.0f %.0f, city %d, far %zu\n",q,R->sim.x,R->sim.z,ND::Real::city().id,ND::Real::skyline().verts.size());fflush(stdout);}
+   }catch(const std::exception& e){printf("STOPPED: %s\n",e.what());fflush(stdout);std::_Exit(3);}return 0;}
   if(getenv("SOAK"))R->wetness.soak=atof(getenv("SOAK"));if(getenv("FILL"))R->wetness.fill=atof(getenv("FILL"));
   if(getenv("CLOCK"))R->peopleClock=atof(getenv("CLOCK"));
   const long long tick=getenv("TICK")?atoll(getenv("TICK")):16666667;

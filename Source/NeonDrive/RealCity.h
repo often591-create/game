@@ -26,7 +26,7 @@ struct Seg {int edge,k;};          // Points k and k+1 of an edge.
 struct Wall {float x0,z0,x1,z1,low,high;}; // Solid from low to high.
 struct Arm {int edge;bool out;};   // An edge at a node, leaving along it or not.
 
-inline float rough(int i,int j){uint32_t h=uint32_t(i*73856093)^uint32_t(j*19349663);h*=2654435761u;h^=h>>15;return float(h>>8&0xffff)/65535.f;}
+inline float rough(int i,int j){uint32_t h=uint32_t(i)*73856093u^uint32_t(j)*19349663u;h*=2654435761u;h^=h>>15;return float(h>>8&0xffff)/65535.f;}
 struct Ground {float y=0,nx=0,ny=1,nz=0;int edge=-1,k=0;float t=0,lateral=0;bool wet=false;};
 
 // Where one can start: x, z, heading, hour, and whether it is off the road.

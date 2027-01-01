@@ -2,7 +2,11 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 1.1（草稿，尚未發布）
+## 原生 Vulkan 1.11（草稿，尚未發布）
+
+- 進城失敗（畫面初始化失敗）時不再卡死：先改用簡化畫面，仍不行就回主畫面，並顯示原因。
+
+## 原生 Vulkan 1.1
 
 - 遊戲中按地圖直接打開全國地圖：標出車的位置，可拖曳、雙指縮放；沒有網路也看得到輪廓和城市名。
 - 水岸重做：平滑的岸線、斜坡、泥沙帶和泡沫；水面不再有方格紋。
