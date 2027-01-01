@@ -377,7 +377,7 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
    if(r.kind==5&&rng.next()<.8f)continue;
    Entity n;n.type=0;n.edge=s.edge;n.back=!r.oneway()&&rng.next()<.5f;n.pace=.82f+.36f*rng.next();n.target=rng.next();
    const auto p=c.at(r,s.k);float run=0;for(int k=0;k<s.k;k++)run+=std::hypot(c.at(r,k+1).x-c.at(r,k).x,c.at(r,k+1).z-c.at(r,k).z);
-   n.along=n.back?realLength(s.edge)-run:run;n.lane=realLane(r,n.target);n.speed=realPace(r)*n.pace;(void)p;
+   n.along=n.back?realLength(s.edge)-run:run;n.lane=realLane(r,n.target);n.lane=yieldLane(n);n.speed=realPace(r)*n.pace;(void)p;
    realPut(n);
    if(std::hypot(n.x-x,n.z-z)<near*.8f)continue;
    bool clear=true;for(int i=0;i<slots;i++)if(&cars[i]!=&e&&!cars[i].type&&std::abs(cars[i].y-n.y)<3&&std::hypot(cars[i].x-n.x,cars[i].z-n.z)<9)clear=false;
@@ -428,7 +428,7 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
     for(int j=0;j<slots;j++)if(j!=i&&!cars[j].type)see(cars[j].x,cars[j].y,cars[j].z,cars[j].speed,cars[j].dir,false);
     if(!ghost)see(x,alt,z,body.pace(),heading,true);
     // To the autopilot the others give way where the streets cross.
-    if(!ghost&&automatic&&std::abs(alt-e.y)<3.f&&std::abs(std::cos(heading-e.dir))<.92f){const float rx=x-e.x,rz=z-e.z,on=rx*u+rz*v;if(on>1.f&&on<26.f&&std::abs(rx*v-rz*u)<4.f+.55f*body.pace())limit=std::min(limit,std::max(0.f,on-8.5f)*.6f);}
+    if(!ghost&&automatic&&std::abs(alt-e.y)<3.f&&std::abs(std::cos(heading-e.dir))<.92f){const float rx=x-e.x,rz=z-e.z,on=rx*u+rz*v;if(on>1.f&&on<26.f+.2f*body.pace()&&std::abs(rx*v-rz*u)<4.f+1.8f*body.pace()&&!onOurs(e))limit=std::min(limit,std::max(0.f,on-8.5f)*.6f);}
     // Slow down for the bend that comes.
     Entity probe=e;probe.along+=4.f+e.speed*.9f;probe.hp=0;realPut(probe);
     limit=std::min(limit,16.f/(1.f+7.f*std::abs(rad(probe.dir-e.dir))));
@@ -450,7 +450,7 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
     if(pick.edge<0){if(far>3600.f)realSpawn(e,150.f,270.f);else{e.along=len;e.speed=0;e.home+=0;if(!r.oneway()){e.back=!e.back;e.along=0;}}continue;}
     e.along-=len;e.edge=pick.edge;e.back=!pick.out;
    }
-   e.lane=advance(e.lane,realLane(c.edges[e.edge],e.target),1.6f*dt*std::min(1.f,.2f+e.speed*.2f));
+   {const float to=yieldLane(e),own=realLane(c.edges[e.edge],e.target);e.lane=advance(e.lane,to,(to==own?1.6f:5.5f)*dt*std::min(1.f,(to==own?.2f:.5f)+e.speed*.2f));}
    realPut(e);
    {// Overtaking counts here as it does everywhere else.
     const float hx=std::sin(heading),hz=std::cos(heading),ex=e.x-x,ez=e.z-z,ahead=ex*hx+ez*hz,side=std::abs(ex*hz-ez*hx),along=std::cos(e.dir-heading);

@@ -137,7 +137,7 @@ struct Game {
  bool launchTest=false;
  const DriveProfile& profile()const{
   // With room to run and its fans on, the three-way car does 600 km/h.
-  static constexpr DriveProfile open{600.f/3.6f,150.f,20.f,10.f,36.f,1.f};if(model==0&&real()&&!automatic)return open; // The autopilot knows its old figures.
+  static constexpr DriveProfile open{600.f/3.6f,150.f,20.f,10.f,36.f,1.f};if(model==0&&real())return open;
   return driveProfiles[model>=0&&model<int(sizeof(driveProfiles)/sizeof(*driveProfiles))?model:0];
  }
  float x=2,z=0,angle=0,vx=0,speed=110.f/3.6f,meters=0;
@@ -927,7 +927,7 @@ struct Game {
   body.car=model;body.u=speed;
   body.rubber=parts.grip()*(1.f-.27f*dirt);body.keen=parts.answer();
   // The fans of the three-way car suck it onto the road, the harder the faster it goes.
-  if(real()&&model==0&&!automatic&&!airborne&&hull<.1f)body.rubber*=1.f+.55f*sat((body.pace()-18.f)/60.f);
+  if(real()&&model==0&&!airborne&&hull<.1f)body.rubber*=1.f+.55f*sat((body.pace()-18.f)/60.f);
   const float worn=fragile?.72f+.28f*health/100.f:1.f; // A battered engine pulls less.
   const float pull=parts.power()*worn,reach=parts.reach(),stopping=car.braking*parts.stop();
   float thrust=0,stop=0;
@@ -961,7 +961,7 @@ struct Game {
    }
   }
   // And for a sharp bend it takes the speed off by itself, to what its tyres can hold.
-  if(real()&&model==0&&!automatic&&!airborne&&hull<.1f&&!brake&&std::abs(steer)>.40f){
+  if(real()&&model==0&&!airborne&&hull<.1f&&!brake&&std::abs(steer)>.40f){
    const float safe=150.f-98.f*sat((std::abs(steer)-.40f)/.45f);if(body.u>safe){thrust=std::min(thrust,0.f);stop=std::max(stop,std::min(26.f,4.f+(body.u-safe)*.9f));}}
   quiet=std::max(0.f,quiet-dt);
   // With another car on the nose there is no racing on, only shoving.

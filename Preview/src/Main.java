@@ -985,7 +985,7 @@ static native void leave(boolean on);
    else if(autoSeen>0&&now==0&&!autoPressed)message("自動駕駛關閉  ·  換你開");
    if(now>0||autoSeen==0)autoPressed=false;autoSeen=now;autoDone=done;autoNo=(int)s[AUTO_NO];
   }
-  String autoLine(){float left=s[AUTO_LEFT];return "自動駕駛"+(left>=0&&!autoPlace.isEmpty()?"  ·  "+autoPlace+"  "+distance(left/RealMap.WIDE):s[AUTO]==2?"  ·  定高直飛":"  ·  沿路開");}
+  String autoLine(){float left=s[AUTO_LEFT];return "自動駕駛"+(left>=0&&!autoPlace.isEmpty()?"  ·  "+autoPlace+"  "+distance(left/RealMap.WIDE):s[AUTO]==2?"  ·  全速直飛":"  ·  沿路開");}
   int selected=0,pinned=-1;
   final float[] routeX=new float[24],routeZ=new float[24];
   boolean eventPage;int seenEvent,lastLight;
