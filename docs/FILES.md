@@ -45,6 +45,7 @@
 | `Source/NeonDrive/NearMiss.h`、`Race.h`、`Stage.h`、`Sprint.h`、`Duel.h`、`Pace.h` | 貼身超車、賽事、區間計時、400 公尺、對決、最佳紀錄 |
 | `Source/NeonDrive/Production.h`、`Preview/Garage.h`、`CarCache.h` | 車輛外型 |
 | `Preview/CraftGear.h` | 船身、機翼、引擎、擾流板、機腹燈 |
+| `Preview/Kunpeng.h` | 0 號車「鯤鵬 T1」三棲神車：外殼曲面、收進車身的機翼、三角翼、水舵、風扇、噴口、空泡器，全部由遊戲狀態決定 |
 
 ## 原本的虛構世界
 | 檔案 | 用途 |

@@ -105,7 +105,7 @@ struct DriveProfile {
 };
 constexpr DriveProfile driveProfiles[]={
  // Boost top   Cruise top   Boost   Base    Stop  Steering
- {154.f,       141.f,        19.f,   9.f,   35.f, 1.f},    // V12 supercar
+ {600.f/3.6f,  150.f,        20.f,  10.f,   36.f, 1.f},    // 鯤鵬: road, air and water
  {245.f/3.6f,  220.f/3.6f,  8.6f,   4.6f,  27.f, 1.12f},  // Turbo hatch
  {278.f/3.6f,  250.f/3.6f,  10.9f,  6.7f,  31.f, 1.08f},  // Rally sedan
  {255.f/3.6f,  230.f/3.6f,  9.3f,   5.1f,  29.f, 1.18f},  // Roadster
@@ -924,6 +924,8 @@ struct Game {
   }
   body.car=model;body.u=speed;
   body.rubber=parts.grip()*(1.f-.27f*dirt);body.keen=parts.answer();
+  // The fans of the three-way car suck it onto the road, the harder the faster it goes.
+  if(model==0&&!launchTest&&!airborne&&hull<.1f)body.rubber*=1.f+.55f*sat((body.pace()-18.f)/60.f);
   const float worn=fragile?.72f+.28f*health/100.f:1.f; // A battered engine pulls less.
   const float pull=parts.power()*worn,reach=parts.reach(),stopping=car.braking*parts.stop();
   float thrust=0,stop=0;
@@ -956,6 +958,9 @@ struct Game {
     if(gearbox.manual&&body.u>0)stop+=(body.u-gearbox.drive(body.u,body.u,dt,false))/dt;
    }
   }
+  // And for a sharp bend it takes the speed off by itself, to what its tyres can hold.
+  if(real()&&model==0&&!airborne&&hull<.1f&&!brake&&std::abs(steer)>.40f){
+   const float safe=150.f-98.f*sat((std::abs(steer)-.40f)/.45f);if(body.u>safe){thrust=std::min(thrust,0.f);stop=std::max(stop,std::min(26.f,4.f+(body.u-safe)*.9f));}}
   quiet=std::max(0.f,quiet-dt);
   // With another car on the nose there is no racing on, only shoving.
   if(pushing>0){pushing-=dt;if(body.u>6.f){thrust=0;stop=std::max(stop,7.f);}}

@@ -10,11 +10,11 @@ import android.graphics.Typeface;
 /** Canvas overlay for the live vehicle preview. IDs match the native vehicle table. */
 public final class Garage {
  public static final String[] NAME={
-  "燼羽 R12","跳火 H4","霜脊 RX","晴帆 S4","暮刃 T6","銀弧 GT",
+  "鯤鵬 T1","跳火 H4","霜脊 RX","晴帆 S4","暮刃 T6","銀弧 GT",
   "森徑 W6","雷鳴 V8","曜岩 X8","赤銅 P8","潮汐 X10","白鰭 P12",
   "Mazda MX-5","Toyota GR Supra","Porsche 911 GT3 RS","Lamborghini Huracán STO"
  };
- public static final int[] TOP={554,245,278,255,340,310,295,315,270,210,430,390,219,250,296,310};
+ public static final int[] TOP={600,245,278,255,340,310,295,315,270,210,430,390,219,250,296,310};
  public static final int[] SOUND={3,0,0,0,1,1,1,2,2,2,3,3,4,5,6,7};
  public int selected=12;
  private int stockId=12,originalId;
@@ -29,11 +29,11 @@ public final class Garage {
  private static final String[] ACCEL={"6.5","4.3","3.2","3.0"};
 
  private static final String[] BODY={
-  "尾翼超跑","性能掀背車","拉力房車","雙座敞篷車","日系雙門跑車","豪華跑旅 GT",
+  "三棲神車","性能掀背車","拉力房車","雙座敞篷車","日系雙門跑車","豪華跑旅 GT",
   "競速旅行車","美式肌肉車","豪華休旅車","越野皮卡","極限超跑","耐久原型賽車"
  };
  private static final String[] ENGINE={
-  "V12 引擎","直列四缸渦輪","水平對臥四缸","四缸雙凸輪軸","六缸渦輪","六缸引擎",
+  "渦扇＋泵噴推進","直列四缸渦輪","水平對臥四缸","四缸雙凸輪軸","六缸渦輪","六缸引擎",
   "六缸引擎","V8 引擎","V8 引擎","V8 引擎","V10 引擎","V12 引擎"
  };
  private static final int[] PAINT={
@@ -56,7 +56,7 @@ public final class Garage {
  // Side elevation in local coordinates, nose to the right. The wheel centres
  // and window outlines are independent of the main silhouette.
  private static final int[][] OUTLINE={
-  {1,23,16,21,34,13,55,12,75,22,94,27,100,34,99,38,2,38},
+  {1,20,8,16,20,16,33,17,42,12,52,10,62,14,70,20,80,18,91,23,99,31,98,37,8,38,1,32},
   {5,21,10,6,54,6,71,19,91,22,96,29,95,38,4,38},
   {1,21,21,19,32,7,60,7,76,19,94,23,99,31,98,38,2,38},
   {6,23,18,20,31,20,33,15,37,15,42,21,57,21,50,10,54,10,66,21,87,23,96,29,95,37,6,37},
@@ -74,7 +74,7 @@ public final class Garage {
   {0,23,8,21,12,18,27,16,40,12,54,12,77,23,95,27,99,34,99,38,4,38,0,32}
  };
  private static final int[][] GLASS={
-  {28,22,38,15,54,15,67,22},{14,10,51,10,64,20,12,20},
+  {32,19,42,13,52,11,61,15,68,21},{14,10,51,10,64,20,12,20},
   {28,19,35,10,57,10,69,19},{55,14,57,14,64,21,61,21},
   {28,20,39,13,57,13,69,20},{25,21,39,13,56,13,68,21},
   {11,10,57,10,70,20,9,20},{29,18,39,11,53,11,63,18},

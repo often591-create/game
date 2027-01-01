@@ -42,104 +42,16 @@ using namespace ND;
 #include "Walkers.h"
 #include "WarPaint.h"
 #include "CraftGear.h"
+#include "Kunpeng.h"
 #include "Toppled.h"
 #include "Storm.h"
 #include "Felled.h"
 #include "../Source/NeonDrive/Race.h"
 #include "build/jni/tw_neondrive_Main.h"
 struct P3 {float x,y,z;};
-static void sportsCar(const Game& g,std::vector<V>& out){
- float angle=g.angle+g.slip,cs=cosf(angle),sn=sinf(angle);
- float roll=g.lean,wx=g.x;const size_t start=out.size();
- auto tri=[&](P3 a,P3 b,P3 c,uint32_t paint,int type){
-  P3 u{b.x-a.x,b.y-a.y,b.z-a.z},v{c.x-a.x,c.y-a.y,c.z-a.z};
-  float x=u.y*v.z-u.z*v.y,y=u.z*v.x-u.x*v.z,z=u.x*v.y-u.y*v.x;
-  float inv=1/std::max(.0000001f,std::sqrt(x*x+y*y+z*z));
-  x*=inv;y*=inv;z*=inv;
-  for(auto t:{a,b,c})out.push_back({wx+t.x*cs+t.z*sn,t.y+roll*t.x-g.dive*t.z,g.z+t.z*cs-t.x*sn,paint,x*cs+z*sn,y,z*cs-x*sn,uint32_t(type)});
- };
- auto q=[&](P3 a,P3 b,P3 c,P3 d,uint32_t paint,int type=4){
-  tri(a,b,c,paint,type);tri(c,d,a,paint,type);
- };
- constexpr uint32_t body=0xff451b,trim=0x14182a;
- // Loft the fenders, shoulder line, glazing and roof in mirrored pairs.
- struct S {float z,w,h,t,c;};
- S spans[]={{-2.23f,1.01f,.87f,.85f,.89f},{-1.91f,1.123f,.982f,.89f,.96f},{-1.52f,1.107f,.996f,.825f,.974f},{-.72f,1.006f,.928f,.721f,1.349f},{.44f,1.018f,.91f,.72f,1.326f},{1.38f,1.09f,.876f,.843f,.90f},{1.98f,1.01f,.69f,.83f,.685f},{2.31f,.849f,.54f,.69f,.522f}};
- for(float s:{-1.f,1.f}){
-  for(int i=1;i<8;i++){
-   auto a=spans[i-1],b=spans[i];
-   auto p=[&](S l,int j)->P3{
-    switch(j){
-     case 0:return {s*l.w*.92f,.16f,l.z};
-     case 1:return {s*l.w,l.h-.18f,l.z};
-     case 2:return {s*l.w*.936f,l.h,l.z};
-     case 3:return {s*l.t,l.c,l.z};
-     case 4:return {s*(l.t-.047f),l.c+.018f,l.z};
-     default:return {0,l.c+.03f,l.z};
-    }
-   };
-   for(int j=0;j<5;j++){
-    bool glass=(i==3||i==5)&&(j==2||j==4);
-    q(p(a,j),p(b,j),p(b,j+1),p(a,j+1),glass?0x142943:j==0?0xac2516:j==3?0xff6b34:body,glass?5:7);
-   }
-  }
-  auto rear=[&](float x,float y,float z=0.f){return P3{s*x,y,-2.236f-z};};
-  q(rear(0,.22f),rear(.929f,.22f),rear(1.01f,.76f),rear(0,.76f),0x101424,8);
-  q(rear(0,.915f,-.012f),rear(.935f,.869f,-.012f),rear(.987f,.958f,-.33f),rear(0,.984f,-.33f),body,7);
-  q(rear(0,.748f,.006f),rear(1.01f,.748f,.006f),rear(.93f,.878f,.006f),rear(0,.92f,.006f),body,7);
-  q(rear(0,.74f,.014f),rear(1.01f,.74f,.014f),rear(1.01f,.769f,.014f),rear(0,.796f,.014f),rose,3);
-  q(rear(.55f,.609f,.015f),rear(.97f,.69f,.015f),rear(.97f,.734f,.015f),rear(.49f,.67f,.015f),0xff1927,3);
-  q(rear(.636f,.537f,.01f),rear(.953f,.602f,.01f),rear(.96f,.628f,.01f),rear(.600f,.568f,.01f),0xff4632,3);
-  q(rear(0,.152f,.034f),rear(.922f,.16f,.034f),rear(1.03f,.293f,.034f),rear(0,.27f,.034f),trim);
-  q(rear(.54f,.29f,.04f),rear(.925f,.31f,.04f),rear(.97f,.354f,.04f),rear(.46f,.326f,.04f),body,7);
-  q(rear(0,.44f,.012f),rear(.202f,.44f,.012f),rear(.2f,.556f,.012f),rear(0,.556f,.012f),0xe9d9b4);
-  for(int j=0;j<5;j++){
-   float x=.034f+j*.051f;
-   q(rear(x,.451f,.017f),rear(x+.019f,.451f,.017f),rear(x+.019f,.538f,.017f),rear(x,.538f,.017f),trim);
-  }
-  for(float j:{.665f,.835f}){
-   auto pt=[&](int i,float r,float d){return rear(j+r*cosf(i*.523599f),.416f+r*sinf(i*.523599f),d);};
-   for(int i=0;i<12;i++){
-    q(pt(i,.082f,.05f),pt(i+1,.082f,.05f),pt(i+1,.066f,.074f),pt(i,.066f,.074f),0xa6b7c5);
-    tri(pt(i,.066f,.074f),pt(i+1,.066f,.074f),rear(j,.416f,.040f),0x060712,6);
-   }
-  }
-  for(float wheel:{-1.44f,1.43f}){
-   const float lock=wheel>0?g.wheels:0.f,cl=cosf(lock),sl=sinf(lock);
-   auto rim=[&](float x,int i,float r=.398f){
-    const float a=s*(x-.965f),b=r*sinf(i*.392699f);
-    P3 p{s*.965f+a*cl+b*sl,.398f+r*cosf(i*.392699f),wheel+b*cl-a*sl};float nx=0,ny=0;ND::Game::tuck(g.fold(),s*.965f,.398f,p.x,p.y,nx,ny);return p;
-   };
-   for(int i=0;i<16;i++){
-    q(rim(.825f,i),rim(1.106f,i),rim(1.106f,i+1),rim(.825f,i+1),0x0d1018);
-    tri(rim(1.106f,i),rim(1.106f,i+1),rim(1.106f,0,0.f),0x12131c,4);
-   }
-  }
- }
- roundOff(out,start,out.size());
- Batch b;
-
- auto part=[&](float x,float y,float z,float w,float h,float d,uint32_t col,int kind=4){
-  box(b,wx+x*cs+z*sn,y+x*roll-g.dive*z,g.z+z*cs-x*sn,w,h,d,col,kind,angle);
- };
- for(int s:{-1,1}){
-  part(s*.665f,1.063f,-1.998f,.046f,.29f,.115f,trim);
-  part(s*1.09f,1.19f,-1.94f,.045f,.16f,.43f,body);
-  part(s*1.115f,1.027f,.52f,.195f,.105f,.25f,body);
-  for(int j=0;j<3;j++)part(s*(.154f+j*.134f),.222f,-2.204f,.027f,.18f,.34f,0x475162);
- }
- part(0,1.209f,-1.955f,2.198f,.052f,.327f,trim);
- part(0,1.211f,-2.126f,2.14f,.018f,.018f,ice,3);
- for(int j=0;j<4;j++)part(0,1.025f+j*.071f,-1.46f+j*.151f,1.528f,.039f,.087f,trim);
- std::vector<V> tmp;emit(b,tmp);out.insert(out.end(),tmp.begin(),tmp.end());
- if(g.boosting)for(float s:{-1.f,1.f})for(float j:{.665f,.835f}){
-  auto pt=[&](int i,float r,float d){return P3{s*(j+r*cosf(i*.785398f)),.416f+r*sinf(i*.785398f),-2.236f-d};};
-  for(int i=0;i<8;i++)tri(pt(i,.066f,.074f),pt(i+1,.066f,.074f),pt(0,0,.98f),ice,3);
- }
-}
 static void playerMesh(const Game& g,std::vector<V>& out,CarCache& cache){
  if(g.model>=12)cache.append(g,g.model,out);
- else if(g.model==0)sportsCar(g,out);
+ else if(g.model==0)Kunpeng::car(g,out);
  else garageCar(g,g.model,out);
 }
 struct Buf{VkBuffer b{};VkDeviceMemory mem{};void* ptr{};};
@@ -1707,9 +1619,10 @@ struct Renderer {
    const WarPaint::Frame3 car{view.x,view.lift,view.z,std::sin(view.angle+view.slip),std::cos(view.angle+view.slip)};
    CraftGear::measure(fit,view.model,vertices,bodyAt,car);
    burn+=((!sim.gliding?wings>0?.2f:0.f:sim.boosting?1.5f:sim.throttle?1.15f:sim.climb>0?.95f:sim.climb<0?.25f:.50f)-burn)*std::min(1.f,elapsed*6.f);
-   if(sim.hull>0)CraftGear::floats(vertices,car,fit,sim.hull,sim.coat,sim.body.input);
-   if(wings>0)CraftGear::wings(vertices,car,fit,wings,sim.coat,sim.body.input,burn*wings,view.clock);
-   CraftGear::brakes(vertices,car,fit,wings,spoilers.left,spoilers.right);
+   const bool whole=view.model==0; // It carries its own wings and foils: Kunpeng.h.
+   if(sim.hull>0&&!whole)CraftGear::floats(vertices,car,fit,sim.hull,sim.coat,sim.body.input);
+   if(wings>0&&!whole)CraftGear::wings(vertices,car,fit,wings,sim.coat,sim.body.input,burn*wings,view.clock);
+   if(!whole)CraftGear::brakes(vertices,car,fit,wings,spoilers.left,spoilers.right);
    if(wings>.2f)CraftGear::belly(vertices,car,fit,landing);
    CraftGear::lean(vertices,bodyAt,car,sim.bank,sim.nose);CraftGear::lean(jets,0,car,sim.bank,sim.nose,false);
   }else burn=0;
@@ -1740,7 +1653,8 @@ struct Renderer {
   if(const float wings=std::max(sim.wing,spoilers.wings);!preview&&real&&wings>0){
    const WarPaint::Frame3 car{view.x,view.lift,view.z,std::sin(view.angle+view.slip),std::cos(view.angle+view.slip)};
    const float from[3]={view.x-8.f*std::sin(view.angle),view.lift+3.4f,view.z-8.f*std::cos(view.angle)};
-   CraftGear::burners(glows,car,fit,wings,burn*wings,view.clock,sim.bank,sim.nose,from);
+   const CraftGear::P nozzle=Kunpeng::nozzleEnd(Kunpeng::Pose(view));
+   CraftGear::burners(glows,car,fit,wings,burn*wings,view.clock,sim.bank,sim.nose,from,view.model==0?&nozzle:nullptr);
   }
   // Tests always start on the same road surface.
   // Leaving the event's city by any other way ends it.

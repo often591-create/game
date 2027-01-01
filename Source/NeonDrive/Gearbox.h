@@ -6,7 +6,7 @@ namespace ND {
 // One gearbox for the sound, the display and, in manual mode, the drive.
 // Automatic mode never touches the speed, so records stay comparable.
 struct Gearbox {
- static constexpr float top[16]={554,245,278,255,340,310,295,315,270,210,430,390,219,250,296,310};
+ static constexpr float top[16]={600,245,278,255,340,310,295,315,270,210,430,390,219,250,296,310};
  static constexpr float redline[16]={9200,6650,7300,7850,8200,6800,7000,6900,6200,5400,9000,8800,7500,7000,9000,8500};
  // Speed at the red line of every gear, as a share of the top speed.
  static constexpr float common[8]={.18f,.29f,.43f,.59f,.76f,1.f};

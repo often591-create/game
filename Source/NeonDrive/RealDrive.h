@@ -6,6 +6,7 @@
  // a drop. hull and wing go from 0, stowed, to 1, out. The wheels lie flat
  // under the floor for both.
  float surge=0,keyAge=9; // How fast the climbing changes, and how long the same key has been held.
+ float sweep=0; // How far the wings of the three-way car are swept back: 0 wide, 1 a delta.
  int keyWas=0; float bubble=0; /* The cavity around the hull, 0 to 1. */ float dry=9; // Seconds since the last wheel was in the water.
  float hull=0,wing=0,airTime=0,clear=0,high=0,bank=0,nose=0;bool gliding=false,throttle=false;int flights=0,climb=0;bool outOfTown=false,roofed=false; // climb: 1 up, -1 down, asked for by the player.
  float fold()const{const float a=std::max(hull,wing);return a*a*(3.f-2.f*a);}
@@ -19,10 +20,11 @@
  // How fast in its bubble: 300 km/h for the slowest car, 400 for the fastest.
  float cavityTop()const{return (308.f+92.f*sat((profile().boostedTop-58.f)/(154.f-58.f)))/3.6f;}
  bool boat()const{return real()&&hull>.35f&&soaked&&!airborne;}
- void stow(){bubble=surge=hull=wing=airTime=clear=bank=nose=0;gliding=false;}
+ void stow(){sweep=bubble=surge=hull=wing=airTime=clear=bank=nose=0;gliding=false;}
  float settled=9; // Seconds since the wheels came down from a flight.
  float hurdle=0,hurdles[3]={};
- float soar()const{const auto c=profile();return sat(1.75f*parts.reach()*std::max(c.top,c.boostedTop),236.f,278.f);}
+ // The three-way car: 1000 km/h low down, and from 2500 m up more and more, to 2100 at 7000 m, where the air is thin.
+ float soar()const{const auto c=profile();if(model==0)return 278.f+305.f*sat((high-2500.f)/4500.f)*std::min(1.05f,parts.reach());return sat(1.75f*parts.reach()*std::max(c.top,c.boostedTop),236.f,278.f);}
  static constexpr float BackHold=.22f,BackTop=13.3f; // Reverse: seconds on the brake before it engages, and its top, just under 50 km/h.
  // Without tyres on the ground the nose turns first and the path follows.
  void craft(float dt,float steer,float thrust,float stop,bool hand,bool gas,bool brake){
@@ -36,7 +38,7 @@
    // In the air every car is faster than any is on the road: 800 to 1000 km/h.
    const float top=soar(),q=v/top;
    if(brake)b.u-=(v>15.f?7.f+.0009f*v*v:0.f)*dt;
-   else if(gas)b.u+=(q<1.f?30.f*(1.f-q*q*q):(top-v)*.5f)*dt;
+   else if(gas)b.u+=(q<1.f?(model==0?30.f+20.f*sat((v-240.f)/60.f):30.f)*(1.f-q*q*q):(top-v)*.5f)*dt;
    else b.u+=(v>45.f?-std::min((v-45.f)*.5f,2.5f+.0005f*v*v):std::min(5.f,(45.f-v)*.3f))*dt; // Left alone the engines keep it going.
    // On the way down it slows by itself, so that it can be set on a street.
    if(climb<0){const float calm=26.f+1.9f*std::max(0.f,clear);if(v>calm)b.u-=std::min((v-calm)*1.4f,48.f)*dt;}
@@ -220,7 +222,7 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
     high=alt-std::max(c.terrain(float(X),float(Z)),-.38f);
     // It holds its height. Up and down have keys of their own.
     // There is no ceiling. The higher it is, the faster it climbs and comes down.
-    const float swift=std::min(32.f*(1.f+1.2f*sat((high-120.f)/500.f)+.012f*std::max(0.f,v-55.f)),14.f+.72f*v);
+    const float swift=std::min(32.f*(1.f+1.2f*sat((high-120.f)/500.f)+.012f*std::max(0.f,v-55.f)),14.f+.72f*v)*(model==0?1.35f:1.f);
     // How steeply it has to rise to clear the ground on the way, by this much.
     auto rise=[&](float room){float most=0;for(float t:{.2f,.4f,.7f,1.1f,1.6f,2.2f}){if(v<70.f&&t>1.2f)break;const float over=c.terrain(float(X)+f*v*t,float(Z)+g*v*t)+room-alt;most=std::max(most,over*1.4f/std::max(.35f,t));}// Too fast to steer around a tower one sees late: it goes over instead.
      if(v>100.f){if(frame%4==0||hurdle<0){hurdle=0;const float side=float(frame/4%3-1)*3.f;for(float d=8;d<v*2.3f;d+=13.f){const float px=float(X)+f*d+g*side,pz=float(Z)+g*d-f*side;for(int b:c.roofs[c.bucket(px,pz)]){const auto& h=c.buildings[b];if(h.top>alt-3.f&&h.base<alt+8.f&&c.inside(h,px,pz))hurdle=std::max(hurdle,(h.top+5.f-alt)*1.35f/std::max(.3f,d/v-.25f));}}hurdles[frame/4%3]=hurdle;}most=std::max({most,hurdles[0],hurdles[1],hurdles[2]});}
@@ -228,7 +230,7 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
      return std::min(most,std::max(13.f,(v>100.f?.95f:.7f)*v));};
     float need=0;
     // Low down the key for up asks for less than high up.
-    float want=climb>0?swift*(.45f+.55f*sat((clear-10.f)/80.f))*sat((v-9.f)/9.f):climb<0?-swift:brake?-5.f:0.f;
+    float want=climb>0?swift*((model==0?.62f:.45f)+(model==0?.38f:.55f)*sat((clear-10.f)/80.f))*sat((v-9.f)/9.f):climb<0?-swift:brake?-5.f:0.f;
     // Going down it flares: slower the nearer the ground, and never into a slope.
     if(climb<0){want=std::max(want,-2.6f-1.5f*std::max(0.f,clear));
      // Close to the ground it comes down along it, up hill and down, instead of
@@ -306,7 +308,7 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
   {// Both fold away in time for the wheels to stand on.
    const bool low=airborne&&clear<2.4f&&fall<0;
    const float swim=(wetted&&sinking>.12f)||(gliding&&soaked&&clear<4.f)?1.f:0.f,fly=gliding&&!low?1.f:0.f;
-   hull=advance(hull,swim,dt/.6f);wing=advance(wing,fly,dt/(fly>0?.5f:.55f));
+   hull=advance(hull,swim,dt/.6f);wing=advance(wing,fly,dt/(fly>0?.5f:.55f));sweep=advance(sweep,gliding?sat((std::abs(body.u)-205.f)/125.f):0.f,dt/1.2f);
    const float v=std::abs(body.u),turn=body.r*v;
    const float toBank=gliding?sat(turn*.034f,-.62f,.62f):hull>0?sat(turn*.012f,-.13f,.13f)*hull+.012f*hull*std::sin(clock*1.7f):0.f;
    const float toNose=gliding?sat(std::atan2(fall,std::max(8.f,v))*1.15f+.03f,-.38f,.36f):hull*(sat(v*.0062f,0.f,.085f)+.011f*std::sin(clock*2.3f+1.f));

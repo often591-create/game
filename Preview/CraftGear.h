@@ -5,7 +5,7 @@
 // wings with fins and two engines. All of it slides out of the body and is
 // sized to the car it is fitted to. r: right, y: up, f: forward, in metres.
 namespace CraftGear {
-using ND::V;using WarPaint::Frame3;using WarPaint::block;using WarPaint::strut;using WarPaint::tube;
+namespace WarPaint=ND::WarPaint;using ND::V;using WarPaint::Frame3;using WarPaint::block;using WarPaint::strut;using WarPaint::tube;
 constexpr uint32_t Carbon=0x1a1d23,Metal=0x8f979f,Rubber=0x23262b,White=0xe4e8ea;
 struct Fit {int id=-1;float half=1,tail=-2.2f,nose=2.2f,deck=.9f;};
 
@@ -167,14 +167,14 @@ inline void wings(std::vector<V>& out,const Frame3& o,const Fit& fit,float t,uin
 // The fire of both engines: soft balls of light strung along the jet, small
 // and white at the nozzle, blue and wide behind, brighter where the shocks
 // stand. Seen from behind as from the side. All of it is added to the picture.
-inline void burners(std::vector<V>& glow,const Frame3& o,const Fit& fit,float t,float burn,float clock,float bank,float nose,const float* eye){
+inline void burners(std::vector<V>& glow,const Frame3& o,const Fit& fit,float t,float burn,float clock,float bank,float nose,const float* eye,const P* only=nullptr){ // only: one big engine, there.
  if(burn<=.03f||t<=.2f)return;
  const float cb=std::cos(bank),sb=std::sin(bank),cn=std::cos(nose),sn=std::sin(nose);
  auto place=[&](float r,float y,float f){y-=.42f;const float R=r*cb+y*sb,Y=y*cb-r*sb,F=f*cn-Y*sn,Z=Y*cn+f*sn;return P{o.x+R*o.c+F*o.s,o.y+.42f+Z,o.z+F*o.c-R*o.s};}; // Here r, y, f are world x, y, z.
  for(float s:{-1.f,1.f}){
-  const P jet=engineAt(fit,t);const float z=jet.f,flick=1.f+.05f*std::sin(clock*61.f+s*2.f)+.04f*std::sin(clock*97.f+s),L=(.50f+1.70f*burn)*flick;constexpr int n=15;
+  if(only&&s<0)continue;const P jet=only?*only:engineAt(fit,t);const float big=only?1.55f:1.f;const float z=jet.f,flick=1.f+.05f*std::sin(clock*61.f+s*2.f)+.04f*std::sin(clock*97.f+s),L=(.50f+1.70f*burn)*flick*big;constexpr int n=15;
   for(int i=0;i<n;i++){
-   const float u=float(i)/(n-1),shock=.62f+.38f*std::cos(u*21.f*(.6f+.4f*burn)-1.2f),fade=(1.f-u)*(1.f-u),size=(.135f+.13f*u*burn)*(1.f+.10f*std::sin(clock*47.f+i*1.7f));
+   const float u=float(i)/(n-1),shock=.62f+.38f*std::cos(u*21.f*(.6f+.4f*burn)-1.2f),fade=(1.f-u)*(1.f-u),size=(.135f+.13f*u*burn)*big*(1.f+.10f*std::sin(clock*47.f+i*1.7f));
    const P m=place(s*jet.r,jet.y,z-L*u);
    float lx=eye[0]-m.r,ly=eye[1]-m.y,lz=eye[2]-m.f;const float l=1.f/std::max(1e-4f,std::sqrt(lx*lx+ly*ly+lz*lz));lx*=l;ly*=l;lz*=l;
    const float h=1.f/std::max(1e-4f,std::hypot(lx,lz)),ax=lz*h,az=-lx*h,vx=ly*az,vy=lz*ax-lx*az,vz=-ly*ax; // Across, and up across the line of sight.
@@ -183,7 +183,7 @@ inline void burners(std::vector<V>& glow,const Frame3& o,const Fit& fit,float t,
    at(-1,-1);at(1,-1);at(1,1);at(1,1);at(-1,1);at(-1,-1);
   }
   // The glow around the nozzle.
-  const P m=place(s*jet.r,jet.y,z);float lx=eye[0]-m.r,lz=eye[2]-m.f;const float h=1.f/std::max(1e-4f,std::hypot(lx,lz)),ax=lz*h,az=-lx*h,R=.62f*(.5f+.5f*burn);
+  const P m=place(s*jet.r,jet.y,z);float lx=eye[0]-m.r,lz=eye[2]-m.f;const float h=1.f/std::max(1e-4f,std::hypot(lx,lz)),ax=lz*h,az=-lx*h,R=.62f*big*(.5f+.5f*burn);
   auto at=[&](float a,float b){glow.push_back({m.r+ax*a*R-lx*h*-.10f,m.y+b*R,m.f+az*a*R+lz*h*.10f,0x3f8fff,a,b,.30f*burn,112});};
   at(-1,-1);at(1,-1);at(1,1);at(1,1);at(-1,1);at(-1,-1);
  }
