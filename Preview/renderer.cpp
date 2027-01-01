@@ -208,7 +208,7 @@ struct Renderer {
  Tour tour;
  bool touring=false,restoreCity=false,lastPreview=false;
  std::array<unsigned,Stream::base[3]> slotDrawn{};std::array<std::vector<uint8_t>,Stream::base[1]> levelTags; // Last frame of each tile's memory; levels of its triangles.
- uint32_t lastCast=0;int roadPart=-1,theme=0;float streetGlow=1,shelter=0,slowing=0,lastPace=0,afloat=0,landing=0;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;Toppled toppled;std::vector<V> extras;WarPaint::Mount mount;CraftGear::Fit fit;CraftGear::Spoilers spoilers;float burn=0;WarPaint::Pressed ownPress;std::array<WarPaint::Pressed,Game::Count> pressed;float barrels=0,barrelRate=0;float realPitch=0,zoomSpeed=0,surge=0,rush=0,punch=0,punchRate=0;int zoomShifts=-1,zoomUps=0;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
+ uint32_t lastCast=0;int roadPart=-1,theme=0;float streetGlow=1,shelter=0,slowing=0,lastPace=0,afloat=0,landing=0,thrust=0;CarMotion motion;TyreTrails trails;Wetness wetness;Spray spray;double peopleClock=0;Storm storm;Felled felled;Toppled toppled;std::vector<V> extras;WarPaint::Mount mount;CraftGear::Fit fit;CraftGear::Spoilers spoilers;float burn=0;WarPaint::Pressed ownPress;std::array<WarPaint::Pressed,Game::Count> pressed;float barrels=0,barrelRate=0;float realPitch=0,zoomSpeed=0,surge=0,rush=0,punch=0,punchRate=0;int zoomShifts=-1,zoomUps=0;RoadMemory rubber;Race race;int raceLevel=0,raceWeather=0;bool raceAuto=true;
  // The look of the player's car: parts, paint and the lights below it.
  uint32_t paint=0,underglow=0;uint32_t stockPaint[16]{};
  float sinceSaved=0;bool wasMeasured=false;
@@ -1935,7 +1935,11 @@ struct Renderer {
    for(int i=0;i<4;i++){const float h=dt*.25f;punchRate+=h*(-170.f*punch-7.5f*punchRate);punch+=h*punchRate;}
    punch=sat(punch,-.12f,.12f)*(grip<.5f?std::exp(-9.f*dt):1.f);
   }
-  float eyeY=3.23f, focal=1.69f-.17f*pace+(view.boosting?(.17f*pace-.25f)*(1.f-afloat):0.f),shift=0.f;
+  // The boost's view and its light come and go within a third of a second:
+  // ashore, where the throttle may already be down, they used to flash on.
+  thrust=preview?0.f:thrust+std::clamp((view.boosting?1.f:0.f)-thrust,-elapsed*4.f,elapsed*(afloat>.02f?1.2f:4.f));
+  const float push=thrust*thrust*(3.f-2.f*thrust);
+  float eyeY=3.23f, focal=1.69f-.17f*pace+(.17f*pace-.25f)*(1.f-afloat)*push,shift=0.f;
   if(orbit){
    follow=preview?8.f:8.9f;
    eyeY=sat(lift,1.18f,3.8f);
@@ -2090,7 +2094,7 @@ struct Renderer {
     constants.base[2]=(dx*cs-dz*sn)/1700.f;
     constants.base[3]=(dx*sn+dz*cs)/1700.f;
     previousSky=sky;constants.base[0]=constants.base[1]=0.f;
-    constants.action[2]=view.boosting?1.f:0.f;
+    constants.action[2]=push;
     constants.params[2]=(sf.format==VK_FORMAT_R8G8B8A8_SRGB||sf.format==VK_FORMAT_B8G8R8A8_SRGB)?1.f:0.f;
     constants.params[3]=1.f;
     constants.params[0]=internal.height<size.height?1.f:0.f;

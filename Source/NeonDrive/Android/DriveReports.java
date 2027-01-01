@@ -112,7 +112,7 @@ public final class DriveReports {
                 case ApplicationExitInfo.REASON_SIGNALED:
                     JSONObject e=event("exit").put("at",x.getTimestamp()).put("reason",x.getReason())
                         .put("status",x.getStatus()).put("pssKB",x.getPss());
-                    keep(e,x.getDescription(),"",0,0);if(p!=null)enqueue(e);
+                    keep(e,x.getDescription(),"",0,0,0);if(p!=null)enqueue(e);
                     save(watermark,new JSONObject().put("at",x.getTimestamp()));
                 }
             }
@@ -205,11 +205,11 @@ public final class DriveReports {
                 for(int i=0;i<METRICS.length;i++)if(a.valid[i]>0)e.put(METRICS[i],Math.round(10000.*a.sums[i]/a.valid[i])/10000.);
                 if(!ue&&a.valid[26]>0)e.put("skyPairs",a.valid[26]);
                 if(!ue&&a.valid[28]>0)e.put("reflectionPairs",a.valid[28]);
-                keep(e,null,where,atX,atZ);if(send){enqueue(e);sendPending();}
+                keep(e,null,where,atX,atZ,up);if(send){enqueue(e);sendPending();}
             }catch(Exception ignored){status="無法暫存報告";}
         });
     }
-    private void keep(JSONObject e,String note,String where,float atX,float atZ)throws Exception {
+    private void keep(JSONObject e,String note,String where,float atX,float atZ,float up)throws Exception {
         if(!keeping)return;
         Map<String,Object> m=new HashMap<>();
         for(Iterator<String> i=e.keys();i.hasNext();){String k=i.next();m.put(k,e.get(k));}

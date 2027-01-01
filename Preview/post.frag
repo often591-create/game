@@ -244,9 +244,9 @@ void main(){
   c=c*(1.+1.15*bolt)+vec3(.085,.105,.155)*bolt+vec3(.44,.50,.66)*bolt*above;
  }
  if(pc.params.y>0.)c=glassPane(c);
- if(pc.action.z>.5){
-  c+=sampleAt(uv-q*.022)*dot(q,q)*.28;
-  c+=vec3(.04,.28,.48)*pow(length(q)*1.31,4.);
+ if(pc.action.z>0.){
+  c+=sampleAt(uv-q*.022)*dot(q,q)*.28*pc.action.z;
+  c+=vec3(.04,.28,.48)*pow(length(q)*1.31,4.)*pc.action.z;
  }
  c=(c-.30)*1.05+.30;c*=1.-.34*dot(q,q);
  // As film is timed: shadows a little towards teal, lights towards amber, and
