@@ -1968,7 +1968,7 @@ struct Renderer {
   const VkPipeline walls=looked>2&&others[2].solid?others[2].solid:other.solid;
   const VkPipeline rayNow=looked?other.ray:rayPipe,roadNow=looked?other.road:roadPipe,solidNow=looked?walls:solidPipe,riverNow=looked?other.water:waterPipe;
   // Benchmark A marches every pixel; everything else reads the sky dome.
-  updateClouds(constants,skyTime,!preview&&!reference);
+  updateClouds(constants,skyTime,!preview&&!reference,real);
   const VkPipeline visibleSky=reference&&skyDirect?skyDirect:skyPipe;
   const VkPipeline controlSky=reference&&baseDirect?baseDirect:baseSkyPipe;
   gpuStamp(2);

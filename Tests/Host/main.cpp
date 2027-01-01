@@ -157,7 +157,10 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
    if(const char* g_=getenv("GLASS"))Renderer::glassPane=std::floor(.03f*4095.f)+float(atof(g_));
    if(getenv("DIVE"))R->realPitch=atof(getenv("DIVE"));
    if(getenv("CRUISE")&&R->sim.body.u>atof(getenv("CRUISE")))keysNow&=~1; // Holds a speed: no throttle above it.
+   const bool timed=getenv("TIMES")&&k>=0;if(timed)vkDeviceWaitIdle(R->dev);const auto began=std::chrono::steady_clock::now();
    R->render(steerNow,keysNow,0,st,0,0,turned,lifted,near_);
+   // TIMES=1: what one frame costs, drawing included (Tests/Tools/dev/cost.sh).
+   if(timed){vkDeviceWaitIdle(R->dev);static std::vector<double> all;all.push_back(std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-began).count());if(k==(n-1)*every){std::sort(all.begin(),all.end());printf("median %.0f ms, least %.0f\n",all[all.size()/2],all[0]);}}
    if(getenv("TRACE"))printf("t %d x %.1f z %.1f alt %.2f u %.1f hull %.2f wet %d air %d grade %.2f hits %d\n",k,R->sim.x,R->sim.z,R->sim.alt,R->sim.body.u,R->sim.hull,R->sim.soaked,R->sim.airborne,R->sim.gradeNow,R->sim.impacts);
    if(grab){char b[32];snprintf(b,32,"_%03d.final",k/every);save(std::string(v[2])+b,shot,0,0);}}
   if(getenv("KEEP")){R->rubber.dirty=true;R->rubber.save(getenv("KEEP"));}

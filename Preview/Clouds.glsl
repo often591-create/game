@@ -184,13 +184,22 @@ vec3 cloudLit(vec3 uv,float y,float rho,float forward,vec3 ambient,vec3 sunlight
 // nothing below 600 m beyond one comparison.
 float aloftShare(){return REAL?smoothstep(600.,850.,pc.eye.y):0.;}
 float dropDome=0.;
-// c is what lies behind, endKm how far away that is.
-vec3 cloudsOver(vec3 c,vec3 v,float endKm,float most){
+// The clouds below the eye, worked out once in a small picture of the screen:
+// rgb their light, a what passes through. They are soft, the ground is not, and
+// it always lies behind all of them, so one sample does for many pixels.
+// CloudPass::above draws it into the last layer of the dome's image.
+const vec2 aboveSize=vec2(864.,392.);
+vec4 aboveTap(vec3 v){
+ float a=pc.eye.w,s=sin(a),c=cos(a);vec3 q=vec3(c*v.x-s*v.z,v.y,s*v.x+c*v.z);
+ vec2 at=vec2(q.x/q.z*pc.lens.x/pc.lens.y,-q.y/q.z*pc.lens.x-.154-pc.lens.w)*.5+.5;
+ return textureLod(cloudDome,vec3(clamp(at*aboveSize,vec2(.5),aboveSize-.5)/vec2(3072.,768.),3.),0.);
+}
+vec4 cloudVeil(vec3 v,float endKm,float most,float loose){
  vec3 eye=vec3(pc.eye.x+pc.base.z,pc.eye.y,pc.eye.z+pc.base.w)*.001;
  float vy=abs(v.y)<.0001?.0001:v.y;
  float a=(floorKm-eye.y)/vy,b=(floorKm+thickness-eye.y)/vy;
  float t0=max(min(a,b),0.),t1=min(min(max(a,b),endKm),t0+9.);
- if(t1<=t0)return c;
+ if(t1<=t0)return vec4(0.,0.,0.,1.);
  int count=int(clamp((t1-t0)/.11,4.,most));
  float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+pc.base.x);
  float forward=exp(-length(v-sunDir)*3.52),halo=cloudHalo();
@@ -199,7 +208,7 @@ vec3 cloudsOver(vec3 c,vec3 v,float endKm,float most){
  vec3 scatter=vec3(0.);
  for(int i=0;i<count;i++){
   // Finer near the eye.
-  float u=float(i+1)/float(count),next=t0+(t1-t0)*u*(.4+.6*u),ds=next-last,t=last+ds*(.5+.6*(jitter-.5));last=next;
+  float u=float(i+1)/float(count),next=t0+(t1-t0)*u*(.4+.6*u),ds=next-last,t=last+ds*(.5+loose*(jitter-.5));last=next;
   vec3 p=eye+v*t,uv=cloudUV(p);
   float y=(p.y-floorKm)/thickness,rho=density(uv,y);
   if(rho<=0.)continue;
@@ -211,7 +220,19 @@ vec3 cloudsOver(vec3 c,vec3 v,float endKm,float most){
   transmit*=1.-absorb;
   if(transmit<.02){transmit=0.;break;}
  }
- return scatter+c*transmit;
+ return vec4(scatter,transmit);
+}
+// c is what lies behind, endKm how far away that is.
+vec3 cloudsOver(vec3 c,vec3 v,float endKm,float most){
+#ifndef CLOUD_ABOVE
+ if(cloudView.info.w>1.5){
+  float vy=abs(v.y)<.0001?.0001:v.y,a=(floorKm-pc.eye.y*.001)/vy,b=a+thickness/vy,near_=max(min(a,b),0.);
+  if(endKm<=near_||max(a,b)<=near_)return c;
+  // A mountain that stands in the clouds still has to be looked at by itself.
+  if(endKm>=min(max(a,b),near_+9.)){vec4 w=aboveTap(v);return w.rgb+c*w.a;}
+ }
+#endif
+ vec4 w=cloudVeil(v,endKm,most,.6);return w.rgb+c*w.a;
 }
 vec3 sky(vec3 v){
  vec3 eye=eyeKm();

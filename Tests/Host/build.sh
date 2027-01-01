@@ -14,5 +14,5 @@ for f in post.vert post.frag street.vert street.frag traffic.frag city.comp ligh
 v() { glslc -O "${@:2}" street.frag -o "$out/assets/$1.spv"; }
 r=--target-env=vulkan1.2
 v rt -DRAYS $r; v rt_road -DROAD_ONLY -DRAYS $r; v rt_solid -DSOLID_ONLY -DRAYS $r; v rt_water -DWATER_ONLY -DRAYS $r; v rt_control -DREFLECTION_CONTROL -DRAYS $r
-v sky -DSKY_ONLY; [ -f CloudPass.h ] && { glslc -O cloud.vert -o "$out/assets/cloud.vert.spv"; v cloud_march -DSKY_ONLY -DCLOUD_MARCH; }; v sky_base -DSKY_ONLY -DSKY_REFERENCE; v effect -DEFFECT_PROBE -DCLOUD_PROBE; v effect_rt -DEFFECT_PROBE -DCLOUD_PROBE -DRAYS $r
+v sky -DSKY_ONLY; [ -f CloudPass.h ] && { glslc -O cloud.vert -o "$out/assets/cloud.vert.spv"; v cloud_march -DSKY_ONLY -DCLOUD_MARCH; v cloud_above -DSKY_ONLY -DCLOUD_ABOVE; }; v sky_base -DSKY_ONLY -DSKY_REFERENCE; v effect -DEFFECT_PROBE -DCLOUD_PROBE; v effect_rt -DEFFECT_PROBE -DCLOUD_PROBE -DRAYS $r
 if [ -f GlowPass.h ]; then glslc -O -DGLOW_ONLY post.frag -o "$out/assets/post_glow.spv"; glslc -O -DLOW_GLOW post.frag -o "$out/assets/post_fast.spv"; fi

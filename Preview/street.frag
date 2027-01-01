@@ -962,6 +962,9 @@ void main(){
   vec2 q=pos.xy;
   vec3 dir=normalize(vec3(q.x*pc.lens.y/pc.lens.x,-(q.y+.154+pc.lens.w)/pc.lens.x,1.));
   float a=pc.eye.w;dir.xz=mat2(cos(a),-sin(a),sin(a),cos(a))*dir.xz;
+#ifdef CLOUD_ABOVE
+  frag=cloudVeil(dir,1e4,20.,.3);return;
+#endif
 #ifndef SKY_ONLY
   if(pc.cycle.y<0.){
    float t=-pc.eye.y/min(-.00001,dir.y);
@@ -1005,10 +1008,12 @@ void main(){
 #endif
  if(mat==35u)mat=1u;
  if(mat==38u)mat=0u; // On a roof.
+ // Metres of ground under one pixel. A pattern finer than that is only its average: not worked out.
+ const float cover_=d*.0011/max(.12,-v.y);const bool coarse=cover_>3.,rougher=cover_>1.;
  vec3 tint_=col,sand_=col;float shore_=0.; // The bank of a river, 0 to 1.
  if(REAL&&mat==36u){
   // Turf, gravel at the water's edge, and stone where people walk.
-  mat=0u;float rough_=fb(world.xz*.42+pos.y*vec2(.37,.29)),fine_=fb(world.xz*2.3+pos.y*1.9),edge=n.x+.55*(rough_-.5)+.22*(fine_-.5);
+  mat=0u;float rough_=coarse?.5:fb(world.xz*.42+pos.y*vec2(.37,.29)),fine_=rougher?.5:fb(world.xz*2.3+pos.y*1.9),edge=n.x+.55*(rough_-.5)+.22*(fine_-.5);
   tint_=mix(col*(.92+.16*fb(world.xz*.09)),vec3(.185,.250,.135)*(.72+.6*fb(world.xz*.035)),smoothstep(.36,.52,edge));
   if(n.y>.01){
    // The bank: sand and stones between the grass, dark and wet at the waterline.
@@ -1044,7 +1049,7 @@ void main(){
  float open_=0.;
  if(code>=1.){
   if(ridge)N=code>=7.?vec3(0.,1.,0.):normalize(vec3(-n.x,1.,-n.y));
-  float edge=n.x+.55*(fb(world.xz*.42)-.5)+.22*(fb(world.xz*2.3)-.5),kind=floor(code);
+  float edge=n.x,kind=floor(code);if(!coarse)edge+=.55*(fb(world.xz*.42)-.5);if(!rougher)edge+=.22*(fb(world.xz*2.3)-.5);
   open_=ridge?1.:smoothstep(.36,.52,edge);if(!ridge)open_*=1.-shore_;
   tint_=mix(tint_,natural(code,N.y,world.xz),open_);
   if(kind==3.){float lies=smoothstep(.34,.60,.5*fb(world.xz*.19)+.5*fb(world.xz*.9)+.12);tint_=mix(tint_,vec3(.62,.655,.71),lies*(1.-open_));open_=max(open_,lies);
@@ -1149,7 +1154,7 @@ void main(){
   damp=max(dampness(world.xz,rut,gutter),smoothstep(shore-.10,shore+.01,relief+.05*(fb(world.xz*2.6)-.5))*smoothstep(0.,.06,fill));
   if(vault_){pool=0.;damp=.55;}
   float close=1.-smoothstep(26.,90.,d);
-  grain=mix(.5,noise(floor(world.xz*58.)),close);
+  grain=close>0.?mix(.5,noise(floor(world.xz*58.)),close):.5;
   // Coarse aggregate scatters the mirror image, a water film settles it.
   float rough=vault_?.004:mix(mix(.024,.013,damp),.0035+.004*rain,pool);
   // In the dark they cannot be made out beyond a few car lengths.
@@ -1189,9 +1194,9 @@ void main(){
    vec2 w=q+2.3*sin(q.yx*vec2(.171,.143)+t*vec2(.13,-.11))+.55*sin(q.yx*vec2(.83,.97)+vec2(1.3,4.1));
    vec3 s=cos(vec3(dot(w,vec2(.47,.21)),dot(w,vec2(-.19,.63)),dot(w,vec2(.58,-.44)))+t*vec3(.83,.97,1.07));
    g+=(vec2(.9,.4)*s.x+vec2(-.3,.95)*s.y+vec2(.8,-.6)*s.z)*.019*exp(-px*.05);
-   g+=.075*slope(mat2(.8,-.6,.6,.8)*w/4.1+vec2(-t*.23,t*.29))*exp(-px*.17);
-   g+=.095*slope(mat2(.36,.93,-.93,.36)*w/1.37+vec2(t*.61,t*.45))*exp(-px*.6);
-   g+=.090*slope(mat2(.91,.41,-.41,.91)*w/.41+vec2(-t*1.2,t*.9))*exp(-px*2.);
+   if(px<30.)g+=.075*slope(mat2(.8,-.6,.6,.8)*w/4.1+vec2(-t*.23,t*.29))*exp(-px*.17);
+   if(px<9.)g+=.095*slope(mat2(.36,.93,-.93,.36)*w/1.37+vec2(t*.61,t*.45))*exp(-px*.6);
+   if(px<2.7)g+=.090*slope(mat2(.91,.41,-.41,.91)*w/.41+vec2(-t*1.2,t*.9))*exp(-px*2.);
    // Gusts roughen some patches and leave others calm.
    g*=.45+.9*fb(mat2(.77,.64,-.64,.77)*(w+5.*s.xy)/47.+t*.02);
    N=normalize(vec3(-g.x,1.,-g.y));chop=(g.x+g.y)*2.2;
@@ -1570,7 +1575,7 @@ void main(){
    }
    // Sand glitters and snow sparkles; stalks and stones break up the rest.
    float close_=1.-smoothstep(14.,60.,d),grit=noise(floor(world.xz*37.));bool white=code<6.&&min(c.r,min(c.g,c.b))>.55;
-   alb*=1.+close_*((white?.06:.34)*(grit-.5)+(white?.05:.30)*(fb(world.xz*4.1)-.5));
+   if(close_>0.)alb*=1.+close_*((white?.06:.34)*(grit-.5)+(white?.05:.30)*(fb(world.xz*4.1)-.5));
    if(code>=4.&&code<6.&&N.y<.90&&!white){vec3 k=crag(vec2(dot(world.xz,normalize(vec2(-N.z,N.x)+1e-4)),pos.y),1.-smoothstep(40.,160.,d));alb*=mix(1.,.45+1.05*k.z,smoothstep(.90,.76,N.y));}
    if(white)emit+=close_*step(.985,noise(floor(world.xz*61.)+floor(v.xz*9.)))*.35*sunE*facing;
   }else if(crown&&min(col.r,min(col.g,col.b))<.70){

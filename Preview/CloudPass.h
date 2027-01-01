@@ -6,10 +6,12 @@
 // that leave the traced scene read the same dome.
 struct CloudPass {
  static constexpr uint32_t width=3072,height=768,layers=3,strips=96;
+ // One more layer holds the clouds below the eye as the screen sees them (Clouds.glsl, aboveTap).
+ static constexpr uint32_t aboveWidth=864,aboveHeight=392;
  // After a jump the new dome is filled this many strips per frame.
  static constexpr uint32_t urgentStrips=12;
- VkImage image{};VkDeviceMemory memory{};VkImageView all{},layer[layers]{};
- VkFramebuffer target[layers]{};VkRenderPass pass{};VkPipeline march{};
+ VkImage image{};VkDeviceMemory memory{};VkImageView all{},layer[layers+1]{};
+ VkFramebuffer target[layers+1]{};VkRenderPass pass{};VkPipeline march{},above{};
  Buf view{};
  // Matches CloudView in Clouds.glsl. origin: km and wind seconds.
  struct View {float origin[2][4],info[4];} state{};
@@ -25,14 +27,14 @@ void initCloudImages(){
  c.view=buffer(sizeof(CloudPass::View)+sizeof(ND::Signs::Glyph),VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT,false);
  VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
  ci.imageType=VK_IMAGE_TYPE_2D;ci.format=VK_FORMAT_R16G16B16A16_SFLOAT;ci.extent={CloudPass::width,CloudPass::height,1};
- ci.mipLevels=1;ci.arrayLayers=CloudPass::layers;ci.samples=VK_SAMPLE_COUNT_1_BIT;ci.tiling=VK_IMAGE_TILING_OPTIMAL;
+ ci.mipLevels=1;ci.arrayLayers=CloudPass::layers+1;ci.samples=VK_SAMPLE_COUNT_1_BIT;ci.tiling=VK_IMAGE_TILING_OPTIMAL;
  ci.usage=VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT|VK_IMAGE_USAGE_SAMPLED_BIT;
  CK(vkCreateImage(dev,&ci,nullptr,&c.image));
  VkMemoryRequirements req;vkGetImageMemoryRequirements(dev,c.image,&req);
  VkMemoryAllocateInfo ai{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
  ai.allocationSize=req.size;ai.memoryTypeIndex=memType(req.memoryTypeBits,VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
  CK(vkAllocateMemory(dev,&ai,nullptr,&c.memory));CK(vkBindImageMemory(dev,c.image,c.memory,0));
- c.all=view(c.image,ci.format,false,false,CloudPass::layers);
+ c.all=view(c.image,ci.format,false,false,CloudPass::layers+1);
 }
 
 // Needs the scene pipeline layout and must run before the scene pipelines,
@@ -56,7 +58,7 @@ void initCloudPipelines(){
   VkRenderPassCreateInfo rp{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
   rp.attachmentCount=1;rp.pAttachments=&at;rp.subpassCount=1;rp.pSubpasses=&sub;rp.dependencyCount=2;rp.pDependencies=dep;
   CK(vkCreateRenderPass(dev,&rp,nullptr,&c.pass));
-  for(uint32_t i=0;i<CloudPass::layers;i++){
+  for(uint32_t i=0;i<=CloudPass::layers;i++){
    VkImageViewCreateInfo vi{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
    vi.image=c.image;vi.viewType=VK_IMAGE_VIEW_TYPE_2D;vi.format=at.format;vi.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,i,1};
    CK(vkCreateImageView(dev,&vi,nullptr,&c.layer[i]));
@@ -64,6 +66,10 @@ void initCloudPipelines(){
   }
   c.march=screenPipeline("cloud.vert.spv","cloud_march.spv",layout,c.pass);
   c.ready=true;
+  // Only the real city is seen from up there. Without it every pixel works its clouds out itself.
+  const bool before=forCity;forCity=true;
+  try{c.above=screenPipeline("cloud.vert.spv","cloud_above.spv",layout,c.pass);}catch(const std::exception&){c.above={};}
+  forCity=before;
  }catch(const std::exception& e){
   __android_log_print(ANDROID_LOG_WARN,"NeonDrive","Cloud dome unavailable, direct sky: %s",e.what());
  }
@@ -114,18 +120,19 @@ void marchDome(uint32_t which,uint32_t first,uint32_t count){
 // Outside every render pass, after the light cache and before any pass that
 // samples the dome. `frame` is this frame's camera; `refresh` is false for the
 // garage and Benchmark A, which never read it.
-void updateClouds(Frame frame,float wind,bool refresh){
+void updateClouds(Frame frame,float wind,bool refresh,bool city=false){
  auto& c=cloudPass;
  if(!c.ready)return;
  if(!c.laidOut){
   VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
   b.srcQueueFamilyIndex=b.dstQueueFamilyIndex=VK_QUEUE_FAMILY_IGNORED;b.image=c.image;
-  b.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,CloudPass::layers};
+  b.subresourceRange={VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,CloudPass::layers+1};
   b.oldLayout=VK_IMAGE_LAYOUT_UNDEFINED;b.newLayout=VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;b.dstAccessMask=VK_ACCESS_SHADER_READ_BIT;
   vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,0,0,nullptr,0,nullptr,1,&b);
   c.laidOut=true;
  }
- uint32_t first=0,count=0,into=0;
+ uint32_t first=0,count=0,into=0;const Frame seen=[&]{Frame f=frame;f.action[2]=wind;return f;}();
+ const bool aloft=refresh&&city&&c.above&&c.filled&&frame.eye[1]>600.f;
  if(refresh){
   frame.action[2]=wind;frame.base[0]=0;
   const float hour=frame.cycle[0],cover=frame.cycle[1];
@@ -170,19 +177,30 @@ void updateClouds(Frame frame,float wind,bool refresh){
   s.origin[i][2]=(f.eye[2]+f.base[3])*.001f;s.origin[i][3]=f.action[2];
  }
  s.info[0]=float(c.older);s.info[1]=float(c.newer);
- s.info[2]=c.older==c.newer?1.f:c.blend;s.info[3]=c.filled?1.f:0.f;
+ s.info[2]=c.older==c.newer?1.f:c.blend;s.info[3]=c.filled?aloft?2.f:1.f:0.f;
  vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,0,nullptr,0,nullptr,0,nullptr);
  vkCmdUpdateBuffer(cb,c.view.b,0,sizeof(s),&s);
  VkMemoryBarrier written{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
  written.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;written.dstAccessMask=VK_ACCESS_UNIFORM_READ_BIT;
  vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,0,1,&written,0,nullptr,0,nullptr);
  if(count)marchDome(into,first,count);
+ if(aloft){
+  VkRenderPassBeginInfo bi{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};bi.renderPass=c.pass;bi.framebuffer=c.target[CloudPass::layers];
+  bi.renderArea.extent={CloudPass::aboveWidth,CloudPass::aboveHeight};
+  vkCmdBeginRenderPass(cb,&bi,VK_SUBPASS_CONTENTS_INLINE);
+  VkViewport vp{0,0,float(CloudPass::aboveWidth),float(CloudPass::aboveHeight),0,1};vkCmdSetViewport(cb,0,1,&vp);vkCmdSetScissor(cb,0,1,&bi.renderArea);
+  vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,c.above);
+  vkCmdBindDescriptorSets(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,layout,0,1,&rtSet,0,nullptr);
+  vkCmdPushConstants(cb,layout,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(Frame),&seen);
+  vkCmdDraw(cb,3,1,0,0);
+  vkCmdEndRenderPass(cb);
+ }
 }
 
 void destroyCloudPass(){
  auto& c=cloudPass;
- vkDestroyPipeline(dev,c.march,nullptr);
- for(uint32_t i=0;i<CloudPass::layers;i++){vkDestroyFramebuffer(dev,c.target[i],nullptr);vkDestroyImageView(dev,c.layer[i],nullptr);}
+ vkDestroyPipeline(dev,c.march,nullptr);vkDestroyPipeline(dev,c.above,nullptr);
+ for(uint32_t i=0;i<=CloudPass::layers;i++){vkDestroyFramebuffer(dev,c.target[i],nullptr);vkDestroyImageView(dev,c.layer[i],nullptr);}
  vkDestroyRenderPass(dev,c.pass,nullptr);
  vkDestroyImageView(dev,c.all,nullptr);vkDestroyImage(dev,c.image,nullptr);vkFreeMemory(dev,c.memory,nullptr);
  drop(c.view);c={};
