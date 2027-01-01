@@ -31,7 +31,7 @@ def box(ring):
 def area(ring):
     return abs(sum(a[0]*b[1]-b[0]*a[1] for a,b in zip(ring,ring[1:])))
 GOOD=('building','historic','tourism','man_made','amenity','leisure','office','place_of_worship','shop','railway','barrier')
-BAD=('highway','bus_stop','station','subway_entrance','platform','stop','administrative','parking','halt','tram_stop','stop_position')
+BAD=('highway','bus_stop','station','subway_entrance','platform','stop','administrative','parking','halt','tram_stop','stop_position','train_station')
 def number(s):
     try:return float(str(s).split()[0].rstrip('m').split(';')[0])
     except (ValueError,IndexError):return 0
@@ -45,7 +45,7 @@ for line in open(src,encoding='utf-8'):
     for n,words in enumerate(asks.split(';')):
         best=None
         for i,a in enumerate(ask(words)):
-            if a.get('category') not in GOOD or a.get('type') in BAD or must not in a['display_name']:continue
+            if a.get('category') not in GOOD or a.get('type') in BAD or not all(q in a['display_name'] for q in must.split('+')):continue
             size=1e9
             r=rings(a['geojson'])
             if r:
