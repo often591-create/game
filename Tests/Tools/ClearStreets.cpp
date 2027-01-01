@@ -17,7 +17,7 @@ using namespace ND;
 int main(int argc,char** argv){
  const char* path=argc>1?argv[1]:"Preview/assets/yuzhong.bin";
  std::ifstream f(path,std::ios::binary);std::vector<uint8_t> d((std::istreambuf_iterator<char>(f)),{});f.close();
- auto& c=Real::city();if(!c.load(d.data(),d.size()))return 1;
+ auto& c=Real::city();c.plain=true;if(!c.load(d.data(),d.size()))return 1;
  const auto original=c.heights;const size_t bytes=original.size()*sizeof(original[0]);constexpr size_t place=64;
  if(std::memcmp(d.data()+place,original.data(),bytes))return 2;
  const float unit=c.scale*Real::Tall,gap=.10f+(c.scale>.05f?.5f*unit:0.f);
