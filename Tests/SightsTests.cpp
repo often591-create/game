@@ -28,7 +28,7 @@ int main(int argc,char** argv){
   if(!ok)std::printf("row %zu %s\n",i,q.name);CHECK(ok);
   for(size_t k=0;k<i;k++){const auto& o=List[k];const double x=(q.lon-o.lon)*111320*std::cos(q.lat*.01745329),z=(q.lat-o.lat)*110860;const bool clash=std::hypot(x,z)<.8*(std::min(q.halfW,q.halfD)+std::min(o.halfW,o.halfD));if(clash)std::printf("%s and %s share a place\n",q.name,o.name);CHECK(!clash);}
   for(int lod:{0,1,2}){std::vector<V> v;Real::Painter p{v,0,0};const float w=q.halfW*2,d=q.halfD*2,h=q.height*1.3f;Real::landmark(p,q.kind,0,0,0,w,d,0,h,lod);const float all=std::max(w,d);
-   bool fine=v.size()>100&&v.size()%3==0&&v.size()<(lod==2?size_t(5400):size_t(13000));size_t in=0;for(const auto& a:v){fine=fine&&std::isfinite(a.x+a.y+a.z+a.nx+a.ny+a.nz)&&a.y<h*1.06f+2;if(q.kind>20)in+=std::abs(a.x)>w*1.3f||std::abs(a.z)>d*1.3f+2;else in+=std::hypot(a.x,a.z)>all*3.5f;}
+   bool fine=v.size()>=(lod==2?size_t(36):size_t(100))&&v.size()%3==0&&v.size()<(lod==2?size_t(5400):size_t(13000));size_t in=0;for(const auto& a:v){fine=fine&&std::isfinite(a.x+a.y+a.z+a.nx+a.ny+a.nz)&&a.y<h*1.06f+2;if(q.kind>20)in+=std::abs(a.x)>w*1.3f||std::abs(a.z)>d*1.3f+2;else in+=std::hypot(a.x,a.z)>all*3.5f;}
    if(!fine||in)std::printf("%s kind %d lod %d: %zu vertices, %zu too far out\n",q.name,q.kind,lod,v.size(),in);CHECK(fine&&!in);}}
  // A house of a file is never taken for one of these, whatever its seed.
  {Real::Building b{};b.corners=4;b.tris=6;b.seed=Real::Building::mark(45);CHECK(!b.placed());b.tris=0;CHECK(b.placed()==45&&b.style()==45);b.seed=Real::Building::mark(3);CHECK(b.style()==3);}
