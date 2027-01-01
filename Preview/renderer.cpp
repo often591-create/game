@@ -2366,7 +2366,7 @@ extern "C" JNIEXPORT jlong JNICALL Java_tw_neondrive_Main_create(JNIEnv* e,jclas
    if(r->sim.real()&&!r->openCity())r->sim.reset();
    return (jlong)r;
   }catch(const std::exception& ex){
-   trouble=std::string("start: ")+ex.what();__android_log_print(ANDROID_LOG_ERROR,"NeonDrive","%s",ex.what());bool retry=r->rt&&!leaving;
+   trouble=std::string("start: ")+ex.what();__android_log_print(ANDROID_LOG_ERROR,"NeonDrive","%s",ex.what());bool retry=(r->rt||r->pairs)&&!leaving;
    delete r;if(!retry)break;
   }
  }
