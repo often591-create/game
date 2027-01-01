@@ -10,6 +10,9 @@ static inline std::vector<Step> path;size_t at=0;
 // The streets it will be on in the next seconds: there the others make room.
 struct Lane {int edge;bool back;float line;};
 static inline std::vector<Lane> ours;
+// Following the navigation: the same way over the streets as the map shows, also
+// to a place beyond what is loaded. Then it ends at the edge and goes on from there.
+static constexpr int Guided=9000;static inline Real::Guide planner;bool partial=false;
 bool aloft=false;float cruiseHigh=7100.f,seaWay=0,seaRoom=0;
 // What the car may be asked for: along and across, and its speed where nothing is in the way.
 float pilotStop()const{return std::min(18.f,.5f*profile().braking*parts.stop());}
@@ -62,6 +65,14 @@ void pilotStart(int spot){
  path.clear();at=0;automatic=true;bumps=impacts;shy=letPass=0;goal=-1;toGoal=-1;pilotLane=.99f;pilotSide=0;laneWait=behind=lost=waited=pushOn=0;floorAhead=-1e9f;circling=false;farEdge=-1;rooted=stale=0;record=1e9f;wasFlying=aloft=gliding;cruiseHigh=7100.f;seaWay=heading;seaRoom=0;ours.clear();keepSpeed=std::max(60.f,body.pace());
  const auto& all=Real::city().places;if(spot>=0&&size_t(spot)<all.size()){goal=spot;goalX=all[size_t(spot)][0];goalZ=all[size_t(spot)][1];}
 }
+// The navigation says where to, over and over: a new map has other metres for it.
+void pilotTo(float X,float Z){
+ if(!automatic)pilotStart(-1);
+ if(goal!=Guided||std::hypot(X-goalX,Z-goalZ)>60.f){path.clear();ours.clear();at=0;lost=stale=0;record=1e9f;seaRoom=0;circling=false;}
+ goal=Guided;goalX=X;goalZ=Z;
+}
+// It was ended: near the place the last bit is still driven, else it goes on without one.
+void pilotFree(){if(goal!=Guided||std::hypot(goalX-x,goalZ-z)<900.f)return;goal=-1;toGoal=-1;path.clear();ours.clear();at=0;lost=0;circling=false;}
 void pilotEnd(){automatic=false;goal=-1;toGoal=-1;path.clear();ours.clear();at=0;climb=0;}
 void pave(int e,bool back,int from,int to){ // Points of one edge, in the order they are driven.
  const auto& c=Real::city();const auto& r=c.edges[e];
@@ -80,7 +91,15 @@ void across(){
 }
 // The shortest way over the streets, as A* finds it. Turning round costs extra.
 bool chart(bool wrong=false){ // wrong: also against a one-way street, when nothing else leads out.
- const auto& c=Real::city();path.clear();at=0;openEnd=false;
+ const auto& c=Real::city();path.clear();at=0;openEnd=partial=false;
+ if(goal==Guided&&!wrong){
+  planner.goalX=goalX;planner.goalZ=goalZ;
+  if(planner.plan(x,alt,z,heading)&&(planner.whole||c.outside(goalX,goalZ)||std::hypot(planner.way.back().x-goalX,planner.way.back().z-goalZ)<700.f)){
+   partial=!planner.whole&&c.outside(goalX,goalZ);
+   for(const auto& q:planner.way){const auto& r=c.edges[q.edge];path.push_back({q.x,q.y,q.z,q.along,r.width*.5f,r.kind==5?11.f:r.width<4.2f?24.f:pilotTop(),q.edge,q.back});}
+   return path.size()>1;}
+  path.clear();
+ }
  int e=-1,k=0;float t=0;if(!c.nearest(x,alt,z,e,k,t,90.f,.4f))return false;
  const auto& r=c.edges[e];const bool against=std::cos(c.heading(e,k)-heading)<0;
  if(goal<0){const bool back=against&&(wrong||!r.oneway());pave(e,back,back?r.count-2-k:k,r.count-1);openEnd=true;return path.size()>1;}
@@ -157,7 +176,7 @@ void pilot(float dt,bool rise,bool sink){
  if(path.empty()&&!boat()){int e,k;float t;if(!c.nearest(x,alt,z,e,k,t,85.f,.4f)){lost-=dt;if(lost<=0||farEdge<0){lost=2.f;farEdge=-1;if(roadNear(x,z,e,k)){farEdge=e;farPoint=k;}}{const auto& q=c.at(c.edges[std::max(0,farEdge)],farEdge<0?0:farPoint);const float D=std::hypot(q.x-x,q.z-z);stale+=dt;if(D<record-6.f){record=D;stale=0;}}if(farEdge<0||stale>14.f){refusals++;pilotEnd();}else{const auto& p=c.at(c.edges[farEdge],farPoint);step(dt,towards(std::atan2(p.x-x,p.z-z),1.8f),body.pace()<13.f,body.pace()>17.f,false);return;}}}
  // Afloat there are no streets: straight for the place, or on.
  if(boat()&&path.empty()){int e,q;float t;if(!c.nearest(x,alt,z,e,q,t,60.f,1.f)){sail(dt);return;}}
- if(path.empty()){lost-=dt;if(lost<=0){lost=1.5f;if(!chart()&&!chart(true)){path.clear();refusals++;pilotEnd();}else{across();stale=0;progress=0;if(goal>=0&&std::hypot(goalX-path.back().x,goalZ-path.back().z)>400.f){refusals++;pilotEnd();}}}if(path.empty()){step(dt,0,false,body.pace()>1.f,false);return;}}
+ if(path.empty()){lost-=dt;if(lost<=0){lost=1.5f;if(!chart()&&!chart(true)){path.clear();refusals++;pilotEnd();}else{if(goal!=Guided)across();stale=0;progress=0;if(goal>=0&&!partial&&std::hypot(goalX-path.back().x,goalZ-path.back().z)>(goal==Guided?1100.f:400.f)){refusals++;pilotEnd();}}}if(path.empty()){step(dt,0,false,body.pace()>1.f,false);return;}}
  if(at+1>=path.size()){path.clear();at=0;step(dt,0,false,false,false);return;}
  // Where it is along the way.
  float off=1e9f;{size_t hit=at;for(size_t i=at;i+1<path.size()&&i<at+14;i++){const auto &a=path[i],&b=path[i+1];const float vx=b.x-a.x,vz=b.z-a.z,t=sat(((x-a.x)*vx+(z-a.z)*vz)/std::max(1e-3f,vx*vx+vz*vz)),d=std::hypot(x-a.x-t*vx,z-a.z-t*vz)+std::abs(a.y-alt)*.5f+.02f*(i-at);if(d<off){off=d;hit=i;}}at=hit;}
@@ -166,7 +185,7 @@ void pilot(float dt,bool rise,bool sink){
  const auto &a=path[at],&b=path[at+1];const float len=std::max(.1f,b.along-a.along),here=a.along+sat(((x-a.x)*(b.x-a.x)+(z-a.z)*(b.z-a.z))/(len*len))*len,left=path.back().along-here,v=std::max(0.f,body.u);
  // No way forward for most of a minute: that is for the driver to solve.
  if(here>progress+5.f||here<progress-60.f){progress=here;stale=0;}else stale+=dt;if(stale>45.f){refusals++;pilotEnd();step(dt,0,false,true,false);return;}
- toGoal=goal>=0?left:-1.f;
+ toGoal=goal>=0?left+(partial?std::hypot(goalX-path.back().x,goalZ-path.back().z):0.f):-1.f;
  // Not faster than the bends ahead allow.
  const float ease=pilotStop();float limit=std::min(lost>0?std::min(a.pace,12.f):a.pace,bendAt(at));const float reachOut=40.f+v*v/(2.f*ease)*1.15f;
  for(size_t i=at+1;i+1<path.size()&&path[i].along-here<reachOut;i++){const float most=std::min(path[i].pace,bendAt(i)),dist=std::max(0.f,path[i].along-here-5.f-.06f*v);limit=std::min(limit,std::sqrt(most*most+2.f*ease*dist));}
@@ -196,6 +215,7 @@ void pilot(float dt,bool rise,bool sink){
   if(ghost==0)for(const auto& o:cars)if(!o.type&&std::abs(o.y-alt)<3.f){const float rx=o.x-x,rz=o.z-z,on=rx*ux+rz*uz,side=rx*uz-rz*ux,with=o.speed*std::cos(o.dir-heading);if(std::abs(side-go)<2.6f&&on>-11.f-2.2f*std::max(0.f,with-v)&&on<13.f+2.2f*std::max(0.f,v-with))clear=false;}
   if(clear){pilotLane=to;laneWait=6.f;behind=0;}else laneWait=.6f;}
  waited=v<.8f&&left>8.f?waited+dt:0.f;if(waited>9.f){pushOn=2.5f;waited=0;}
+ if(partial&&left<7.f&&v<1.5f){path.clear();at=0;lost=2.f;step(dt,0,false,true,false);return;} // The streets beyond are still to come.
  if(goal>=0&&left<7.f&&v<1.5f){arrivals++;pilotEnd();step(dt,0,false,true,false);return;}
  const float turnTo=rad(w-heading);if(std::abs(turnTo)>1.f)free_=std::min(free_,5.f);
  step(dt,sat(turnTo*(2.3f-.9f*sat(v/30.f)),-1.f,1.f),v<free_-.4f,v>free_+1.6f&&v>.4f,false);

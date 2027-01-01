@@ -22,6 +22,30 @@ int main(){
   std::printf("road, car %d, traffic %d: top %.0f, mean %.0f km/h, %d of %d there, %d touches, %d steps in the air\n",model,traffic,best*3.6f,sum/time*3.6f,there,tries,hits,flew);
   CHECK(there==tries&&hits<14&&best*3.6f>(model?240:560)&&sum/time*3.6f>(model?115:150));
  }
+ // With the navigation on: along the way that the map shows, whichever way it faced
+ // before, with the place given at the start or while it is already driving.
+ {int there=0,tries=0,hits=0,turned=0;float off=0,all=0,far=0;
+  for(int s=0;s<12;s++){const auto& a=c.places[size_t(s*3)%c.places.size()];const auto& b=c.places[size_t(s*5+8)%c.places.size()];auto g=make(0,s%2?2:0);g->realPlace(a[0],a[1],a[2]+(s%2?RoadPi:0.f));
+   const float X=b[0]+150,Z=b[1]-90;if(std::hypot(X-g->x,Z-g->z)<2500)continue;tries++;
+   if(s%3==0){g->pilotStart(-1);for(int i=0;i<120*8;i++)g->pilot(H,false,false);}else g->pilotStart(-1);
+   Real::Guide map;float worst=0;int i=0,was=0;
+   for(;i<120*700&&g->automatic;i++){if(i%24==0){map.to(X,Z);map.tick(g->x,g->alt,g->z,g->heading,g->gliding,.2f);if(map.whole&&map.way.size()<3&&std::hypot(X-g->x,Z-g->z)<760)g->pilotFree();else g->pilotTo(X,Z);}
+    g->pilot(H,false,false);
+    if(i>120*12&&map.at+1<map.way.size()&&!g->gliding){float d=1e9f;for(size_t m=map.at;m+1<map.way.size()&&m<map.at+14;m++){const auto&p=map.way[m],&q=map.way[m+1];const float vx=q.x-p.x,vz=q.z-p.z,t=sat(((g->x-p.x)*vx+(g->z-p.z)*vz)/std::max(1e-3f,vx*vx+vz*vz));d=std::min(d,std::hypot(g->x-p.x-t*vx,g->z-p.z-t*vz));}worst=std::max(worst,d);off+=d>12?H:0;}
+    all+=H;was=g->impacts;}
+   hits+=was;there+=g->arrivals;turned+=map.version>0;far=std::max(far,g->arrivals?std::hypot(X-g->x,Z-g->z):0.f);
+   std::printf("  led %d: %s after %.0f s, %.0f m from the place, at most %.0f m off the way, %d touches\n",s,g->arrivals?"there":"not there",i*H,std::hypot(X-g->x,Z-g->z),worst,g->impacts);}
+  std::printf("with the navigation: %d of %d there, %.1f of %.0f s off the way, %d touches\n",there,tries,off,all,hits);CHECK(tries>=6&&there==tries&&off<all*.02f);
+  // New streets around it, as they come in while driving: still the same errand, at the height that was chosen.
+  auto g=make(0,0);const auto& a=c.places[0];g->realPlace(a[0],a[1],a[2]);g->pilotTo(a[0]+4000,a[1]-900);for(int i=0;i<600;i++)g->pilot(H,false,false);g->cruiseHigh=900;const float X=g->goalX,Z=g->goalZ;g->realMoved(0,0,0);CHECK(g->automatic&&g->goal==Game::Guided&&g->goalX==X&&g->goalZ==Z&&g->cruiseHigh==900);g->pilot(H,false,false);CHECK(g->path.size()>2&&!g->openEnd);
+  // Ended by hand far from the place: it drives on without one.
+  g->pilotFree();g->pilot(H,false,false);CHECK(g->automatic&&g->goal<0&&g->openEnd);}
+ // To a place beyond the map it goes as far as the streets lead, and never says that it is there.
+ {const auto& a=c.places[0];auto g=make(0,0);g->realPlace(a[0],a[1],a[2]);const float X=a[0]-300000,Z=a[1]+40000,D=std::hypot(X-g->x,Z-g->z);g->pilotStart(-1);for(int i=0;i<120*200&&g->automatic;i++){if(i%24==0)g->pilotTo(X,Z);g->pilot(H,false,false);}
+  const float came=D-std::hypot(X-g->x,Z-g->z);std::printf("beyond the map: %.0f m nearer, said to be there %d times\n",came,g->arrivals);CHECK(came>3000&&g->arrivals==0);}
+ // By air to the place of the navigation, also when it was flying the other way.
+ {auto g=make(0,0);g->realStand(-1400,-1700,.6f);g->body.u=80;g->alt=400;g->airborne=true;for(int i=0;i<120;i++)g->step(H,0,true,false,false);const float X=-9000,Z=-9000;g->pilotStart(-1);for(int i=0;i<120*10;i++)g->pilot(H,false,false);
+  for(int i=0;i<120*90;i++){if(i%24==0)g->pilotTo(X,Z);g->pilot(H,false,false);}std::printf("by air with the navigation: %.0f m from the place\n",std::hypot(X-g->x,Z-g->z));CHECK(g->arrivals==1&&std::hypot(X-g->x,Z-g->z)<800);}
  // On the river.
  {float best=0;int n=0;for(int k=0;k<4000&&n<4;k++){const float X=c.x0+(k%80+.5f)*(c.X1()-c.x0)/80,Z=c.z0+(k/80+.5f)*(c.Z1()-c.z0)/50;bool wet=true;for(int q=0;q<8&&wet;q++)wet=c.terrain(X+200*std::sin(q*.785f),Z+200*std::cos(q*.785f))<-.5f;if(!wet)continue;k+=400;n++;
    auto g=make(0,0);g->realStand(X,Z,.5f);for(int i=0;i<240;i++)g->step(H,0,false,false,false);g->pilotStart(-1);float top=0,way=0;int dry=0;for(int i=0;i<120*90&&g->automatic;i++){g->pilot(H,false,false);top=std::max(top,g->body.u);way+=g->body.pace()*H;dry+=!g->boat();}

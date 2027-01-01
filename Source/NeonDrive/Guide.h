@@ -6,7 +6,7 @@
 // It only reads the city; who steers and how is not its business.
 namespace ND { namespace Real {
 struct Guide {
- struct Stop {float x,y,z,along;int edge;};
+ struct Stop {float x,y,z,along;int edge;bool back;};
  struct Turn {float in=-1,angle=0;int name=-1;}; // Game metres from here; right is above 0.
  bool on=false,whole=false; // whole: the way ends at the goal, not at the edge of what is loaded.
  float goalX=0,goalZ=0,left=0,rest=0;Turn turn;std::vector<Stop> way;size_t at=0;
@@ -19,7 +19,7 @@ struct Guide {
  static float length(const City& c,const Edge& e,int from,int to){float l=0;for(int k=from;k<to;k++)l+=std::hypot(c.at(e,k+1).x-c.at(e,k).x,c.at(e,k+1).z-c.at(e,k).z);return l;}
  void lay(const City& c,int edge,bool back,int from,int to){
   const auto& e=c.edges[edge];
-  for(int i=from;i<=to;i++){const auto p=c.at(e,back?e.count-1-i:i);float s=0;if(!way.empty()){const auto& q=way.back();s=std::hypot(p.x-q.x,p.z-q.z);if(s<.3f&&i<to)continue;s+=q.along;}way.push_back({p.x,p.y,p.z,s,edge});}
+  for(int i=from;i<=to;i++){const auto p=c.at(e,back?e.count-1-i:i);float s=0;if(!way.empty()){const auto& q=way.back();s=std::hypot(p.x-q.x,p.z-q.z);if(s<.3f&&i<to)continue;s+=q.along;}way.push_back({p.x,p.y,p.z,s,edge,back});}
  }
  // A* over the crossings. What cannot be reached, or lies off the map, is
  // approached as near as the streets go.

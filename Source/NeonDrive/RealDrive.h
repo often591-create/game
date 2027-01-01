@@ -109,7 +109,8 @@
    float run=0;for(int j=0;j<k;j++)run+=std::hypot(c.at(r,j+1).x-c.at(r,j).x,c.at(r,j+1).z-c.at(r,j).z);
    run+=t*std::hypot(c.at(r,k+1).x-c.at(r,k).x,c.at(r,k+1).z-c.at(r,k).z);q.along=q.back?realLength(edge)-run:run;
   }
-  if(automatic){const int to=goal;pilotStart(to);}
+  if(automatic){ // The same errand on the new map, at the height that was chosen.
+   const int to=goal;const float X=goalX+dx,Z=goalZ+dz,high_=cruiseHigh;const bool round=circling;pilotStart(to);if(to==Guided)pilotTo(X,Z);cruiseHigh=high_;circling=round&&goal>=0;}
   aroundWait=0;
  }
  // What the display tells about this spot.

@@ -48,6 +48,7 @@ using namespace ND;
 #include "Felled.h"
 #include "../Source/NeonDrive/Race.h"
 #include "build/jni/tw_neondrive_Main.h"
+static ND::Real::Guide guide; // The navigation on show; the autopilot drives to the same place.
 struct P3 {float x,y,z;};
 static void playerMesh(const Game& g,std::vector<V>& out,CarCache& cache){
  if(g.model>=12)cache.append(g,g.model,out);
@@ -1416,7 +1417,7 @@ struct Renderer {
    sim.trigger=war&&(keys&tw_neondrive_Main_GUN);sim.launch=war&&(keys&tw_neondrive_Main_ROCKET);}
   sim.stands=nullptr;if(sim.real()&&!touring){toppled.gather(cache.live);sim.stands=&toppled.stands;}
   sim.climb=int((keys&tw_neondrive_Main_RISE)!=0)-int((keys&tw_neondrive_Main_SINK)!=0);
-  if(command>=tw_neondrive_Main_AUTO_DRIVE&&command<tw_neondrive_Main_AUTO_DRIVE+200&&sim.real()&&sim.loose){const int to=command-tw_neondrive_Main_AUTO_DRIVE-1;if(to<0&&sim.automatic)sim.pilotEnd();else sim.pilotStart(to);}
+  if(command>=tw_neondrive_Main_AUTO_DRIVE&&command<tw_neondrive_Main_AUTO_DRIVE+200&&sim.real()&&sim.loose){const int to=command-tw_neondrive_Main_AUTO_DRIVE-1;if(to<0&&sim.automatic)sim.pilotEnd();else{sim.pilotStart(to);if(to<0&&guide.on)sim.pilotTo(guide.goalX,guide.goalZ);}} // With a navigation running that is where it goes.
   // The wheel or the brake takes over at once.
   if(sim.automatic&&(!sim.real()||!sim.loose||std::abs(steering)>.28f||(keys&6)||race.state!=Race::Idle))sim.pilotEnd();
   if(!paused&&!bench){
@@ -2484,12 +2485,10 @@ extern "C" JNIEXPORT jint JNICALL Java_tw_neondrive_Main_course(JNIEnv* e,jclass
 // Navigation: the goal in the metres of the map on show, called some five times a
 // second by the thread that draws. out: metres left, metres to the next turn (-1: none),
 // its angle, the street after it, 1 if the way reaches the goal; then x, z of the way ahead.
-#include "Guide.h"
-static ND::Real::Guide guide;
 extern "C" JNIEXPORT jint JNICALL Java_tw_neondrive_Main_guide(JNIEnv* e,jclass,jlong p,jfloat x,jfloat z,jboolean on,jfloatArray out){
  if(!p)return 0;auto& g=((Renderer*)p)->sim;
- if(!on||!g.real()){guide.stop();return 0;}
- guide.to(x,z);if(!guide.tick(g.x,g.alt,g.z,g.heading,g.gliding,.2f))return 0;
+ if(!on||!g.real()){guide.stop();if(g.automatic)g.pilotFree();return 0;}
+ guide.to(x,z);if(g.automatic)g.pilotTo(x,z);if(!guide.tick(g.x,g.alt,g.z,g.heading,g.gliding,.2f))return 0;
  const int room=e->GetArrayLength(out);std::vector<float> v{guide.left,guide.turn.in,guide.turn.angle,float(guide.turn.name),guide.whole?1.f:0.f};
  // Close by every point, further on fewer and fewer.
  float last=-1e9f,here=guide.way.empty()?0.f:guide.way[guide.at].along;

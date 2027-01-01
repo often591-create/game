@@ -898,7 +898,7 @@ static native void leave(boolean on);
   boolean guiding(){return goal!=null&&real()&&!touring()&&!inEvent()&&!racing();}
   void guideTo(double lat,double lon,String name){
    goalName=name;goal=new double[]{lat,lon};guided=new float[0];picker.open=paper.open=false;consumed=true;paused=false;fromDrive=false;
-   message("導航到 "+name);
+   message("導航到 "+name+(s[AUTO]>0?"  ·  自動駕駛照路線開":"  ·  開自動駕駛就會照路線走"));
   }
   void endGuide(){goal=null;guided=new float[0];picker.guiding=false;}
   // "300 m 後右轉  ·  中山路", or what is left when it only goes on.
@@ -968,7 +968,7 @@ static native void leave(boolean on);
   void paperTap(float x,float y){
    int pick=paper.touch(x,y,W,H);if(pick==-2)return;
    if(pick==-3){if(real()&&!pickingStop){paper.open=false;openNation();}else{picker.redraw=this::postInvalidate;picker.show(0,0,null);}consumed=true;return;}
-   if(pick>=RealMap.DRIVE){paper.open=false;consumed=true;fromDrive=pickingStop=false;buttons=0;steering=0;autoPressed=true;command.set(AUTO_DRIVE+1+pick-RealMap.DRIVE);paused=false;message("自動駕駛  ·  前往 "+paper.show.place[pick-RealMap.DRIVE]);return;}
+   if(pick>=RealMap.DRIVE){paper.open=false;consumed=true;endGuide();fromDrive=pickingStop=false;buttons=0;steering=0;autoPressed=true;command.set(AUTO_DRIVE+1+pick-RealMap.DRIVE);paused=false;message("自動駕駛  ·  前往 "+paper.show.place[pick-RealMap.DRIVE]);return;}
    if(pick<0){closePaper();return;}
    paper.open=false;consumed=true;
    pickingStop=intro=navigating=fromDrive=false;buttons=0;steering=0;hintEnd=0;camera=camera==3?0:camera;noticeEnd=0;
@@ -979,7 +979,7 @@ static native void leave(boolean on);
   // What the autopilot has to say: that it arrived, or that the wheel is yours again.
   void watchAuto(){
    int now=(int)s[AUTO],done=(int)s[AUTO_DONE];RealMap.Sheet on=paper.drive;int g=(int)s[AUTO_GOAL];
-   if(now>0&&on!=null)autoPlace=g>=0&&g<on.place.length?on.place[g]:"";
+   if(now>0&&g==9000)autoPlace=goalName;else if(now>0&&on!=null)autoPlace=g>=0&&g<on.place.length?on.place[g]:"";
    if(autoDone>=0&&done>autoDone)message(now==2?"到"+autoPlace+"上空了  ·  按下降就能降落":"到"+autoPlace+"了  ·  方向盤還給你");
    else if(autoNo>=0&&(int)s[AUTO_NO]>autoNo)message("從這裡沒有路可以開過去  ·  用飛的試試");
    else if(autoSeen>0&&now==0&&!autoPressed)message("自動駕駛關閉  ·  換你開");
@@ -2064,7 +2064,7 @@ static native void leave(boolean on);
     float mid=autoShown()&&autoY()<60?Math.min(W/2,autoX()-88):W/2; // Makes way for the button and the clock.
     final boolean led=guiding();
     rect(c,mid-84,14,168,navigating||led?47:29,glass,10);
-    String line=navigating?nextStep():led?guideLine():s[AUTO]>0?autoLine():turn;
+    String line=navigating?nextStep():led?(s[AUTO]>0?"自駕  ·  ":"")+guideLine():s[AUTO]>0?autoLine():turn;
     p.setTypeface(strong);p.setTextSize(12);
     type(c,line,mid,33,Math.min(12,12*160/p.measureText(line)),navigating||led?gold:s[AUTO]>0?cyan:white,strong,Paint.Align.CENTER);
     if(led){final float[] g=guided;text(c,goalName+"    剩 "+distance(g.length>0?g[0]/RealMap.WIDE:0),mid,51,11,white,false,true);}
@@ -2350,7 +2350,7 @@ static native void leave(boolean on);
     }
     else if(clockOpen){pickHour(x,y);return true;}
     else if(!paused&&s[8]==0&&s[14]==0&&autoShown()&&x>=autoX()-2&&x<=autoX()+52&&y>=autoY()-14&&y<=autoY()+41){
-     boolean on=s[AUTO]>0;autoPressed=true;buttons=0;steering=0;command.set(AUTO_DRIVE);message(on?"自動駕駛關閉":"自動駕駛開啟  ·  打方向或踩煞車就換你開");return true;
+     boolean on=s[AUTO]>0;autoPressed=true;buttons=0;steering=0;command.set(AUTO_DRIVE);message(on?"自動駕駛關閉":guiding()?"自動駕駛開啟  ·  照路線去 "+goalName:"自動駕駛開啟  ·  打方向或踩煞車就換你開");return true;
     }
     else if(s[14]==0&&y<=55&&x>=W-254&&x<W-157){openClock();return true;}
     else if(y<=55&&x>=W-157&&x<W-67){showStats=!showStats;invalidate();return true;}

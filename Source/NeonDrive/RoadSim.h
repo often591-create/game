@@ -123,6 +123,9 @@ constexpr DriveProfile driveProfiles[]={
  {296.f/3.6f,296.f/3.6f,0,10.25f,12.65f,1.17f,3.2f,.88f}, // 992 GT3 RS
  {310.f/3.6f,310.f/3.6f,0,10.85f,12.10f,1.09f,3.0f,.87f}  // Huracan STO
 };
+}
+#include "Guide.h"
+namespace ND {
 struct Game {
  // A real constructor: GCC 13 fails internally when it builds a record of
  // this size as a temporary from its default member values alone.
