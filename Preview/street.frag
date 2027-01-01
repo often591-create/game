@@ -79,7 +79,7 @@ vec3 natural(float code,float up,vec2 p){
   vec2 f=floor(mat2(cos(turn),sin(turn),-sin(turn),cos(turn))*s/vec2(150.,90.));float crop=noise(f),ripe=noise(f.yx+11.);
   vec3 field=mix(vec3(.185,.250,.135),vec3(.300,.330,.165),crop);field=mix(field,vec3(.415,.360,.225),step(.72,ripe));
   field=mix(field,vec3(.130,.190,.120),smoothstep(.52,.70,fb(p*.0017+2.)));
-  field=mix(field,roof*(.8+.3*r),step(.93,noise(floor(p/130.)+5.))*.8); // A village.
+  field=mix(field,roof*(.8+.3*r),step(.93,noise(floor(p/130.)+5.))*.8*step(6.007,code)); // A village; where one drives (6.005) they are real.
   return mix(field,built,smoothstep(.25,.75,town+.9*(fb(p*.0031)-.5)*(1.-town)));
  }
  if(kind<1.5)g=mix(vec3(.70,.560,.380),vec3(.60,.455,.295),.6*a+.4*b_);

@@ -445,7 +445,7 @@ inline void woods(const City& c,const Stream::TileRef& ref,std::vector<Tree>& tr
   const uint32_t seed=uint32_t((ref.x*28+i)*73856093)^uint32_t((ref.z*28+j)*19349663);const uint32_t h=seed*2654435761u>>5;
   const float x=ox+(i+.2f+.6f*float(h&255)/255.f)*Stream::width/28,z=oz+(j+.2f+.6f*float(h>>8&255)/255.f)*Stream::width/28,y=c.terrain(x,z);
   if(y<2.f||c.covered(x,z)==2)continue;
-  const bool park=c.covered(x,z)==1;if(!park&&(h>>16&3)==0)continue;
+  const uint8_t cov=c.covered(x,z);const bool park=cov==1;if(!park&&((h>>16&3)==0||cov==4||(cov==3&&(h>>24&15)!=0)))continue;
   // Where the land is not green by itself: a few trees in the open, spruce on
   // the shaded slopes below the snow, none among the dunes.
   if(c.land&&c.land!=City::Winter&&!park){
@@ -494,7 +494,7 @@ inline void road(Painter& p,const City& c,const Seg& s,int lod){
   }
   return;
  }
- const float verge=City::verge(e);const bool lifted=e.kind<5&&!e.link()&&!e.tunnel();
+ const float verge=City::verge(e);const bool lifted=e.kind<5&&!e.link()&&!e.tunnel()&&!e.fast();
  const float mx=.5f*(a.x+b.x),my=.5f*(a.y+b.y),mz=.5f*(a.z+b.z);const float earth=c.terrain(mx,mz);
  for(int side:{-1,1}){
   const float w0=side*half,w1=side*(half+verge),h=lifted?KerbRise:.02f;
@@ -508,7 +508,7 @@ inline void road(Painter& p,const City& c,const Seg& s,int lod){
   if(shut&&(lod==0||e.bridge())){
    const float rim=e.tunnel()?side*(half+verge+.15f):w1; // As wide as the ground was cut, also where no wall stands.
    const P3 i0=L(w0,h),i1=R(w0,h),o0=L(rim,h),o1=R(rim,h);
-   for(const P3& q:side>0?std::array<P3,6>{i0,i1,o1,i0,o1,o0}:std::array<P3,6>{o0,o1,i1,o0,i1,i0})p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,0x565759,0,0,0,36});
+   for(const P3& q:side>0?std::array<P3,6>{i0,i1,o1,i0,o1,o0}:std::array<P3,6>{o0,o1,i1,o0,i1,i0})p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,e.fast()?0x3a3c3fu:0x565759u,0,0,0,36});
    if(lod==0&&lifted){if(side>0)p.quad(L(w0,0),R(w0,0),i1,i0,0x8c8e90);else p.quad(i0,i1,R(w0,0),L(w0,0),0x8c8e90);}
    if(lod==0&&!e.bridge()&&!e.tunnel()){// Where the slope falls away, or a lower street was cut into it, a
     // retaining wall reaches down to the ground.
@@ -517,6 +517,8 @@ inline void road(Painter& p,const City& c,const Seg& s,int lod){
     for(int i=1,n=int(len/3.f)+1;i<n;i++){const float t=float(i)/n,lim=c.skirt(s.edge,u.x+t*(v.x-u.x),u.y+t*(v.y-u.y),u.z+t*(v.z-u.z),dx,dz),here=f0+t*(f1-f0);if(lim<here-.6f){f0=std::min(f0,lim);f1=std::min(f1,lim);}}
     const P3 d0=L(w1,-f0),d1=R(w1,-f1);if(side>0)p.quad(o0,o1,d1,d0,0x77797a);else p.quad(d0,d1,o1,o0,0x77797a);}
   }
+  if(e.fast()&&!lod)c.fence(s.edge,s.k,side,[&](const P3& r0,const P3& r1){ // A steel rail on short posts.
+   p.bar(r0,r1,.05f,.45f,.80f,0xb9bec2);p.bar({r0.x-.07f,r0.y,r0.z},{r0.x+.07f,r0.y,r0.z},.07f,-.3f,.62f,0x8b9094);});
   if(e.bridge()||e.tunnel())c.fence(s.edge,s.k,side,[&](const P3& r0,const P3& r1){
    if(e.tunnel()){
     // Tiled wall with a strip of light under the ceiling.
@@ -630,12 +632,15 @@ inline void earth(Painter& p,const City& c,int ix,int iz,int lod){
    if(all==4){const P3 q[4]={a,d,e,b};for(int o:{0,1,2,0,2,3})p.out.push_back({q[o].x-p.ox,c.open?q[o].y:0.f,q[o].z-p.oz,0x3f6b62,near_[o],1,0,12});continue;}}
   if(cover==2&&std::max({a.y,b.y,d.y,e.y})<-.5f){p.quad({a.x,0,a.z},{d.x,0,d.z},{e.x,0,e.z},{b.x,0,b.z},0x3f6b62,12);continue;}
   // Whatever is neither street nor yard is overgrown in this climate.
+  // Fields and sand, as the land far off is drawn: one kind to a square, since a
+  // shade between two kinds would be a third one. Not under snow.
+  const float country=c.land==City::Winter?0.f:cover==3?6.005f:cover==4?1.02f:0.f;
   auto lay=[&](const P3& q){
-   const float r=roadside(c,q.x,q.z,q.y),h=houseAt(c,q.x,q.z);const bool park=c.covered(q.x,q.z)==1;
+   const float r=roadside(c,q.x,q.z,q.y),h=houseAt(c,q.x,q.z);const uint8_t cov=c.covered(q.x,q.z);const bool park=cov==1||cov==6;
    // The centre is paved from wall to wall; green clings to what is steep.
    float gx=0,gz=0;c.terrain(q.x,q.z,&gx,&gz);const float steep=sat((std::hypot(gx,gz)-.10f)/.22f),far=sat((std::hypot(q.x-c.heartX,q.z-c.heartZ)-c.paved)/1000.f);
-   const float g=sat((std::min(r-(park?1.5f:5.5f),(h-(park?1.f:3.f))*1.6f))/4.f)*(park?1.f:std::max(steep,c.land?far:.75f*far));
-   p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,0x525355,g,!c.open&&c.land==City::Winter&&q.y<2.5f?1.f:0.f,c.ground_(q.y),36});
+   const float g=sat((std::min(r-(park?1.5f:cov==3?3.f:5.5f),(h-(park?1.f:3.f))*1.6f))/4.f)*(park?1.f:std::max(steep,cov==5?.22f+.36f*rough(int(std::floor(q.x/34)),int(std::floor(q.z/34))):c.land?far:.75f*far));
+   p.out.push_back({q.x-p.ox,q.y,q.z-p.oz,0x525355,g,!c.open&&c.land==City::Winter&&q.y<2.5f?1.f:0.f,country?country:c.ground_(q.y),36});
   };
   // Where a tunnel comes to the surface the ground is cut along its very walls:
   // out goes only what lies between them, above the asphalt and below the

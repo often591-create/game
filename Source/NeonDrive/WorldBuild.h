@@ -9,6 +9,7 @@
 // there is nothing there.
 #include "RealCity.h"
 #include "VectorTile.h"
+#include "WorldTown.h"
 #include <algorithm>
 #include <unordered_map>
 #include <cstdio>
@@ -66,11 +67,13 @@ struct Dem {
 
 // What one vector tile holds, in metres of the frame it was read for: global
 // integer coordinates (tile*4096+pixel), so that neighbours meet exactly.
+constexpr uint8_t Fast=16; // A motorway: nothing stands along it. See Edge::fast().
 struct Line {std::vector<std::pair<int64_t,int64_t>> p;uint8_t kind,flags;int8_t layer;float width;};
-struct Area {std::vector<std::vector<std::pair<int64_t,int64_t>>> rings;uint8_t cover;}; // 1 green, 2 water, 3 lived in.
+struct Area {std::vector<std::vector<std::pair<int64_t,int64_t>>> rings;uint8_t cover;}; // A Zone.
 struct House {std::vector<std::pair<int64_t,int64_t>> ring;float height,min;};
 struct Named {std::vector<std::pair<int64_t,int64_t>> p;std::string name;};
-struct Data {std::vector<Line> lines;std::vector<Area> areas;std::vector<House> houses;std::vector<Named> names;};
+struct Spot {int64_t x,y;uint8_t rank;}; // 1 city, 2 town, 3 village, 4 hamlet, 5 a part of a city.
+struct Data {std::vector<Line> lines;std::vector<Area> areas;std::vector<House> houses;std::vector<Named> names;std::vector<Spot> places;std::array<uint16_t,Blocks*Blocks> shops{};};
 
 // The part of a line inside the square 0..Extent, as pieces.
 inline void clip(const Mvt::Path& in,std::vector<Mvt::Path>& out){
@@ -93,14 +96,24 @@ inline int roadKind(const std::string& c){
 }
 inline Data parse(const Tile& t,const std::vector<uint8_t>& raw){
  Data d;
- const auto layers=Mvt::read(raw.data(),raw.size(),[](const std::string& n){return n=="transportation"||n=="transportation_name"||n=="building"||n=="water"||n=="landcover"||n=="landuse"||n=="park";});
+ const auto layers=Mvt::read(raw.data(),raw.size(),[](const std::string& n){return n=="transportation"||n=="transportation_name"||n=="building"||n=="water"||n=="landcover"||n=="landuse"||n=="park"||n=="place"||n=="poi";});
  for(const auto& l:layers){
   const double s=double(Extent)/l.extent;const int64_t ox=int64_t(t.x)*Extent,oy=int64_t(t.y)*Extent;
   auto G=[&](const Mvt::Point& p){return std::pair<int64_t,int64_t>{ox+std::llround(p.x*s),oy+std::llround(p.y*s)};};
   auto scaled=[&](const Mvt::Path& p){Mvt::Path q=p;for(auto& v:q){v.x=int(std::lround(v.x*s));v.y=int(std::lround(v.y*s));}return q;};
   for(const auto& f:l.features){
+   if(l.name=="poi"){
+    if(f.type==1)for(const auto& path:f.paths)for(const auto& v:path){const double x=v.x*s,y=v.y*s;if(x>=0&&y>=0&&x<Extent&&y<Extent){auto& n=d.shops[size_t(y*Blocks/Extent)*Blocks+size_t(x*Blocks/Extent)];if(n<65535)n++;}}
+    continue;
+   }
+   if(l.name=="place"){
+    const std::string c=l.str(f,"class");const int rank=c=="city"?1:c=="town"?2:c=="village"?3:c=="hamlet"||c=="isolated_dwelling"?4:c=="suburb"||c=="quarter"||c=="neighbourhood"||c=="borough"?5:0;
+    // The same point stands in the margin of the tiles around; its own one has it.
+    if(rank&&f.type==1)for(const auto& path:f.paths)for(const auto& v:path)if(v.x>=0&&v.y>=0&&v.x<l.extent&&v.y<l.extent){const auto q=G(v);d.places.push_back({q.first,q.second,uint8_t(rank)});}
+    continue;
+   }
    if(l.name=="transportation"&&f.type==2){
-    const int kind=roadKind(l.str(f,"class"));if(kind<0)continue;
+    const std::string class_=l.str(f,"class");const int kind=roadKind(class_);if(kind<0)continue;
     const std::string br=l.str(f,"brunnel");if(br=="ford")continue;
     const bool link=l.num(f,"ramp")>0,bridge=br=="bridge",tunnel=br=="tunnel";const int one=int(l.num(f,"oneway"));
     // As in real_city.py, true metres.
@@ -109,7 +122,7 @@ inline Data parse(const Tile& t,const std::vector<uint8_t>& raw){
     for(const auto& path:f.paths){
      std::vector<Mvt::Path> pieces;clip(scaled(path),pieces);
      for(auto& q:pieces){
-      Line line;line.kind=uint8_t(kind);line.flags=uint8_t((one?1:0)|(bridge?2:0)|(tunnel?4:0)|(link?8:0));line.layer=int8_t(std::clamp(l.num(f,"layer"),-5.0,5.0));line.width=w;
+      Line line;line.kind=uint8_t(kind);line.flags=uint8_t((one?1:0)|(bridge?2:0)|(tunnel?4:0)|(link?8:0)|(class_=="motorway"?Fast:0));line.layer=int8_t(std::clamp(l.num(f,"layer"),-5.0,5.0));line.width=w;
       for(const auto& v:q)line.p.push_back({ox+v.x,oy+v.y});
       if(one<0)std::reverse(line.p.begin(),line.p.end());
       d.lines.push_back(std::move(line));
@@ -131,10 +144,10 @@ inline Data parse(const Tile& t,const std::vector<uint8_t>& raw){
     }
    }else if(f.type==3){
     uint8_t cover=0;const std::string c=l.str(f,"class");
-    if(l.name=="water"){if(c!="swimming_pool"&&l.num(f,"intermittent")<=0&&l.str(f,"brunnel")!="tunnel")cover=2;}
-    else if(l.name=="park")cover=1;
-    else if(l.name=="landcover")cover=c=="wood"||c=="grass"||c=="wetland"?1:0;
-    else if(l.name=="landuse")cover=c=="residential"||c=="commercial"||c=="industrial"||c=="retail"?3:0;
+    if(l.name=="water"){if(c!="swimming_pool"&&l.num(f,"intermittent")<=0&&l.str(f,"brunnel")!="tunnel")cover=Water;}
+    else if(l.name=="park")cover=c=="protected_area"?0:Green; // Whole counties are protected, villages and all.
+    else if(l.name=="landcover")cover=c=="wood"||c=="wetland"?Green:c=="grass"?(l.str(f,"subclass")=="park"||l.str(f,"subclass")=="scrub"?Green:Lawn):c=="farmland"?Field:c=="sand"?Sand:0;
+    else if(l.name=="landuse")cover=c=="residential"?Homes:c=="commercial"||c=="retail"?Trade:c=="industrial"||c=="garages"?Works:c=="school"||c=="university"||c=="college"||c=="hospital"||c=="kindergarten"?Campus:c=="pitch"||c=="track"||c=="playground"||c=="stadium"||c=="cemetery"||c=="railway"||c=="quarry"||c=="zoo"||c=="theme_park"||c=="dam"||c=="military"?Bare:0;
     if(!cover)continue;
     Area area;area.cover=cover;for(const auto& path:f.paths){area.rings.emplace_back();for(const auto& v:path)area.rings.back().push_back(G(v));}
     d.areas.push_back(std::move(area));
@@ -245,10 +258,10 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
  auto mz=[&](int64_t gy){return frame.z(latOf(double(gy)/Extent));};
 
  // --- water, woods and parks, and where people live
- std::vector<uint8_t> lived(H.size(),0);
+ std::vector<uint8_t> lived(H.size(),0); // lived: a Zone.
  {
   std::vector<float> cross;
-  for(int want:{3,1,2})for(const auto& [t,d]:data)for(const auto& a:d->areas)if(a.cover==want){
+  for(int want:{Homes,Works,Trade,Campus,Field,Lawn,Sand,Green,Bare,Water})for(const auto& [t,d]:data)for(const auto& a:d->areas)if(a.cover==want){
    struct Side {float x0,z0,x1,z1;};std::vector<Side> sides;float lo=1e9f,hi=-1e9f;
    for(const auto& ring:a.rings){
     if(ring.size()<3)continue;std::vector<P2> q;q.reserve(ring.size());for(const auto& v:ring)q.push_back({mx(v.first),mz(v.second)});
@@ -262,7 +275,7 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
     std::sort(cross.begin(),cross.end());
     for(size_t k=0;k+1<cross.size();k+=2){
      const int i0=std::max(0,int(std::ceil((std::max(cross[k],ax)-x0)/Cell))),i1=std::min(nx-1,int(std::floor((std::min(cross[k+1],bx)-x0)/Cell)));
-     for(int i=i0;i<=i1;i++){const size_t at=size_t(j)*nx+i;if(want==3)lived[at]=1;else cover[at]=uint8_t(want);}
+     for(int i=i0;i<=i1;i++){const size_t at=size_t(j)*nx+i;if(want>=Homes&&want<=Bare)lived[at]=uint8_t(want);else{cover[at]=uint8_t(want==Field?Fields:want==Sand?Sands:want==Lawn?Lawns:want);if(want==Field||want==Green)lived[at]=Open;}}
     }
    }
   }
@@ -546,6 +559,42 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
    }
   }
  }
+ // --- how much of a town it is, block by block. From the tiles alone, so that
+ // whoever comes the other way finds the same.
+ const Country land=country(r.atLon,r.atLat);const int across_=(2*r.radius+1)*Blocks;
+ const int64_t gx0=int64_t(middle.x-r.radius)*Extent,gy0=int64_t(middle.y-r.radius)*Extent;constexpr int64_t Part=Extent/Blocks;
+ std::vector<Block> blocks(size_t(across_)*across_);const float side_=(east-west)/across_,km2=side_*side_*1e-6f;
+ auto blockAt=[&](int64_t gx,int64_t gy){return size_t(std::clamp<int64_t>((gy-gy0)/Part,0,across_-1))*across_+size_t(std::clamp<int64_t>((gx-gx0)/Part,0,across_-1));};
+ // From metres: north is up, and within so few tiles latitude runs evenly enough.
+ auto blockOf=[&](float x,float z){return size_t(std::clamp(int((north-z)/(north-south)*across_),0,across_-1))*across_+size_t(std::clamp(int((x-west)/side_),0,across_-1));};
+ {
+  std::vector<Block> raw(blocks.size());const double unit=(east-west)/double((2*r.radius+1)*Extent);
+  for(const auto& [t,d]:data){
+   for(const auto& l:d->lines){
+    if(l.kind>4||(l.flags&(8|Fast)))continue;
+    for(size_t i=0;i+1<l.p.size();i++){const double dx=double(l.p[i+1].first-l.p[i].first),dy=double(l.p[i].second-l.p[i+1].second);const float len=float(std::hypot(dx,dy)*unit);if(len<.5f)continue;
+     const int n=1+int(len/130.f);const float turn=4*float(std::atan2(dy,dx)),share=len/n*.001f/km2*(l.flags&1?.6f:1.f);
+     for(int k=0;k<n;k++){auto& b=raw[blockAt(l.p[i].first+int64_t(dx*(k+.5)/n),l.p[i].second-int64_t(dy*(k+.5)/n))];b.streets+=share;b.c4+=share*std::cos(turn);b.s4+=share*std::sin(turn);}}
+   }
+   for(int j=0;j<Blocks;j++)for(int i=0;i<Blocks;i++)raw[blockAt(int64_t(t.x)*Extent+i*Part,int64_t(t.y)*Extent+j*Part)].shops+=d->shops[size_t(j)*Blocks+i]/km2;
+   for(const auto& h:d->houses){
+    auto& b=raw[blockAt(h.ring[0].first,h.ring[0].second)];double a=0;for(size_t i=0;i<h.ring.size();i++){const auto& u=h.ring[i];const auto& v=h.ring[(i+1)%h.ring.size()];a+=double(u.first-h.ring[0].first)*double(v.second-h.ring[0].second)-double(v.first-h.ring[0].first)*double(u.second-h.ring[0].second);}
+    const float area_=float(std::abs(a)*.5*unit*unit);b.houses++;b.roofs+=area_;if(h.height>0&&std::abs(h.height-5.f)>.01f&&area_>150){b.high+=h.height;b.weight++;}
+   }
+   for(const auto& q:d->places)if(q.rank<=2||q.rank==5)raw[blockAt(q.x,q.y)].town+=q.rank==5?.5f:1.f;
+  }
+  for(int j=0;j<across_;j++)for(int i=0;i<across_;i++){
+   Block& b=blocks[size_t(j)*across_+i];float all=0;
+   for(int v=-1;v<=1;v++)for(int u=-1;u<=1;u++){if(i+u<0||j+v<0||i+u>=across_||j+v>=across_)continue;const auto& q=raw[size_t(j+v)*across_+i+u];const float w=(u?1.f:2.f)*(v?1.f:2.f);all+=w;
+    b.streets+=w*q.streets;b.shops+=w*q.shops;b.c4+=w*q.c4;b.s4+=w*q.s4;b.houses+=w*q.houses;b.roofs+=w*q.roofs;b.high+=q.high;b.weight+=q.weight;b.town+=w*q.town;}
+   b.streets/=all;b.shops/=all;b.houses/=all;b.roofs/=all;const float near_=std::min(1.f,b.town/all*2);
+   b.town=sat(.62f*sat((b.streets-1.6f)/6.5f)+.55f*sat(b.shops/220.f)+.12f*near_+.25f*sat(b.roofs*1e-6f/km2/.22f));
+   // The map knows the houses here: eight to a kilometre of street, or much of
+   // the ground. In China and Korea a few large ones are often all there is;
+   // what is made up then stands between them.
+   const bool big=land==China||land==Korea;b.mapped=b.houses>std::max(1.5f,b.streets*km2*(big?40.f:8.f))||b.roofs*1e-6f>(big?.11f:.07f)*km2;
+  }
+ }
  // --- houses
  struct Made {std::vector<P2> ring;float base,top,front;uint32_t seed;};
  std::vector<Made> houses;
@@ -590,6 +639,14 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
  };
  const Tile inner=middle;
  std::vector<int> count(data.size(),0);
+ std::vector<uint8_t> built(H.size(),0); // Where a house stands already, for those that are made up.
+ auto stamp=[&](const std::vector<P2>& q){
+  float lo=1e9f,hi=-1e9f;for(const P2& p:q){lo=std::min(lo,p.z);hi=std::max(hi,p.z);const size_t at_=cellOf(p.x,p.z);built[at_]=1;}
+  for(int j=std::max(0,int(std::ceil((lo-z0)/Cell))),j1=std::min(nz-1,int((hi-z0)/Cell));j<=j1;j++){
+   const float z=z0+j*Cell+.001f;float cut[16];int n=0;for(size_t i=0;i<q.size()&&n<16;i++){const P2& u=q[i];const P2& v=q[(i+1)%q.size()];if((u.z>z)!=(v.z>z))cut[n++]=u.x+(z-u.z)/(v.z-u.z)*(v.x-u.x);}
+   std::sort(cut,cut+n);for(int k=0;k+1<n;k+=2)for(int i=std::max(0,int(std::ceil((cut[k]-x0)/Cell-.3f))),i1=std::min(nx-1,int((cut[k+1]-x0)/Cell+.3f));i<=i1;i++)built[size_t(j)*nx+i]=1;
+  }
+ };
  for(size_t n=0;n<data.size();n++){
   const bool outer=std::max(std::abs(data[n].first.x-inner.x),std::abs(data[n].first.y-inner.y))>1;
   for(const auto& h:data[n].second->houses){
@@ -605,48 +662,94 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
    if(in&&h.min<4.f){for(P2& p:q)for(int k=0;k<6&&onRoad(p.x,p.z,0);k++){p.x+=(cx-p.x)*.2f;p.z+=(cz-p.z)*.2f;}a=area(q);if(std::abs(a)<22.f)continue;}
    const uint32_t seed=hash(h.ring[0].first,h.ring[0].second);
    float height=h.height;bool known=height>0&&std::abs(height-5.f)>.01f; // 5 is what the tiles say when nobody knows.
-   if(!known){const float u=float(seed&1023)/1023.f,s=std::abs(a);height=s<130?4.5f+u*5:s<260?6+u*9:s<1500?9+u*u*24:s<5000?9+u*14:7+u*7;}
+   if(!known){
+    // Longest wall against what the area makes of it: a slab or a point block.
+    float wall=1;for(size_t k=0;k<q.size();k++){const P2& u=q[k];const P2& v=q[(k+1)%q.size()];wall=std::max(wall,std::hypot(v.x-u.x,v.z-u.z));}
+    const size_t own=blockOf(cx,cz);height=guess(land,blocks[own],lived[cellOf(cx,cz)],std::abs(a),wall*wall/std::abs(a),seed,hash(h.ring[0].first/Part,h.ring[0].second/Part));
+   }
    if(h.min<4.f&&across(q,ground(cx,cz)+height))continue;
-   add(q,height,h.min,seed>>8,known);
+   stamp(q);add(q,height,h.min,seed>>8,known);
   }
  }
  result->houses=int(houses.size());
- // Where the map knows the streets but not the houses, houses are made up
- // along the streets. They are not real, and the display says so.
- for(size_t n=0;n<data.size();n++){
-  const Tile t=data[n].first;const float ax=mx(int64_t(t.x)*Extent),bx=mx(int64_t(t.x+1)*Extent),az=mz(int64_t(t.y+1)*Extent),bz=mz(int64_t(t.y)*Extent);
-  float length=0;std::vector<int> streets;
-  for(size_t i=0;i<roads.size();i++){
-   const auto& e=roads[i];if((e.flags&14)||e.kind<1||e.kind>4)continue;const P2 m=pts[e.ids[e.ids.size()/2]];if(m.x<ax||m.x>=bx||m.z<az||m.z>=bz)continue;
-   streets.push_back(int(i));for(size_t k=0;k+1<e.ids.size();k++)length+=std::hypot(pts[e.ids[k+1]].x-pts[e.ids[k]].x,pts[e.ids[k+1]].z-pts[e.ids[k]].z);
-  }
-  // Fewer than eight houses to a kilometre of street: the map is empty here.
-  if(length<1500.f||count[n]>length*.008f)continue;
-  const bool mapped=std::any_of(data[n].second->areas.begin(),data[n].second->areas.end(),[](const Area& a){return a.cover==3;});
-  for(int i:streets){
-   const auto& e=roads[i];float run=0,next=9;
-   for(size_t k=0;k+1<e.ids.size();k++){
-    const P2 a=pts[e.ids[k]],b=pts[e.ids[k+1]];const float l=std::hypot(b.x-a.x,b.z-a.z);if(l<.1f)continue;const float ux=(b.x-a.x)/l,uz=(b.z-a.z)/l;
-    while(next<=run+l){
-     const float d=next-run;next+=19.f;
-     for(int side:{-1,1}){
-      const uint32_t s=hash(int64_t(std::lround((a.x+ux*d)*2))*2+side,int64_t(std::lround((a.z+uz*d)*2)));
-      if((s&7)<2)continue;
-      const float wide=8.f+float(s>>3&7),depth=8.f+float(s>>6&7),off=e.width*.5f+4.5f+depth*.5f;
-      const float cx=a.x+ux*d+uz*off*side,cz=a.z+uz*d-ux*off*side;const size_t c_=cellOf(cx,cz);
-      if(cover[c_]==2||cover[c_]==1||(mapped&&!lived[c_]))continue;
-      std::vector<P2> q={{cx-ux*wide*.5f-uz*depth*.5f,cz-uz*wide*.5f+ux*depth*.5f},{cx+ux*wide*.5f-uz*depth*.5f,cz+uz*wide*.5f+ux*depth*.5f},{cx+ux*wide*.5f+uz*depth*.5f,cz+uz*wide*.5f-ux*depth*.5f},{cx-ux*wide*.5f+uz*depth*.5f,cz-uz*wide*.5f-ux*depth*.5f}};
-      if(area(q)>0)std::reverse(q.begin(),q.end());
-      bool clear=!onRoad(cx,cz,depth*.5f);for(const P2& p:q)clear=clear&&!onRoad(p.x,p.z,.5f);if(!clear)continue;
-      // Not on one another: one to a square of 14 m.
-      const uint64_t plot=uint64_t(uint32_t(int(std::floor(cx/14))))<<32|uint32_t(int(std::floor(cz/14)));
-      static thread_local std::unordered_map<uint64_t,const void*> used;static thread_local const void* run_=nullptr;if(run_!=result.get()){used.clear();run_=result.get();}
-      if(!used.emplace(plot,nullptr).second)continue;
-      add(q,(s>>9&15)<13?6.5f+float(s>>13&3)*1.6f:17.f+float(s>>13&7)*2.2f,0,s>>8,false);result->invented++;
-     }
+ // Where the map knows the streets but not the houses, houses are made up as
+ // WorldTown.h says. They are not real, and the display says so.
+ {
+  // Room for a house of this size with so much air around it?
+  auto fits=[&](float x,float z,float ux,float uz,float len,float deep,float room){
+   const float L=len*.5f+1.2f,D=deep*.5f+1.2f;const int na=std::max(1,int(std::ceil(2*L/6.f))),nb=std::max(1,int(std::ceil(2*D/6.f)));
+   if(x-L-D<x0+5||x+L+D>x1-5||z-L-D<z0+5||z+L+D>z1-5)return false;
+   for(int i=0;i<=na;i++)for(int j=0;j<=nb;j++){const float u=-L+2*L*i/na,v=-D+2*D*j/nb;const size_t k=cellOf(x+ux*u-uz*v,z+uz*u+ux*v);if(built[k]||lived[k]==Bare||(cover[k]&&cover[k]!=Lawns))return false;}
+   float lo=1e9f,hi=-1e9f;for(int i:{-1,1})for(int j:{-1,1}){const float g=ground(x+ux*L*i-uz*D*j,z+uz*L*i+ux*D*j);lo=std::min(lo,g);hi=std::max(hi,g);}
+   if(hi-lo>5.f+.1f*len)return false; // Too steep to build on.
+   for(int i=0;i<=na;i++)for(int j=0;j<=nb;j++){const float u=-L+2*L*i/na,v=-D+2*D*j/nb;if(onRoad(x+ux*u-uz*v,z+uz*u+ux*v,room))return false;}
+   return true;
+  };
+  const float inX0=mx(int64_t(middle.x-1)*Extent),inX1=mx(int64_t(middle.x+2)*Extent),inZ0=mz(int64_t(middle.y+2)*Extent),inZ1=mz(int64_t(middle.y-1)*Extent);
+  auto raise=[&](float x,float z,float ux,float uz,float len,float deep,float height,uint32_t seed){
+   const float a=len*.5f,d=deep*.5f;std::vector<P2> q;for(const auto& k:{std::array<float,2>{-a,-d},{-a,d},{a,d},{a,-d}})q.push_back({x+ux*k[0]-uz*k[1],z+uz*k[0]+ux*k[1]});
+   stamp(q);
+   // Two tiles away small ones are left out, as they are of the real ones above.
+   if(len*deep<300&&height<17&&(x<inX0||x>inX1||z<inZ0||z>inZ1))return;
+   add(q,height,0,seed,false);result->invented++;
+  };
+  // A seed for a place, in half metres of the globe rather than of this frame.
+  const double gx_=tileX(frame.lon)*Extent,kx_=(tileX(frame.lonAt(1000))-tileX(frame.lon))*Extent/1000.,gy_=tileY(frame.lat)*Extent,ky_=(tileY(frame.latAt(1000))-tileY(frame.lat))*Extent/1000.;
+  auto seedOf=[&](float x,float z,int more){return hash(std::llround((gx_+x*kx_)*.5)*8+more,std::llround((gy_+z*ky_)*.5));};
+  // A tile with hardly any houses. Where the country is well mapped, an empty
+  // block in a tile full of houses is empty.
+  std::vector<uint8_t> bare(data.size(),1);std::map<Tile,size_t> tileNo;
+  for(size_t n=0;n<data.size();n++){tileNo[data[n].first]=n;float km=0;for(const auto& l:data[n].second->lines)if(l.kind<=4)for(size_t i=0;i+1<l.p.size();i++)km+=float(std::hypot(double(l.p[i+1].first-l.p[i].first),double(l.p[i+1].second-l.p[i].second))*(east-west)/((2*r.radius+1)*Extent))*.001f;
+   if((land==Japan||land==Taiwan)&&float(data[n].second->houses.size())>km*8.f)bare[n]=0;}
+  auto empty=[&](float x,float z){const size_t k=blockOf(x,z);if(blocks[k].mapped)return false;const auto it=tileNo.find(Tile{middle.x-r.radius+int(k%across_)/Blocks,middle.y-r.radius+int(k/across_)/Blocks});return it!=tileNo.end()&&bare[it->second]!=0;};
+  // Villages by 400 m squares, to know which street runs through one.
+  std::vector<std::array<float,3>> villages;
+  for(const auto& [t,d]:data)for(const auto& p:d->places)if(p.rank>=2&&p.rank<=4){
+   const float x=mx(p.x),z=mz(p.y);if(!empty(x,z)||blocks[blockOf(x,z)].town>.42f)continue;villages.push_back({x,z,float(p.rank)});}
+  auto nearVillage=[&](float x,float z){for(const auto& v:villages)if(std::abs(v[0]-x)<260&&std::abs(v[1]-z)<260)return true;return false;};
+  // First what lines the streets, the great ones before the small.
+  for(int kind=0;kind<=4;kind++)for(const auto& e:roads){
+   if(e.kind!=kind||(e.flags&(2|4|8|Fast)))continue;
+   float total=0;for(size_t k=0;k+1<e.ids.size();k++)total+=std::hypot(pts[e.ids[k+1]].x-pts[e.ids[k]].x,pts[e.ids[k+1]].z-pts[e.ids[k]].z);
+   if(total<14)continue;{const P2 m=pts[e.ids[e.ids.size()/2]];if(!empty(m.x,m.z)&&!empty(pts[e.ids[0]].x,pts[e.ids[0]].z)&&!empty(pts[e.ids.back()].x,pts[e.ids.back()].z))continue;}
+   const bool village_=!villages.empty()&&nearVillage(pts[e.ids[e.ids.size()/2]].x,pts[e.ids[e.ids.size()/2]].z);
+   // The houses on both sides one after the other; k and run follow along.
+   for(int side:{-1,1}){
+    size_t k=0;float run=0;auto place=[&](float at_,float& X,float& Z,float& ux,float& uz){
+     for(;;){const P2 a=pts[e.ids[k]],b=pts[e.ids[k+1]];const float l=std::max(.01f,std::hypot(b.x-a.x,b.z-a.z));if(at_<=run+l||k+2>=e.ids.size()){ux=(b.x-a.x)/l;uz=(b.z-a.z)/l;const float t=std::min(at_-run,l);X=a.x+ux*t;Z=a.z+uz*t;return;}run+=l;k++;}};
+    for(float at_=5;at_<total-5;){
+     float X,Z,ux,uz;place(at_,X,Z,ux,uz);const auto& b=blocks[blockOf(X,Z)];const uint32_t s=seedOf(X,Z,side+1);const Front f=front(land,b.town,b.tall(),e.kind,village_,s);
+     // Out in the country only some stretches of a road have houses at all.
+     if(b.town<=.16f&&!village_&&(seedOf(std::floor(X/230)*230,std::floor(Z/230)*230,5)&7)>1){at_+=40;continue;}
+     if(!f.stands){at_+=f.len*.6f+f.gap;continue;}
+     place(std::min(at_+f.len*.5f,total),X,Z,ux,uz);const float off=e.width*.5f+f.back+f.deep*.5f,x=X+uz*off*side,z=Z-ux*off*side;
+     if(!empty(x,z)){at_+=25;continue;}
+     // Rows wall to wall stand closer than the air the test wants.
+     if(fits(x,z,ux,uz,f.gap<1?f.len-5:f.len,f.deep,std::min(f.back-1.5f,3.f)))raise(x,z,ux,uz,f.gap<1?f.len*1.085f:f.len,f.deep,f.height,dress(s>>4,f.glass)),at_+=f.len+f.gap;
+     else at_+=std::max(7.f,f.len*.4f);
     }
-    run+=l;
    }
+  }
+  // Rows of an estate, from the middle of its square outwards.
+  auto rows=[&](float mx_,float mz_,float turn,const Estate& q,float reach,bool round,uint32_t seed,auto&& mine){
+   const float ux=std::cos(turn),uz=std::sin(turn);const int nr=int(reach/q.row),na=int(reach/(q.len+q.gap));
+   for(int j=-nr;j<=nr;j++)for(int i=-na;i<=na;i++){
+    const uint32_t s=hash(int64_t(seed)*4096+j*64+i,7);if(float(s>>8&1023)/1023.f>q.keep)continue;
+    const float u=(i+(round?.3f*(float(s>>18&15)/15.f-.5f):0.f))*(q.len+q.gap),v=j*q.row;if(round&&u*u+v*v>reach*reach)continue;
+    const float x=mx_+ux*u-uz*v,z=mz_+uz*u+ux*v;if(!mine(x,z)||!fits(x,z,ux,uz,q.len,q.deep,q.room))continue;
+    raise(x,z,ux,uz,q.len,q.deep,q.height+q.wobble*(float(s>>22&15)/15.f-.5f)*2,dress(round?s>>4:seed>>4,q.glass)); // An estate is painted alike.
+   }
+  };
+  for(const auto& v:villages){const uint32_t s=seedOf(v[0],v[1],3);const Village w=village(land,r.atLat,int(v[2]),s);const size_t b=blockOf(v[0],v[1]);
+   rows(v[0],v[1],land==China?blocks[b].turn()*.5f:blocks[b].turn(),w.rows,w.reach,true,s,empty);}
+  for(int j=0;j<across_;j++)for(int i=0;i<across_;i++){
+   const size_t k=size_t(j)*across_+i;const auto& b=blocks[k];if(b.mapped)continue;
+   const int64_t gx=gx0+i*Part,gy=gy0+j*Part;const float cx=mx(gx+Part/2),cz=mz(gy+Part/2);if(!empty(cx,cz))continue;
+   // What most of it is for.
+   int votes[11]={};for(int v=-2;v<=2;v++)for(int u=-2;u<=2;u++)votes[std::min<int>(10,lived[cellOf(cx+u*side_*.2f,cz+v*side_*.2f)])]++;
+   uint8_t zone=Open;for(int q:{Homes,Trade,Works,Campus})if(votes[q]>7&&votes[q]>votes[zone])zone=uint8_t(q);
+   const uint32_t s=hash(gx,gy);const Estate q=estate(land,b,zone,s);if(!q)continue;
+   rows(cx,cz,b.turn(),q,side_*.72f,false,s,[&](float x,float z){return blockOf(x,z)==k;});
   }
  }
  // Whatever still reaches into a street, its full width and height, goes: also over
@@ -677,6 +780,13 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
   std::vector<Made> kept;kept.reserve(Most);for(const auto& q:w)kept.push_back(std::move(houses[q.second]));houses.swap(kept);
  }
 
+ // What nobody mapped is yards in a town and fields in the country, where it is flat enough.
+ for(int j=0;j<nz;j++)for(int i=0;i<nx;i++){
+  const size_t at_=size_t(j)*nx+i;if(cover[at_])continue;
+  const float gx_=H[size_t(j)*nx+std::min(nx-1,i+2)]-H[size_t(j)*nx+std::max(0,i-2)],gz_=H[size_t(std::min(nz-1,j+2))*nx+i]-H[size_t(std::max(0,j-2))*nx+i];if(gx_*gx_+gz_*gz_>7.f)continue;
+  const float town=blocks[blockOf(x0+i*Cell,z0+j*Cell)].town;const uint8_t zone=lived[at_];
+  cover[at_]=(zone>=Homes&&zone<=Campus)||town>.36f?Yards:zone==Open&&town<.27f?Fields:0;
+ }
  // --- into the city
  c.scale=.15f;c.nx=nx;c.nz=nz;c.x0=x0;c.z0=z0;c.cell=Cell;c.level=base;
  c.heights.resize(H.size());for(size_t i=0;i<H.size();i++)c.heights[i]=int16_t(std::clamp(std::lround(H[i]/c.scale),-32000l,32000l));

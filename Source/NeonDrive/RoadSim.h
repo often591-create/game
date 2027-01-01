@@ -105,7 +105,7 @@ struct DriveProfile {
 };
 constexpr DriveProfile driveProfiles[]={
  // Boost top   Cruise top   Boost   Base    Stop  Steering
- {600.f/3.6f,  150.f,        20.f,  10.f,   36.f, 1.f},    // 鯤鵬: road, air and water
+ {154.f,       141.f,        19.f,   9.f,   35.f, 1.f},    // 鯤鵬 in the neon world; out in the real one: see profile()
  {245.f/3.6f,  220.f/3.6f,  8.6f,   4.6f,  27.f, 1.12f},  // Turbo hatch
  {278.f/3.6f,  250.f/3.6f,  10.9f,  6.7f,  31.f, 1.08f},  // Rally sedan
  {255.f/3.6f,  230.f/3.6f,  9.3f,   5.1f,  29.f, 1.18f},  // Roadster
@@ -136,6 +136,8 @@ struct Game {
  } parts;
  bool launchTest=false;
  const DriveProfile& profile()const{
+  // With room to run and its fans on, the three-way car does 600 km/h.
+  static constexpr DriveProfile open{600.f/3.6f,150.f,20.f,10.f,36.f,1.f};if(model==0&&real())return open;
   return driveProfiles[model>=0&&model<int(sizeof(driveProfiles)/sizeof(*driveProfiles))?model:0];
  }
  float x=2,z=0,angle=0,vx=0,speed=110.f/3.6f,meters=0;
@@ -925,7 +927,7 @@ struct Game {
   body.car=model;body.u=speed;
   body.rubber=parts.grip()*(1.f-.27f*dirt);body.keen=parts.answer();
   // The fans of the three-way car suck it onto the road, the harder the faster it goes.
-  if(model==0&&!launchTest&&!airborne&&hull<.1f)body.rubber*=1.f+.55f*sat((body.pace()-18.f)/60.f);
+  if(real()&&model==0&&!airborne&&hull<.1f)body.rubber*=1.f+.55f*sat((body.pace()-18.f)/60.f);
   const float worn=fragile?.72f+.28f*health/100.f:1.f; // A battered engine pulls less.
   const float pull=parts.power()*worn,reach=parts.reach(),stopping=car.braking*parts.stop();
   float thrust=0,stop=0;

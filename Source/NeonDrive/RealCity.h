@@ -19,7 +19,8 @@ constexpr float Kerb=2.6f,KerbRise=.14f,DeckDepth=1.3f,Clear=4.6f;
 constexpr float Wide=2.f,Tall=1.3f,LaneWidth=4.2f;
 struct P3 {float x,y,z;};
 struct Edge {int first;uint16_t count;uint8_t kind,flags;float width;int16_t name;int16_t pad;
- bool oneway()const{return flags&1;}bool bridge()const{return flags&2;}bool tunnel()const{return flags&4;}bool link()const{return flags&8;}};
+ bool oneway()const{return flags&1;}bool bridge()const{return flags&2;}bool tunnel()const{return flags&4;}bool link()const{return flags&8;}
+ bool fast()const{return (flags&22)==16;}}; // A motorway on the ground, only known in the streamed world: a guard rail, no footway.
 struct Building {int corner,tri;uint16_t corners,tris;float base,top,front;uint32_t seed;bool known()const{return seed&1;}
  // Three bits hold a style, and apps up to 1.2 read no more than those. A landmark they
  // do not know keeps its kind above them, under a mark no other house has, with the
@@ -221,7 +222,7 @@ struct City {
     raise(Wall{ax,az,cx,cz,b.top-.2f,b.top+q.h});}
   });
   for(size_t i=0;i<edges.size();i++){
-   const auto& e=edges[i];if(!e.bridge()&&!e.tunnel())continue;
+   const auto& e=edges[i];if(!e.bridge()&&!e.tunnel())continue; // The rail of a motorway is only drawn: nobody is to be locked in between two.
    for(int k=0;k+1<e.count;k++)for(int side:{-1,1}){
     fence(int(i),k,side,[&](const P3& a,const P3& b){
     const float up=e.tunnel()?bank(a,b)-.1f:1.1f;
@@ -243,7 +244,7 @@ struct City {
   const float mx=.5f*(a.x+b.x),my=.5f*(a.y+b.y),mz=.5f*(a.z+b.z);
   if(opens(edge,mx,my,mz,.4f)||opens(edge,a.x,a.y,a.z,-.2f)||opens(edge,b.x,b.y,b.z,-.2f))return false;
   const float g=terrain(mx,mz);
-  return e.tunnel()?g>my+.25f:g<my-1.0f;
+  return e.fast()||(e.tunnel()?g>my+.25f:g<my-1.0f);
  }
  // The same for the whole piece. Where another tunnel branches off its wall
  // still runs up to the point of the fork, in short lengths.
@@ -298,7 +299,7 @@ struct City {
  // Whether people live around here: out in the open there are no street lamps
  // and nobody walks.
  bool settled(float x,float z)const{
-  if(!land)return true;const int i0=std::clamp(int((x-x0)/Bucket),0,bx-1),j0=std::clamp(int((z-z0)/Bucket),0,bz-1);
+  if(!land&&!open)return true;const int i0=std::clamp(int((x-x0)/Bucket),0,bx-1),j0=std::clamp(int((z-z0)/Bucket),0,bz-1);
   for(int j=std::max(0,j0-5);j<=std::min(bz-1,j0+5);j++)for(int i=std::max(0,i0-5);i<=std::min(bx-1,i0+5);i++)if(!roofs[size_t(j)*bx+i].empty())return true;
   return false;
  }

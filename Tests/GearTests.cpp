@@ -6,7 +6,7 @@
 using namespace ND;
 namespace {
 constexpr float dt=1.f/120;
-constexpr float boostKmh[]={600.f,245,278,255,340,310,295,315,270,210,430,390};
+constexpr float boostKmh[]={554.4f,245,278,255,340,310,295,315,270,210,430,390};
 constexpr float baseKmh[]={507.6f,220,250,230,304,282,266,286,241,188,386,356};
 constexpr const char* name[]={"Supercar","Hatch","Rally sedan","Roadster","Turbo coupe","GT",
                               "Wagon","Muscle","SUV","Pickup","Hypercar","Endurance"};
@@ -74,7 +74,7 @@ int main(){
  g.step(dt,0,true,false,false);assert(g.speed*3.6f<=210.01f);
  for(int invalid:{-1,16,4000}){
   g.model=invalid;
-  closeTo(g.profile().boostedTop,600.f/3.6f);
+  closeTo(g.profile().boostedTop,154.f);
  }
  std::puts("All 12 city and route handling profiles passed.");
 }

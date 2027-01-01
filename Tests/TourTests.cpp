@@ -12,7 +12,7 @@ static void testDrive(Tour& t,Game& g,bool gas){
  for(;!t.finished&&frames<60*7200;frames++){
   float before=t.at;
   t.tick(g,1.f/60,0,gas,false);
-  assert(t.at>=before&&t.at<=t.length&&g.meters==t.at&&g.speed>=0&&g.speed<=166.7f);
+  assert(t.at>=before&&t.at<=t.length&&g.meters==t.at&&g.speed>=0&&g.speed<=154);
   assert(std::isfinite(g.angle+g.x+g.z+g.speed)&&std::abs(t.side)<8);
   assert(!g.over&&g.cruise&&g.regionX==0&&g.regionZ==0);
   assert(g.slots<=24&&g.slots>=0);
