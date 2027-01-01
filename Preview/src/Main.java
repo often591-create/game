@@ -202,6 +202,7 @@ static native void leave(boolean on);
  }
  void back(){
   if(hud.picker.open){hud.closeNation();hud.invalidate();return;}
+  if(hud.paper.open){hud.closePaper();hud.invalidate();return;}
   if(hud.pickingStop){hud.pickingStop=false;hud.invalidate();return;}
   if(events.open){events.open=false;hud.invalidate();return;}
   if(garageOpen&&tuning.open){tuning.open=false;keepWallet();return;}
@@ -825,13 +826,14 @@ static native void leave(boolean on);
    double[] at=new double[2];double[] h=World.handOf(Math.max(0,townNow));
    if(townNow==World.TOWN)worldAt(at);
    else if(h!=null){double[] g=World.globe(h,s[21]/RealMap.WIDE,s[22]/RealMap.WIDE);at[0]=g[1];at[1]=g[0];}
-   else{openPaper();return;}
-   hold();picker.redraw=this::postInvalidate;picker.drive(at[0],at[1],s[23],"目前位置");consumed=true;
+   if(at[0]==0&&at[1]==0){openPaper();return;} // Nowhere known.
+   hold();picker.redraw=this::postInvalidate;picker.drive(at[0],at[1],s[23]);consumed=true;
   }
   void closeNation(){
    picker.open=false;consumed=true;
    if(!paper.open&&real()){if(fromDrive)paused=false;fromDrive=false;}
   }
+  void closePaper(){paper.open=false;consumed=true;if(fromDrive)paused=false;fromDrive=false;}
   void openPaper(){
    hold();paper.redraw=this::postInvalidate;paper.towns.redraw=this::postInvalidate;paper.towns.refresh();
    paper.load(real()?Math.max(0,townNow):paper.show==null?0:paper.show.id,false);paper.recentre();paper.open=true;consumed=true;
@@ -852,7 +854,8 @@ static native void leave(boolean on);
    int pick=paper.touch(x,y,W,H);if(pick==-2)return;
    if(pick==-3){if(real()&&!pickingStop){paper.open=false;openNation();}else{picker.redraw=this::postInvalidate;picker.show(0,0,null);}consumed=true;return;}
    if(pick>=RealMap.DRIVE){paper.open=false;consumed=true;fromDrive=pickingStop=false;buttons=0;steering=0;autoPressed=true;command.set(AUTO_DRIVE+1+pick-RealMap.DRIVE);paused=false;message("自動駕駛  ·  前往 "+paper.show.place[pick-RealMap.DRIVE]);return;}
-   paper.open=false;consumed=true;if(pick<0){if(fromDrive)paused=false;fromDrive=false;return;}
+   if(pick<0){closePaper();return;}
+   paper.open=false;consumed=true;
    pickingStop=intro=navigating=fromDrive=false;buttons=0;steering=0;hintEnd=0;camera=camera==3?0:camera;noticeEnd=0;
    if(!freeDrive){freeDrive=true;getSharedPreferences("drive",0).edit().putBoolean("steerFree",true).apply();}
    RealMap.Sheet to=paper.show;enter(to.id,pick,to.place[pick]+"    ·    "+to.note[pick]);
@@ -2162,6 +2165,7 @@ static native void leave(boolean on);
    if(picker.open){
     consumed=true;
     if(action==MotionEvent.ACTION_MOVE&&ev.getPointerCount()>1)picker.pinch(x,y,(ev.getX(1)-offsetX)/k,(ev.getY(1)-offsetY)/k,W,H);
+    else if(action==MotionEvent.ACTION_POINTER_DOWN)picker.grip();
     else if(action==MotionEvent.ACTION_POINTER_UP){int rem=ev.getActionIndex()==0?1:0;picker.rest((ev.getX(rem)-offsetX)/k,(ev.getY(rem)-offsetY)/k);}
     else if(action==MotionEvent.ACTION_DOWN||action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_MOVE){
      int q=picker.touch(action==MotionEvent.ACTION_DOWN?0:action==MotionEvent.ACTION_UP?1:2,x,y,W,H);
@@ -2173,7 +2177,8 @@ static native void leave(boolean on);
     if(action==MotionEvent.ACTION_DOWN){consumed=true;if(!paper.grab(x,y,W,H))paperTap(x,y);}
     else if(action==MotionEvent.ACTION_MOVE){
      if(ev.getPointerCount()>1)paper.pinch(x,y,(ev.getX(1)-offsetX)/k,(ev.getY(1)-offsetY)/k,W,H);else paper.drag(x,y,W,H);
-    }else if(action==MotionEvent.ACTION_POINTER_UP){int rem=ev.getActionIndex()==0?1:0;paper.rest((ev.getX(rem)-offsetX)/k,(ev.getY(rem)-offsetY)/k);}
+    }else if(action==MotionEvent.ACTION_POINTER_DOWN)paper.grip();
+    else if(action==MotionEvent.ACTION_POINTER_UP){int rem=ev.getActionIndex()==0?1:0;paper.rest((ev.getX(rem)-offsetX)/k,(ev.getY(rem)-offsetY)/k);}
     else if(action==MotionEvent.ACTION_UP)paper.lift(x,y,W,H);
     invalidate();return true;
    }
