@@ -2,7 +2,11 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
-## 原生 Vulkan 1.2（草稿，尚未發布）
+## 原生 Vulkan 1.21（草稿，尚未發布）
+
+- 修正「導航到這裡」按了沒反應。
+
+## 原生 Vulkan 1.2
 
 - 導航：在全國地圖選任何地點，按「導航到這裡」，小地圖畫出路線，上方提示轉彎；可以跨城市。
 - 新的精緻城市從網上名單取得，之後加城市不必更新 App。第一批：高雄、台中、北京、廣州、深圳、成都、西安、武漢、杭州、大阪、釜山。

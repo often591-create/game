@@ -1,4 +1,4 @@
-# 交接：夜弦飛馳 1.2
+# 交接：夜弦飛馳 1.21
 
 給接手的 Claude。使用者用繁體中文，要白話、短、誠實。只需要看本檔和 docs/FILES.md（檔案地圖），不必回頭讀更早的對話或舊版紀錄。
 
@@ -13,7 +13,8 @@
 - 每版收工前更新本檔和 docs/FILES.md，推到 `work/next`（使用者要求，見 CLAUDE.md）。
 
 ## 現況
-- **1.2 草稿**（分支 `release/1.2`），手機上還沒驗證：
+- **1.21 草稿**（分支 `release/1.21`）：1.2 的「導航到這裡」完全沒反應，因為 `WorldPicker.GUIDE=3` 和 `IN=3`（放大鍵）撞號。新按鈕一定要用模擬觸控按過，不能只編譯。
+- 1.2（分支 `release/1.2`）：
   - 導航：`Source/NeonDrive/Guide.h`（A*，3 ms 左右；超出地圖就朝目標走到邊緣，換圖後重算）→ `renderer.cpp` 的 `guide()` → `Main.java` 的 `guideLine/guideOn/watchGuide`、`WorldPicker` 的「導航到這裡」。測試 `Tests/GuideTests.cpp`。
   - 城市名單改讀 `index5.txt`，多一欄「經度,緯度,西,東,南,北」，`Towns.read` → `World.known`。加城市：`cities.py`、`towns/spots/*.txt` → `fetch_city.py` → `dev/mk.sh` → `find_spots.py` → `PlaceStarts.cpp` → `dev/towns.sh` → `dev/publish_towns.py` → 推 `maps`。不用更新 App。
   - 串流世界穿模（使用者回報）：`WorldBuild.h` 三段：重疊道路拉到同高／橋抬高隧道壓低、地面壓到最低的路以下、擋路的房子刪掉。用 `Tests/Tools/AuditWorld.cpp` 量：埋路 1–7% → 約 0，互穿 0.2–0.9% → 約 0.1%。
