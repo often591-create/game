@@ -34,6 +34,11 @@
 | `Preview/src/Outline.java` | 全國地圖沒有圖磚時的陸地輪廓（Natural Earth，公有領域；只有陸地，不含國界） |
 | `Tests/WorldMapTests.cpp`、`Tests/Tools/dev/fetch_world.py` | 大地圖測試和抓測試圖磚；`Tests/Host` 用 `WORLD=資料夾,經度,緯度` 出圖 |
 | `Tests/Tools/dev/carview.cpp`、`carview.sh` | 不用 Vulkan 畫出鯤鵬 T1 的六個角度，改外形時用 |
+| `Source/NeonDrive/SightsAsia.inc` | 台灣、日本、南韓地標的位置和大小；由下一列的腳本產生，不要手改 |
+| `Tests/Tools/sights_asia.txt`、`sights_find_asia.py` | 地標名單和向 OpenStreetMap 查座標（`look` 查、`table` 產生表） |
+| `Preview/SightsAsia.h` | 上述地標的造型，61–100 號，一號是一族，由長寬高決定樓層、顏色和屋頂 |
+| `Tests/Tools/dev/sightview.cpp`、`sightview.sh` | 不用 Vulkan 把多個地標畫在一張圖上 |
+| `Tests/SightsAsiaTests.cpp` | 檢查這張表和每一號造型的大小、頂點數 |
 | `Tests/Tools/dev/touch.sh`（`touch/`） | 用假的 Android 類別把全國地圖頁的每個按鈕按一遍；加了新按鈕一定要跑 |
 
 ## 車和駕駛

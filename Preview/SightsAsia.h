@@ -4,6 +4,10 @@
 // One kind is a family: its members are told apart by their true proportions (Cut below),
 // so a row's sizes decide the number of storeys, the colour and the crown. The places
 // where that happens say which building is meant.
+#ifdef __GNUC__
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmisleading-indentation"
+#endif
 namespace ND { namespace Real { namespace SightsAsia {
 enum {Temple=61,Memorial,Palace,GrandHotel,BrickHall,RedPagoda,WhiteKeep,BlackKeep,RedTorii,PlainTorii,Gate,KoreanHall,WoodHall,Dome,Stadium,Wheel,
  GlassTower,TwinTower,Skyway,Lighthouse,Seated,Standing,Church,Lattice,WoodPagoda,Hourglass,PodTower,Terminus,AtomicDome,Sun,Parliament,RedHall,Curved,Museum,
@@ -48,7 +52,7 @@ struct Cut:Sculptor {
  // The roof of a great hall: hipped below, gabled above.
  void irimoya(float u,float v,float a,float b,float t0,float t1,float lift,uint32_t rgb,uint32_t wall){
   const float t=t0+(t1-t0)*.48f;hip(u,v,a,b,a*.66f,b*.42f,t0,t,lift,rgb);gable(u,v,a*.68f,b*.46f,t-.002f,t1,rgb,wall);
-  rod(put(u-a*.68f,v,t1),put(u+a*.68f,v,t1),b*.035f+.25f,shade(rgb,.72f),39);
+  rod(put(u-a*.68f,v,t1),put(u+a*.68f,v,t1),std::min(b*.035f+.25f,H*.012f),shade(rgb,.72f),39);
  }
  // A hall with its roof: walls a by b from t0, eaves at t1, ridge at t2, overhang over.
  void hall(float u,float v,float a,float b,float t0,float t1,float t2,float over,float lift,uint32_t wall,uint32_t post,uint32_t roof,int bays){
@@ -133,7 +137,7 @@ inline void palace(Cut& s){
   s.hall(0,0,w*.34f,d*.44f,.50f,.68f,.97f,w*.07f,.02f,wall,0xa84a34,jade,5);
   for(float u:{-1.f,1.f})s.hall(u*w*.74f,0,w*.13f,d*.34f,.48f,.60f,.80f,w*.05f,.02f,wall,0xa84a34,jade,3);
   s.block(0,d*.82f,w*.14f,d*.16f,w*.14f,d*.02f,s.low,.16f,0xbfb294,39);return;}
- if(s.hw>s.hd*1.27f){ // Taipei Main Station: a brown block under one huge hipped roof.
+ if(s.hw>s.hd*1.18f){ // Taipei Main Station: a brown block under one huge hipped roof.
   constexpr uint32_t brown=0xa8705a;s.block(0,0,w*.96f,d*.94f,w*.96f,d*.94f,s.low,.60f,brown,39);s.panes(0,0,w*.96f,d*.94f,11,7,.04f,.22f,.34f,Dark);
   for(float t:{.28f,.38f,.48f})s.panes(0,0,w*.96f,d*.94f,15,10,t,t+.055f,.36f,0x3f4a52);s.panes(0,0,w*.96f,d*.94f,1,1,.235f,.25f,.95f,Warm,3);
   s.hip(0,0,w,d,w*.42f,d*.34f,.60f,.86f,.01f,0xa85a3c);s.block(0,0,w*.36f,d*.28f,w*.36f,d*.28f,.86f,.90f,0x7aa0b0,39);s.hip(0,0,w*.40f,d*.32f,w*.20f,0,.90f,1,0,0xa85a3c);return;}
@@ -607,7 +611,10 @@ inline bool shape(int kind,Painter& p,float x,float z,float turn,float w,float d
  case Terminus:terminus(s);break;case AtomicDome:atomicDome(s);break;case Sun:sun(s);break;case Parliament:parliament(s);break;case Curved:curved(s);break;case Museum:museum(s);break;case Mirror:mirror(s);break;
  case Footbridge:footbridge(s);break;case Archway:archway(s);break;case StoneTower:stoneTower(s);break;case Wedge:wedge(s);break;}
  // The plain surfaces, lids and windows, have to be as dark as the floodlit ones beside them.
- for(size_t i=from;i<p.out.size();i++)if(!p.out[i].kind)p.out[i].rgb=shade(p.out[i].rgb,.68f);
+ for(size_t i=from;i<p.out.size();i++){auto& q=p.out[i];if(!q.kind)q.rgb=shade(q.rgb,.68f);q.y=std::min(q.y,top);} // And no ridge goes above the stated height.
  return true;
 }
 }}}
+#ifdef __GNUC__
+#pragma GCC diagnostic pop
+#endif

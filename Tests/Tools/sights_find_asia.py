@@ -53,7 +53,7 @@ def height_of(a,h):
     except ValueError:return h,False
     return (v,True) if .7<v/h<1.4 else (h,False)
 # What looking at the answers taught: the object to take (w123: way 123), or "-why" to leave the row out.
-PICK={}
+PICK={'新北市政府':'r4202253','東寺五重塔':'w187657226','N首爾塔':'n3863007895','韓國國會議事堂':'w270596342','熊本城':'n6189670471'}
 if sys.argv[1]=='table':
     out=[];left=[];report=[]
     for r in rows():
@@ -67,8 +67,9 @@ if sys.argv[1]=='table':
         if fit and not r['fixed']:W,D,turn=turn_of(o,r['size'],r['front']);lon,lat=o[0],o[1];note='outline'
         elif o and (fit or max(o[2:4])<3*max(W,D)+6):turn=turn_of(o,r['size'],r['front'])[2];lon,lat=o[0],o[1];note='placed'
         else:note='LARGE' if o else 'point'
+        far=math.hypot((lon-r['at'][0])*100,(lat-r['at'][1])*111)
         out.append((r,lon,lat,W,D,H,turn%360,r['clear'] or round(math.hypot(W,D)+6)))
-        report.append('|'.join([r['name'],a['osm_type'][0]+str(a['osm_id']),a['type'],(a['name'] or a['display_name'])[:16],'%gx%gx%g'%r['size'],'%.0fx%.0f'%(o[2],o[3]) if o else '-',note+('+h' if tall else '')]))
+        report.append('|'.join([r['name'],a['osm_type'][0]+str(a['osm_id']),a['type'],(a['name'] or a['display_name'])[:16],'%gx%gx%g'%r['size'],'%.0fx%.0f'%(o[2],o[3]) if o else '-',note+('+h' if tall else '')+(' FAR %.1f km'%far if far>.8 else '')]))
     lines=['// Made by Tests/Tools/sights_find_asia.py from OpenStreetMap (ODbL); change sights_asia.txt instead.']
     for r,lon,lat,W,D,H,t,c in out:lines.append(' {%.6f,%.6f,%d,%.1ff,%.1ff,%.1ff,%.1ff,%.0f.f,"%s"},'%(lon,lat,r['kind'],W,D,H,t,c,r['name']))
     open(f'{here}/../../Source/NeonDrive/SightsAsia.inc','w',encoding='utf-8',newline='\n').write('\n'.join(lines)+'\n')
