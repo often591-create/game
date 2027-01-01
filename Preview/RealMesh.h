@@ -81,13 +81,13 @@ inline bool offices(uint32_t rgb){
  return (b>204.f&&r<173.4f)||(rgb&6u)==6u;
 }
 inline void house(Painter& p,const City& c,const Building& b,int lod){
- constexpr uint32_t dressed[]={0,0x9a5a2c,0x8d4a34,0x8a2f24,0x8fa3b0,0xb9b0a2,0xa0c4d8,0xa0c4d8};
+ constexpr uint32_t dressed[8]={0,0x9a5a2c,0x8d4a34,0x8a2f24,0x8fa3b0,0xb9b0a2,0xa0c4d8,0xa0c4d8};
  if(c.id&&b.style()){
   // Elsewhere the styles are the towers of Landmarks.h; the footprint is a square.
   const auto& q0=c.corners[b.corner];const auto& q1=c.corners[b.corner+1];const auto& q2=c.corners[b.corner+2];
   const float dx=q1[0]-q0[0],dz=q1[1]-q0[1];monument(p,b.style(),.5f*(q0[0]+q2[0]),.5f*(q0[1]+q2[1]),std::atan2(dx,dz),.5f*std::hypot(dx,dz),b.front-.5f,b.top,lod);return;
  }
- const int style=b.style();const uint32_t rgb=style?dressed[style]:facades[(b.seed>>9)%10]^((b.seed>>12&7)<<16|(b.seed>>17&7)<<8|(b.seed>>25&7));
+ const int style=b.style()&7;const uint32_t rgb=style?dressed[style]:facades[(b.seed>>9)%10]^((b.seed>>12&7)<<16|(b.seed>>17&7)<<8|(b.seed>>25&7));
  const bool flats=!style&&!offices(rgb);const float wide=rgb&1?12.f:9.6f; // As in street.frag.
  const float ny=(b.front+64.f)/1024.f;
  auto at=[&](int k,float y){const auto& q=c.corners[b.corner+k%b.corners];return P3{q[0],y,q[1]};};

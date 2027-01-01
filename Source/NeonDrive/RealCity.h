@@ -20,7 +20,13 @@ constexpr float Wide=2.f,Tall=1.3f,LaneWidth=4.2f;
 struct P3 {float x,y,z;};
 struct Edge {int first;uint16_t count;uint8_t kind,flags;float width;int16_t name;int16_t pad;
  bool oneway()const{return flags&1;}bool bridge()const{return flags&2;}bool tunnel()const{return flags&4;}bool link()const{return flags&8;}};
-struct Building {int corner,tri;uint16_t corners,tris;float base,top,front;uint32_t seed;bool known()const{return seed&1;}int style()const{return seed>>1&7;}};
+struct Building {int corner,tri;uint16_t corners,tris;float base,top,front;uint32_t seed;bool known()const{return seed&1;}
+ // Three bits hold a style, and apps up to 1.2 read no more than those. A landmark they
+ // do not know keeps its kind above them, under a mark no other house has, with the
+ // style they shall draw instead (0: a plain house) still in the three bits.
+ static constexpr uint32_t Own=0x58524F;static constexpr int NewestMark=20;
+ int own()const{const int k=seed>>4&31;return seed>>9==Own&&corners==4&&k>7&&k<=NewestMark?k:0;}
+ int style()const{const int k=own();return k?k:seed>>1&7;}};
 static_assert(sizeof(Edge)==16&&sizeof(Building)==28,"file layout");
 struct Seg {int edge,k;};          // Points k and k+1 of an edge.
 struct Wall {float x0,z0,x1,z1,low,high;}; // Solid from low to high.

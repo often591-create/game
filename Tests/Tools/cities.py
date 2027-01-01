@@ -2,7 +2,9 @@
 # counted from, and the box around it (west, east, south, north). Its edges are
 # whole tiles of 125 m. low: houses smaller than this (m2) stand wall to wall and
 # are joined. towers: x, z, radius cleared around it, half its width, height, its kind
-# in Landmarks.h, and what is lower than this stays (None: nothing stays).
+# in Landmarks.h, what is lower than this stays (None: nothing stays), and degrees it is
+# turned against the clock. The half width may be two, east and north. woods: whether the
+# woods seen by satellite are added (as a rule where there are towers).
 # bare: open country, so hills are kept as they are ('dry': no water either). dunes:
 # height in metres of the sand waves laid over what is barren. ice: the water is
 # frozen. tall: heights times this, for a mountain as one remembers it. village: low houses.
@@ -23,18 +25,28 @@ CITIES={
  'kumtag':dict(at=(90.2130,42.8500),box=(-7000,7000,-7500,5500),bare='dry',dunes=16,village=True), # Shanshan, where the desert begins at the last street.
  'hailar':dict(at=(119.7400,49.2150),box=(-7000,7000,-6500,6500),bare=True), # Hailar, in the steppe of Hulunbuir.
  'fuji':dict(at=(138.7560,35.5000),box=(-6500,5500,-16750,3000),low=120,bare=True,village=True,tall=1.5), # Lake Kawaguchi, with the mountain to the south.
- 'kaohsiung':dict(at=(120.3014,22.6273),box=(-5000,5500,-5000,5000),low=120), # Formosa Boulevard.
- 'taichung':dict(at=(120.6478,24.1628),box=(-5500,5500,-5000,5000),low=120), # The City Hall.
- 'beijing':dict(at=(116.3975,39.9087),box=(-5500,7500,-5000,4500),low=160), # Tiananmen.
+ 'kaohsiung':dict(at=(120.3014,22.6273),box=(-5000,5500,-5000,5000),low=120,woods=False,
+  towers=[(-128,-1738,52,27,362,9,55,19)]), # Formosa Boulevard.
+ 'taichung':dict(at=(120.6478,24.1628),box=(-5500,5500,-5000,5000),low=120,woods=False,
+  towers=[(-740,14,45,(27,45),38,19,None,-32)]), # The City Hall.
+ 'beijing':dict(at=(116.3975,39.9087),box=(-5500,7500,-5000,4500),low=160,woods=False,
+  towers=[(5357,311,40,31,528,10,None),(779,-2933,30,22,44,17,None)]), # Tiananmen.
  'guangzhou':dict(at=(113.3245,23.1065),box=(-7500,4500,-4500,5500),low=160,
-  towers=[(0,0,45,20,600,2,None)]), # Canton Tower.
- 'shenzhen':dict(at=(114.0579,22.5431),box=(-5500,7500,-3500,4500),low=160), # The Civic Centre.
- 'chengdu':dict(at=(104.0657,30.6574),box=(-5500,5500,-5500,4500),low=160), # Tianfu Square.
- 'xian':dict(at=(108.9423,34.2610),box=(-5500,5500,-5500,4500),low=160), # The Bell Tower.
- 'wuhan':dict(at=(114.2900,30.5500),box=(-6500,6500,-4500,5500),low=160), # The river between Hankou and Wuchang.
- 'hangzhou':dict(at=(120.1551,30.2600),box=(-5500,7500,-5000,4500),low=160), # By West Lake.
- 'osaka':dict(at=(135.5013,34.6687),box=(-6000,5000,-4500,5000),low=200), # Dotonbori.
- 'busan':dict(at=(129.0590,35.1580),box=(-5000,10000,-7000,3500),low=120), # Seomyeon.
+  towers=[(-548,279,45,24,600,8,None)]), # Canton Tower.
+ 'shenzhen':dict(at=(114.0579,22.5431),box=(-5500,7500,-3500,4500),low=160,woods=False,
+  towers=[(-776,-706,45,25,599,11,None)]), # The Civic Centre.
+ 'chengdu':dict(at=(104.0657,30.6574),box=(-5500,5500,-5500,4500),low=160,woods=False,
+  towers=[(2521,808,45,14,339,2,12)]), # Tianfu Square.
+ 'xian':dict(at=(108.9423,34.2610),box=(-5500,5500,-5500,4500),low=160,woods=False,
+  towers=[(4,1,24,17,36,14,None),(1576,-4568,16,16,66,12,None)]), # The Bell Tower.
+ 'wuhan':dict(at=(114.2900,30.5500),box=(-6500,6500,-4500,5500),low=160,woods=False,
+  towers=[(676,-324,20,17,52,15,None,70),(-1430,889,25,13,221,4,None)]), # The river between Hankou and Wuchang.
+ 'hangzhou':dict(at=(120.1551,30.2600),box=(-5500,7500,-5000,4500),low=160,woods=False,
+  towers=[(-970,-2895,32,22,72,13,None)]), # By West Lake.
+ 'osaka':dict(at=(135.5013,34.6687),box=(-6000,5000,-4500,5000),low=200,woods=False,
+  towers=[(459,-1792,12,10,108,1,None,74),(1117,-2516,45,25,300,18,80,-13),(2248,2070,30,17,58,16,None,85)]), # Dotonbori.
+ 'busan':dict(at=(129.0590,35.1580),box=(-5000,10000,-7000,3500),low=120,woods=False,
+  towers=[(-2436,-6287,24,9,120,20,None,27)]), # Seomyeon.
  'tainan':dict(at=(120.2050,23.0010),box=(-5000,5500,-5500,4500),low=120),
  'hsinchu':dict(at=(120.9716,24.8016),box=(-5000,5000,-4500,4500),low=120),
  'kyoto':dict(at=(135.7681,35.0036),box=(-5500,5000,-5000,5000),low=200),

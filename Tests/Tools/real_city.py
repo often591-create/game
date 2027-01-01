@@ -4,7 +4,7 @@
 # Terrain: Copernicus DEM GLO-30, (c) DLR/Airbus, provided by the EU and ESA.
 import sys,struct,hashlib,collections,numpy as np,shapely,tifffile,mapbox_earcut as earcut
 import pyarrow.parquet as pq,scipy.ndimage as nd,scipy.sparse as sp,scipy.sparse.linalg as sl
-from shapely import STRtree
+from shapely import STRtree,affinity
 import shapely.ops
 src,out=sys.argv[1],sys.argv[2]
 from cities import CITIES
@@ -377,7 +377,9 @@ def add(g,h,key,known,fl,style=0,foot=0):
         bl.append((c,b,top,front,rnd(key),known,q.area,style))
 # Towers of their own make take the place of what the map has there.
 def under(g,h):return any(np.hypot(g.centroid.x-t[0],g.centroid.y-t[1])<t[2] and (t[6] is None or (h or 0)>t[6]) for t in TOWERS)
-for x_,z_,r_,half,high,mark,_ in TOWERS:add(shapely.box(x_-half,z_-half,x_+half,z_+half),high,mark,True,0,mark)
+for x_,z_,r_,half,high,mark,_,*turn in TOWERS: # half: one number, or east and north; turn: degrees against the clock.
+    hx,hz=half if isinstance(half,tuple) else (half,half);q=shapely.box(x_-hx,z_-hz,x_+hx,z_+hz)
+    add(affinity.rotate(q,turn[0],origin=(x_,z_)) if turn else q,high,mark,True,0,mark)
 small=collections.defaultdict(list) # Where low houses stand wall to wall, those of one plot are drawn as one.
 for x in rows_:
     g=shapely.make_valid(local(x['geometry']))
@@ -436,7 +438,7 @@ for x in P('land_use'):
     if x['class'] in('park','grass','forest','garden','wood','recreation_ground','village_green') or x['subtype'] in('park',):
         g=shapely.intersection(shapely.make_valid(local(x['geometry'])),box)
         if not g.is_empty:green.append(g)
-if TOWERS: # Woods that nobody mapped as a park, seen by satellite.
+if C_.get('woods',TOWERS): # Woods that nobody mapped as a park, seen by satellite.
     for x in P('land_cover'):
         if x['subtype']=='forest':
             g=shapely.intersection(shapely.make_valid(local(x['geometry'])),box)
@@ -460,8 +462,15 @@ for e in edges:
     f.write(struct.pack('<iHBBfh2x',first,len(e['ids']),e['kind'],e['one']|e['br']<<1|e['tu']<<2|e['link']<<3,e['w'],ni[e['name']]));first+=len(e['ids'])
 f.write(np.concatenate([e['ids'] for e in edges]).astype('<i4').tobytes())
 fc=ft=0
+# Kinds above 7 do not fit the three bits that apps up to 1.2 read: see Building in RealCity.h.
+# What those draw in their place: a plain house, or the older tower most like it.
+OWN=0x58524F;INSTEAD={8:2,9:3,10:6,11:6,12:3,13:3,15:3,20:2}
+def seed(b):
+    s=(int(b[4]*2**27)<<4|b[7]<<1|b[5])&0xffffffff
+    if b[7]>7:return OWN<<9|b[7]<<4|INSTEAD.get(b[7],0)<<1|b[5]
+    return s^512 if s>>9==OWN else s
 for b,t in zip(bl,tri):
-    f.write(struct.pack('<iiHH3fI',fc,ft,len(b[0]),len(t),b[1],b[2],b[3],(int(b[4]*2**27)<<4|b[7]<<1|b[5])&0xffffffff));fc+=len(b[0]);ft+=len(t)
+    f.write(struct.pack('<iiHH3fI',fc,ft,len(b[0]),len(t),b[1],b[2],b[3],seed(b)));fc+=len(b[0]);ft+=len(t)
 if bl:f.write(np.concatenate([b[0] for b in bl]).astype('<f4').tobytes());f.write(np.concatenate(tri).tobytes())
 f.write(b''.join(n+b'\0' for n in names));f.close()
 import os;print('bytes',os.path.getsize(out))
