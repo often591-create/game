@@ -1,0 +1,1 @@
+package android.graphics;public class BitmapFactory{public static class Options{public Bitmap.Config inPreferredConfig;}public static Bitmap decodeFile(String f,Options o){try{Bitmap b=new Bitmap();b.i=javax.imageio.ImageIO.read(new java.io.File(f));return b.i==null?null:b;}catch(Exception e){return null;}}}

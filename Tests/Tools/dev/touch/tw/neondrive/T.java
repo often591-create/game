@@ -1,0 +1,21 @@
+package tw.neondrive;import java.awt.*;import java.awt.image.*;public class T{static float W=780,H=360;static WorldPicker k;
+static void shot(String n)throws Exception{BufferedImage b=null;for(int r=0;r<(Boolean.getBoolean("net")?6:2);r++){b=new BufferedImage((int)W*2,(int)H*2,1);Graphics2D g=b.createGraphics();g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_BILINEAR);g.scale(2,2);long t=System.nanoTime();k.page(new android.graphics.Canvas(g),W,H);if(r==1)System.out.println(n+" "+(System.nanoTime()-t)/1000000+" ms");Thread.sleep(Boolean.getBoolean("net")?1500:150);}javax.imageio.ImageIO.write(b,"png",new java.io.File("/tmp/page/"+n+".png"));}
+static void is(String n,boolean b){System.out.println((b?"ok   ":"FAIL ")+n);}
+static double[] v()throws Exception{double[] o=new double[4];int i=0;for(String f:new String[]{"cx","cy","zoom","grow"}){java.lang.reflect.Field q=WorldPicker.class.getDeclaredField(f);q.setAccessible(true);o[i++]=((Number)q.get(k)).doubleValue();}return o;}
+public static void main(String[] a)throws Exception{String t=System.getProperty("tag");k=new WorldPicker(new android.content.Context());k.drive(25.03,121.56,.6f);shot(t+"nation");
+if(!Boolean.getBoolean("net")){
+double[] s=v();String was=k.picked;
+is("release of the opening touch",k.touch(1,300,200,W,H)==-2&&k.picked==was&&v()[2]==s[2]);
+k.touch(0,250,150,W,H);k.grip();k.rest(250,150);k.touch(1,250,150,W,H);is("two fingers without a move are no tap",k.picked==was);
+k.touch(0,250,150,W,H);k.grip();k.pinch(250,150,350,150,W,H);double[] q=v();double un=192*q[3]*Math.pow(2,q[2]),gx=q[0]+(300-12-272)/un;k.pinch(150,150,450,150,W,H);q=v();un=192*q[3]*Math.pow(2,q[2]);is("pinch keeps its middle, x3",Math.abs(q[0]+(300-12-272)/un-gx)<1e-6&&Math.abs(un/(192*s[3]*16)-3)<.01);
+k.rest(450,150);k.touch(2,450,150,W,H);is("no jump when one lifts",Math.abs(v()[0]-q[0])<1e-9);k.touch(2,440,150,W,H);is("goes on dragging",v()[0]>q[0]);k.touch(1,440,150,W,H);is("still no tap",k.picked==was);
+for(int i=0;i<30;i++){k.touch(0,250,150,W,H);k.grip();k.pinch(200,150,300,150,W,H);k.pinch(100,150,400,150,W,H);k.touch(1,250,150,W,H);}is("most zoom "+v()[2]+" "+v()[3],v()[2]==16&&v()[3]==1);
+for(int i=0;i<30;i++){k.touch(0,250,150,W,H);k.grip();k.pinch(100,150,400,150,W,H);k.pinch(200,150,300,150,W,H);k.touch(1,250,150,W,H);}is("least zoom "+v()[2]+" "+v()[3],v()[2]==4&&Math.abs(v()[3]-s[3])<1e-6);
+for(int i=0;i<4;i++){k.touch(0,540,30,W,H);k.touch(1,540,30,W,H);}is("plus x4 "+v()[2]+" "+v()[3],v()[2]==8);for(int i=0;i<7;i++){k.touch(0,540,70,W,H);k.touch(1,540,70,W,H);}is("minus to the whole",v()[2]==4&&Math.abs(v()[3]-s[3])<1e-6);
+k.touch(0,600,150,W,H);k.touch(2,620,340,W,H);is("slid onto GO",k.touch(1,620,340,W,H)==-2);k.touch(0,620,340,W,H);is("GO",k.touch(1,620,340,W,H)==0);k.touch(0,740,20,W,H);is("BACK",k.touch(1,740,20,W,H)==-1);k.touch(0,110,310,W,H);is("CITY",k.touch(1,110,310,W,H)==2);
+k.touch(0,40,310,W,H);k.touch(1,40,310,W,H);is("my car "+v()[2],v()[2]==12);
+k.show(0,0,null);is("place without the drive: "+k.picked,!k.picked.equals("目前位置"));k.touch(0,110,310,W,H);is("no drive, no CITY",k.touch(1,110,310,W,H)==-2);
+k.drive(25.03,121.56,.6f);k.page(new android.graphics.Canvas(new BufferedImage(9,9,1).createGraphics()),W,H);
+java.lang.reflect.Field f=WorldPicker.class.getDeclaredField("shown");f.setAccessible(true);int n=0;for(Object o:(java.util.List<?>)f.get(k)){WorldPicker.class.getDeclaredField("shown");java.lang.reflect.Field A=o.getClass().getDeclaredField("a"),B=o.getClass().getDeclaredField("b"),S=o.getClass().getDeclaredField("s");A.setAccessible(true);B.setAccessible(true);S.setAccessible(true);if(n++==3){k.touch(0,A.getFloat(o)+22,B.getFloat(o)+3,W,H);k.touch(1,A.getFloat(o)+22,B.getFloat(o)+3,W,H);is("a tap on its letters: "+((Gazetteer.Spot)S.get(o)).name+" = "+k.picked,((Gazetteer.Spot)S.get(o)).name.equals(k.picked));}}
+}
+k.drive(25.03,121.56,.6f);k.touch(0,40,310,W,H);k.touch(1,40,310,W,H);for(int i=0;i<(Boolean.getBoolean("net")?6:5);i++){k.touch(0,540,70,W,H);k.touch(1,540,70,W,H);}shot(t+"near");System.exit(0);}}

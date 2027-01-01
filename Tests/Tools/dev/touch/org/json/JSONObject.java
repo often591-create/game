@@ -1,0 +1,1 @@
+package org.json;public class JSONObject{public String optString(String s){return "";}public double getDouble(String s){return 0;}}

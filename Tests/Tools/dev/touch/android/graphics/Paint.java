@@ -1,0 +1,3 @@
+package android.graphics;import java.awt.*;import java.awt.geom.*;
+public class Paint{public PathEffect setPathEffect(PathEffect e){return e;}public static final int ANTI_ALIAS_FLAG=1;public enum Style{FILL,STROKE}public enum Align{LEFT,CENTER,RIGHT}public enum Join{ROUND,MITER}public enum Cap{ROUND}
+public Style s=Style.FILL;Align a=Align.LEFT;int c=-1;float w=1,z=12;boolean b;public Paint(int f){}public void setStyle(Style q){s=q;}public void setColor(int q){c=q;}public void setStrokeWidth(float q){w=q;}public void setTypeface(Typeface t){b=t.b;}public void setTextSize(float q){z=q;}public void setTextAlign(Align q){a=q;}public void setStrokeJoin(Join j){}public void setFilterBitmap(boolean q){}}

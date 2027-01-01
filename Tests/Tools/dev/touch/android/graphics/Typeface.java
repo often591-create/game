@@ -1,0 +1,1 @@
+package android.graphics;public class Typeface{public static final int BOLD=1,NORMAL=0;boolean b;public static Typeface create(String n,int s){Typeface t=new Typeface();t.b=s==1;return t;}}

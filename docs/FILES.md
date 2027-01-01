@@ -34,6 +34,7 @@
 | `Preview/src/Outline.java` | 全國地圖沒有圖磚時的陸地輪廓（Natural Earth，公有領域；只有陸地，不含國界） |
 | `Tests/WorldMapTests.cpp`、`Tests/Tools/dev/fetch_world.py` | 大地圖測試和抓測試圖磚；`Tests/Host` 用 `WORLD=資料夾,經度,緯度` 出圖 |
 | `Tests/Tools/dev/carview.cpp`、`carview.sh` | 不用 Vulkan 畫出鯤鵬 T1 的六個角度，改外形時用 |
+| `Tests/Tools/dev/touch.sh`（`touch/`） | 用假的 Android 類別把全國地圖頁的每個按鈕按一遍；加了新按鈕一定要跑 |
 
 ## 車和駕駛
 | 檔案 | 用途 |

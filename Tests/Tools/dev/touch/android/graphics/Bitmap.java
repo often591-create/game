@@ -1,0 +1,1 @@
+package android.graphics;public class Bitmap{public enum Config{RGB_565}public java.awt.image.BufferedImage i;public int getWidth(){return i.getWidth();}public int getHeight(){return i.getHeight();}}
