@@ -6,7 +6,7 @@
  // a drop. hull and wing go from 0, stowed, to 1, out. The wheels lie flat
  // under the floor for both.
  float surge=0,keyAge=9; // How fast the climbing changes, and how long the same key has been held.
- int keyWas=0; float dry=9; // Seconds since the last wheel was in the water.
+ int keyWas=0; float bubble=0; /* The cavity around the hull, 0 to 1. */ float dry=9; // Seconds since the last wheel was in the water.
  float hull=0,wing=0,airTime=0,clear=0,high=0,bank=0,nose=0;bool gliding=false,throttle=false;int flights=0,climb=0;bool outOfTown=false,roofed=false; // climb: 1 up, -1 down, asked for by the player.
  float fold()const{const float a=std::max(hull,wing);return a*a*(3.f-2.f*a);}
  // A wheel on its way under the floor: point and normal, from its place on
@@ -16,8 +16,10 @@
   const float s=hub<0?-1.f:1.f,a=fold*1.5f,c=std::cos(a),t=s*std::sin(a),x=px-hub,y=py-r,m=nx;
   px=hub-s*.25f*fold+x*c+y*t;py=r+(.15f-r)*fold+y*c-x*t;nx=m*c+ny*t;ny=ny*c-m*t;
  }
+ // How fast in its bubble: 300 km/h for the slowest car, 400 for the fastest.
+ float cavityTop()const{return (308.f+92.f*sat((profile().boostedTop-58.f)/(154.f-58.f)))/3.6f;}
  bool boat()const{return real()&&hull>.35f&&soaked&&!airborne;}
- void stow(){surge=hull=wing=airTime=clear=bank=nose=0;gliding=false;}
+ void stow(){bubble=surge=hull=wing=airTime=clear=bank=nose=0;gliding=false;}
  float settled=9; // Seconds since the wheels came down from a flight.
  float hurdle=0,hurdles[3]={};
  float soar()const{const auto c=profile();return sat(1.75f*parts.reach()*std::max(c.top,c.boostedTop),236.f,278.f);}
@@ -290,7 +292,17 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
    sinking+=dt;
    // On its floats it planes; without them it wallows.
    const float drag=.42f+(.11f-.42f)*hull,more=.018f+(.0105f-.018f)*hull;
-   body.u*=std::exp(-(drag+more*std::abs(body.u))*dt);body.w*=std::exp(-(1.5f-.5f*hull)*dt);}else sinking=0;
+   // Supercavitation: a disc at the bow and gas blown out behind it part the water, so that
+   // the hull runs in a bubble and only the disc is still wet. It closes around the car from
+   // some 75 km/h on with the throttle held, and then 300 to 400 km/h are left to the engine.
+   const float v=std::abs(body.u),form=gas&&!brake&&hull>.9f&&body.u>21.f?1.f:0.f;
+   bubble+=sat(form-bubble,-dt/2.2f,dt/1.6f);
+   const float full=cavityTop();if(bubble>0&&gas&&!brake&&body.u<full)body.u+=26.f*bubble*bubble*(1.f-std::pow(body.u/full,9.f))*dt;
+   // Held back by the water, less the drier it runs. When the bubble falls in, it is a hard
+   // brake and not a wall.
+   const float wet=(drag+more*v)*v,slow=wet+((body.u>full?30.f:.4f)-wet)*std::min(1.f,bubble*1.15f);
+   body.u-=std::copysign(std::min(v,std::min(v>34.f?15.f+.35f*hull*(v-34.f)*(1.f-bubble):1e3f,std::max(.3f,slow))*dt),body.u);
+   body.w*=std::exp(-(1.5f-.5f*hull+1.6f*bubble)*dt);}else{sinking=0;bubble=std::max(0.f,bubble-dt*2.f);}
   {// Both fold away in time for the wheels to stand on.
    const bool low=airborne&&clear<2.4f&&fall<0;
    const float swim=(wetted&&sinking>.12f)||(gliding&&soaked&&clear<4.f)?1.f:0.f,fly=gliding&&!low?1.f:0.f;

@@ -141,6 +141,14 @@ void main(){
   }
   frag=vec4(c*c*a*1.6+c*a*.35,0.);return;
  }
+ if(mat==118u){
+  // The skin of the bubble a fast boat runs in: threads of water torn backwards.
+  float run=(col.g*255.*256.+col.b*255.)/64.,s=n.y*.42+run*.9;
+  float thread=fb(vec2(n.x*1.9+.3*sin(s*.7),s*.55)),fine_=fb(vec2(n.x*5.3,s*1.9));
+  float a=n.z*(.42+1.10*smoothstep(.34,.80,thread)*(.55+.75*fine_));
+  vec3 c=waterLight(night);c=mix(c,vec3(dot(c,vec3(.3,.5,.2))*vec3(.90,1.,1.10)),.75)*1.15+.012;
+  a=min(a,.92);frag=vec4(c*a,a);return;
+ }
  if(mat==110u||mat==111u){
   // White water: full of air, so it throws light back from everywhere.
   vec3 c=waterLight(night);c=mix(c,vec3(dot(c,vec3(.3,.5,.2))*vec3(.95,1.,1.06)),.82)*1.22+.014;

@@ -101,7 +101,7 @@ struct Spray {
  // drawn as ribbons along the path the water takes; only what tears off them is
  // drops and mist. On the river stay a broad trail of foam and two crests that
  // run outwards.
- struct Boat{bool on=false;float x=0,z=0,a=0,v=0,go=0,jet=0,turn=0,flow=0,past=0;}boat;
+ struct Boat{bool on=false;float x=0,z=0,a=0,v=0,go=0,jet=0,turn=0,flow=0,past=0,cave=0;}boat;
  float wakeAt=0;struct Tail{float x=0,z=0,a=0,nx=0,nz=0,lag=0;bool on=false;}tail[5];float fell=0;
  float leave()const{return (2.5f+.075f*boat.v)*(.7f+.3f*boat.jet);} // How fast the jet goes up.
  float bow()const{return .45f+.050f*boat.v;}   // And the curtains.
@@ -117,10 +117,14 @@ struct Spray {
     add({x+r*c+f*s,.06f,z-r*s+f*c,vX*.55f+(std::cos(t)*c+std::sin(t)*s)*out,mist?up*.5f:up,vZ*.55f+(std::sin(t)*c-std::cos(t)*s)*out,0,sheet?roll(.45f,.8f):mist?roll(.8f,1.5f):2.f,sheet?roll(.12f,.24f):mist?roll(.35f,.6f):roll(.003f,.011f),hard*roll(.45f,.95f),sheet?Sheet:mist?Mist:Drop,0});
    }
   }
-  b.x=x;b.z=z;b.a=a;b.v+=(v-b.v)*soft;b.go+=(go-b.go)*soft;b.jet+=((g.throttle?g.boosting?1.45f:1.10f:.0f)-b.jet)*std::min(1.f,8.f*dt);b.turn+=(g.body.input-b.turn)*soft;
+  b.x=x;b.z=z;b.a=a;b.v+=(v-b.v)*soft;b.go+=(go-b.go)*soft;b.jet+=((g.throttle?g.boosting?1.45f:1.10f:.0f)-b.jet)*std::min(1.f,8.f*dt);b.turn+=(g.body.input-b.turn)*soft;b.cave+=(g.bubble-b.cave)*std::min(1.f,6.f*dt);
   b.flow=std::fmod(b.flow+dt*(9.f+.45f*v),256.f);b.past=std::fmod(b.past+dt*std::max(2.f,v),256.f);
   auto put=[&](float r,float f,float y,float out,float up,float on,float life,float size,float dense,Kind kind){add({x+r*c+f*s,y,z-r*s+f*c,vX*on+out*c,up,vZ*on-out*s,0,life,size,dense,kind,0});};
   wakeAt+=dt*(b.go*60.f+b.jet*150.f);
+  // The bubble leaves a street of fine white behind it, and sheds drops along its rim.
+  if(b.cave>.1f)for(int k=0;k<4;k++){const float side=rng.next()<.5f?-1.f:1.f,f=-roll(1.f,9.f);
+   if(k<2)put(side*roll(.4f,1.9f),f-3.f,roll(.1f,.5f),side*roll(.4f,2.2f),roll(.3f,1.6f),roll(.25f,.6f),roll(.5f,1.1f),roll(.3f,.6f),.55f*b.cave,Mist);
+   else put(side*(1.5f+.06f*-f),f,roll(.1f,.9f),side*roll(.5f,3.f),roll(.5f,3.5f),roll(.5f,.85f),1.1f,roll(.003f,.008f),.8f*b.cave,Drop);}
   for(int k=0;k<20&&wakeAt>=1.f;k++){
    wakeAt-=1.f;const float pick=rng.next();
    if(pick<.14f*b.go){
@@ -174,13 +178,28 @@ struct Spray {
     }
    }
   }
+  // The bubble itself: a skin of glass and torn water from the disc at the bow over the
+  // car, closing behind it. Clear where one looks straight through, white at its rim.
+  if(boat.cave>.03f){
+   constexpr int rings=16,parts=12;const float length=12.5f+.045f*boat.v;
+   struct Q{float X,Y,Z,rim,along;};Q grid[rings+1][parts+1];
+   for(int i=0;i<=rings;i++)for(int j=0;j<=parts;j++){
+    const float t=float(i)/rings,a=3.1415927f*j/parts,f=3.5f-length*t,u=t<.30f?1.f-t/.30f:(t-.30f)/.70f,w=std::sqrt(std::max(0.f,1.f-u*u)),wave=1.f+.03f*std::sin(f*1.9f+boat.past*2.1f+a*3.f)+.02f*std::sin(a*5.f-boat.past*3.f);
+    const float r=std::cos(a)*(.14f+2.05f*w)*wave+boat.turn*2.4f*t*t,y=std::sin(a)*(.10f+1.95f*w)*wave,X=boat.x+r*c+f*s,Y=std::max(.03f,y),Z=boat.z-r*s+f*c;
+    float vx=eyeX-X,vy=eyeY-Y,vz=eyeZ-Z;const float l=std::max(.1f,std::sqrt(vx*vx+vy*vy+vz*vz)),tip=(t<.30f?.75f*u*u:-.45f*u*u);
+    float nx=std::cos(a)*c+tip*s,ny=std::sin(a),nz=-std::cos(a)*s+tip*c;const float m=std::max(.1f,std::sqrt(nx*nx+ny*ny+nz*nz)),face=std::abs(nx*vx+ny*vy+nz*vz)/(l*m);
+    grid[i][j]={X,Y,Z,boat.cave*(.20f+1.05f*std::pow(1.f-std::min(1.f,face),1.5f)+(t<.10f?.55f*(1.f-t*10.f):0.f))*(1.f-.75f*t*t)*ND::sat((l-.5f)*1.1f,0.f,1.f),f};
+   }
+   const uint32_t tint=uint32_t(boat.past*64.f)&0xffffu;
+   for(int i=0;i<rings;i++)for(int j=0;j<parts&&left;j++,left--)for(int k:{0,1,3,3,2,0}){const auto& q=grid[i+(k>>1)][j+(k&1)];out.push_back({q.X,q.Y,q.Z,tint,float(j+(k&1)),q.along,q.rim,118});}
+  }
   if(boat.go>.05f)for(float side:{-1.f,1.f})for(int layer=0;layer<2;layer++){
    const float up=bow()*(layer?.62f:1.f)*(.35f+.65f*boat.go),out_=(.7f+.10f*boat.v)*(layer?1.35f:1.f),T=2.f*up/9.81f+.05f;constexpr int n=8;
    for(int i=0;i<n;i++){
     const float t0=T*i/n,t1=T*(i+1)/n;
     auto foot=[&](float t){return P{side*(1.15f+.35f*t),.02f,1.95f-boat.v*.85f*t};};
     auto top=[&](float t){return P{side*(1.18f+out_*t),.05f+up*t-4.905f*t*t,1.95f-boat.v*.85f*t};};
-    auto thick=[&](float t){const float k=t/T;return boat.go*(layer?.24f:.42f)*std::min(1.f,k*5.f+.25f)*(1.f-k*k);};
+    auto thick=[&](float t){const float k=t/T;return (1.f-.8f*boat.cave)*boat.go*(layer?.24f:.42f)*std::min(1.f,k*5.f+.25f)*(1.f-k*k);};
     ribbon(foot(t0),top(t0),foot(t1),top(t1),boat.v*.85f*t0,boat.v*.85f*t1,thick(t0),thick(t1),boat.past,uint32_t(130+layer*41+(side>0?17:0)));
    }
   }
@@ -213,7 +232,7 @@ struct Spray {
   const float grid=ND::WorldDetail::district(g.x,g.z,g.regionX,g.regionZ)>=0?250.f:1250.f;
   auto crossing=[&](float x,float z){return std::abs(std::remainder(x,grid))<11.f&&std::abs(std::remainder(z,grid))<11.f;};
   if(g.airborne)fell=std::max(0.f,-g.fall);else if(!g.soaked)fell=0;
-  const bool afloat=g.soaked&&!g.airborne&&g.alt<.2f&&g.real()&&!touring,off=afloat||(g.airborne&&!touring);
+  const bool afloat=g.soaked&&!g.airborne&&(ND::Real::city().open||g.alt<.2f)&&g.real()&&!touring,off=afloat||(g.airborne&&!touring);
   if(off){
    // No tyre touches anything.
    camX=camZ=0;if(own.known&&dt>0&&std::hypot(view.x-own.x,view.z-own.z)<12.f){camX=(view.x-own.x)/dt;camZ=(view.z-own.z)/dt;}

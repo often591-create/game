@@ -162,6 +162,8 @@ static native void leave(boolean on);
  volatile int drivingCar,shownCar,camera;
  volatile boolean photoOpen;
  volatile float orbitYaw=.81f,orbitHeight=2.23f;
+ // Looking around while driving: how far round the car, and how much higher.
+ volatile float lookYaw,lookUp;
  PhotoMode photo;
  Postcards album;
  boolean albumOpen;
@@ -363,7 +365,7 @@ static native void leave(boolean on);
        continue;
       }
       if(!step(p,steering,packed,cmd,status,rx,rz,region,
-          still?photo.yaw:orbitYaw,still?photo.height:orbitHeight,still?photo.zoom:1))break;
+          still?photo.yaw:preview?orbitYaw:lookYaw,still?photo.height:preview?orbitHeight:2.2f+lookUp,still?photo.zoom:1))break;
       townSize(region[0]==RealMap.REGION);
       boost.frame(now,cap,status[WAIT_MS],status[WAIT_MS+1],status[WAIT_MS+3]);
       // Only consecutive failures mean the device cannot continue.
@@ -392,6 +394,7 @@ static native void leave(boolean on);
        if(active&&hud!=null)try{reports.place(hud.zone(),status[STREET]<0,status[21],status[22],Math.max(0,status[MODE]-2));}catch(RuntimeException ignored){/* The map is still loading. */}
        reports.frame(active?mode+(status[STREET]>=0?10:0)+(armed?20:0):0,(int)status[11],(int)status[12],(int)status[9],(int)status[33],cap,status,WAIT_MS);
       }
+      motor.inside=camera==2&&!preview;
       motor.tick(chosen,status,GEAR,(controls&1)!=0||status[AUTO]>0||(status[14]==1),(controls&2)!=0,preview,
         visible&&soundOn&&(preview||!paused&&status[8]==0&&status[14]!=2&&status[FINISH]<=0&&status[ST_RESULT]<=0));
       synchronized(values){
@@ -834,9 +837,28 @@ static native void leave(boolean on);
   }
   String layers(){
    if(s[MODE]>=2)return "";
-   if(s[MODE]>=1)return "水上模式  ·  噴水推進，開上岸自動收起";
+   if(s[MODE]>1.25f)return s[MODE]>1.85f?"超空泡  ·  水被推開，放開加速氣泡就收"+(camera==2?"  ·  靜音內艙":""):"超空泡  ·  氣泡成形中";
+   if(s[MODE]>=1)return "水上模式  ·  按住加速進入超空泡";
    int under=(int)s[STREET+2],over=(int)s[STREET+3];
    return (townNow==World.TOWN&&paper.invented>.3f?"房屋為自動生成  ·  ":"")+"海拔 "+Math.round(paper.level()+s[STREET+1]/RealMap.TALL)+" m"+(under+over==0?"":"  ·  "+(under>0?"腳下還有 "+under+" 層路":"")+(under>0&&over>0?"，":"")+(over>0?"頭頂還有 "+over+" 層":""));
+  }
+  // A finger on the picture itself, on no button: it turns the view all the way
+  // round the car. Left alone for a moment, the view swings back behind it.
+  int lookFinger=-1;private float lookX,lookY,lookYaw0,lookUp0;private long lookAt_;
+  boolean look(int id,float x,float y){
+   if(camera==3||touring()||s[RUN]>0)return false;
+   if(lookFinger<0){lookFinger=id;lookX=x;lookY=y;lookYaw0=lookYaw;lookUp0=lookUp;lookAt_=SystemClock.elapsedRealtime();return true;}
+   if(id!=lookFinger)return false;
+   float dx=x-lookX,dy=y-lookY;if(Math.abs(dx)+Math.abs(dy)<7&&lookYaw==lookYaw0&&lookUp==lookUp0)return true;
+   lookYaw=(float)Math.IEEEremainder(lookYaw0+dx*.0125f,Math.PI*2);lookUp=camera==2?0:clamp(lookUp0+dy*.022f,-.9f,5.5f);lookAt_=SystemClock.elapsedRealtime();return true;
+  }
+  private long lookBack;
+  void relook(){
+   final long now=SystemClock.elapsedRealtime();final float dt=Math.min(.05f,(now-lookBack)*.001f);lookBack=now;
+   if(lookYaw==0&&lookUp==0||paused)return;
+   if(lookFinger>=0&&(buttons>=0)&&now-lookAt_<60000)return;
+   if(now-lookAt_<1400)return;
+   final float ease=(float)Math.exp(-2.6f*dt);lookYaw*=ease;lookUp*=ease;if(Math.abs(lookYaw)<.004f&&Math.abs(lookUp)<.01f)lookYaw=lookUp=0;
   }
   // A spot of the globe in the metres of the map on show, counted from the car, so that
   // it is exact where it matters. null outside the real cities.
@@ -2069,7 +2091,7 @@ static native void leave(boolean on);
     rx=currentRegionX;rz=currentRegionZ;
    }
    if(real()&&townNow!=World.TOWN&&s[EDGE]>0&&!atEdge)message("離開地圖了  ·  前面是自由山野，想回城就開地圖選地點");
-   atEdge=real()&&s[EDGE]>0;watchAuto();watchGuide();watchWorld();
+   atEdge=real()&&s[EDGE]>0;relook();watchAuto();watchGuide();watchWorld();
    if(oldX!=rx||oldZ!=rz){
     current=layoutFor(real()?0:rx,real()?0:rz);if(real())paper.load(Math.max(0,townNow),true);
     district=regionLabel(rx,rz);
@@ -2320,10 +2342,10 @@ static native void leave(boolean on);
    // A finger resting on a button of the display must not block the others.
    if(action==MotionEvent.ACTION_POINTER_DOWN&&!paused&&s[STAGE]<0&&s[RUN]<=0&&!pickingStage&&!clockOpen)consumed=false;
    if(consumed||paused||s[FINISH]>0||s[ST_RESULT]>0||s[8]!=0||s[14]!=0)return true;
-   int keys=0,corner=0;boolean free=s[7]>0;
+   int keys=0,corner=0;boolean free=s[7]>0,looked=false;
    int ignore=action==MotionEvent.ACTION_POINTER_UP||action==MotionEvent.ACTION_UP?ev.getActionIndex():-1;
    do{
-    wheel.begin();keys=0;corner=0;
+    wheel.begin();keys=0;corner=0;looked=false;
    for(int i=0;i<ev.getPointerCount();i++){
     if(i==ignore)continue;
     float px=(ev.getX(i)-offsetX)/k,py=(ev.getY(i)-offsetY)/k;
@@ -2331,7 +2353,8 @@ static native void leave(boolean on);
      // A finger that has the wheel keeps it. Otherwise a button wins.
      int id=ev.getPointerId(i),on=pads.at(px,py,W,H,shownPads(),0);float k2=pads.size[Pads.WHEEL];
      if((wheel.holds(id)||on<0)&&wheel.finger(id,Wheel.CENTRE+(px-pads.x(Pads.WHEEL,W))/k2,H-60+(py-pads.y(Pads.WHEEL,H))/k2,H,s[LOOSE]>0))continue;
-     if(on<0)on=pads.at(px,py,W,H,shownPads(),28);
+     if(on<0&&id!=lookFinger)on=pads.at(px,py,W,H,shownPads(),28);
+     if(on<0){if(look(id,px,py))looked=true;continue;}
      // Handbrake and down share a place: touching down must not pull the brake.
      if(on==Pads.HAND||on==Pads.SINK){corner=cornerPad>0?cornerPad:on;if(on!=corner)continue;}
      if(on==Pads.GAS)keys|=1;else if(on==Pads.BRAKE)keys|=2;else if(on==Pads.HAND)keys|=4;else if(on==Pads.GUN)keys|=GUN;else if(on==Pads.ROCKET)keys|=ROCKET;else if(on==Pads.RISE)keys|=RISE;else if(on==Pads.SINK)keys|=SINK;
@@ -2349,6 +2372,7 @@ static native void leave(boolean on);
     // One thumb drives and shoots: sliding from the throttle to a weapon keeps
     // the throttle down until the thumb is lifted or finds the brake.
     if((keys&(GUN|ROCKET))!=0&&(keys&2)==0&&(buttons&1)!=0)keys|=1;
+   if(!looked)lookFinger=-1;
    cornerPad=corner;steering=wheel.turn();buttons=keys;return true;
   }
  }

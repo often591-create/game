@@ -54,7 +54,14 @@ final class Motor {
   if(seenBlasts>=0&&blasts>seenBlasts&&shotsReady)pool.play(blastClip,1,1,2,0,.86f+.22f*random.nextFloat());
   seenShots=shots;seenBlasts=blasts;
  }
+ // Seen from the driver's place. On the water and in the air the cabin hangs in the
+ // hull on its own mounts, lined and with the noise cancelled: hardly a sound gets in.
+ volatile boolean inside;private float hush=1;
+ private void quieten(float[] s,boolean showing,float dt){
+  final float m=s[Main.MODE],want=showing||!inside||m<1?1:m>=2?.34f:.55f-.37f*Math.min(1,(m-1)/.9f);hush+=(want-hush)*Math.min(1,dt*5);
+ }
  private void bed(int k,float volume,float pitch,float dt){
+  volume*=hush;
   bedGain[k]+=(volume-bedGain[k])*Math.min(1,dt*(volume>bedGain[k]?16:9));
   if(bedGain[k]<.006f&&volume<=0){if(beds[k]!=0){pool.stop(beds[k]);beds[k]=0;}return;}
   if(!shotsReady)return;
@@ -207,7 +214,7 @@ final class Motor {
    requested=true;allowed=audio.requestAudioFocus(focus)==AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
   }
   if(!allowed)return;
-  surroundings(state,showing,throttle,brake,dt);weapons(state,showing,dt);
+  quieten(state,showing,dt);surroundings(state,showing,throttle,brake,dt);weapons(state,showing,dt);
   float desired=Math.max(.5f,Math.min(2,(.55f+1.30f*fraction)*PITCH[car]));
   float volume=showing?.15f+load*.38f:.13f+load*.21f+(throttle?.24f:0);
   if(brake&&!showing)volume*=.66f;
@@ -229,6 +236,7 @@ final class Motor {
   else if(!showing&&pull<0&&after<190)volume=Math.max(volume,(.20f+.30f*load)*(1-jet));
   if(!showing&&state[at+5]>0&&now/42%2==0)volume*=.35f;
   rate+=(desired-rate)*Math.min(1,dt*(showing?12:34));
+  volume*=hush;
   gain+=(volume-gain)*Math.min(1,dt*(changing||!showing&&state[at+5]>0?55:14));
   if(stream==0){
    stream=pool.play(clips[bank],gain,gain,2,-1,rate);

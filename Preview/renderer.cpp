@@ -1688,7 +1688,7 @@ struct Renderer {
   // Before anything is mounted: the flames are the last thing on the bare car.
   std::vector<V> jets;
   if(view.boosting&&!preview){
-   const float at=view.angle+(orbit?yaw:view.look);
+   const float at=view.angle+(orbit?yaw:view.look+yaw);
    const float lens[3]={view.x-6.4f*sinf(at),2.4f+(real?view.lift:0.f),view.z-6.4f*cosf(at)};
    TrafficDetail::flames(vertices,playerFirst,lens,jets,backfire?.30f+5.f*view.gearbox.flame:1.f,backfire?0xff9a4a:0x3fbfff);
   }
@@ -1731,7 +1731,9 @@ struct Renderer {
    }
   }
   // The chase camera trails the car. The bonnet camera is bolted to it.
-  float a=view.angle+(orbit?yaw:camera==2?view.slip:view.look),sa=sinf(a),ca=cosf(a);
+  // While driving a finger on the picture turns it around the car: yaw, and how high.
+  const float around=orbit?0.f:yaw,above=orbit?0.f:std::max(-.9f,lift-2.2f);
+  float a=view.angle+(orbit?yaw:(camera==2?view.slip:view.look)+around),sa=sinf(a),ca=cosf(a);
   float dxCam=sa,dzCam=ca;
   int traffic=0;glows.clear();glows.insert(glows.end(),jets.begin(),jets.end());
   // All of this stands at its true height already.
@@ -1883,7 +1885,9 @@ struct Renderer {
   if(!preview&&!touring&&!measured&&!real)rubber.draw(glows,sim.regionX,sim.regionZ,view.x,view.z);
   if(!preview&&!touring){
    const size_t used=vertices.size()+extras.size()+glows.size()+3;
-   if(used<size_t(Stream::dynamicSlots))spray.draw(glows,size_t(Stream::dynamicSlots)-used,view.x-8.f*sa,3.2f,view.z-8.f*ca);
+   if(used<size_t(Stream::dynamicSlots)){const size_t wetFrom=glows.size();spray.draw(glows,size_t(Stream::dynamicSlots)-used,view.x-8.f*sa,3.2f,view.z-8.f*ca);
+   // Out in the world the water is not at 0 but where the land is.
+   if(real&&Real::city().open&&spray.boat.on){const float sea=sim.alt-std::max(0.f,-.38f+.44f*sim.hull);for(size_t i=wetFrom;i<glows.size();i++)glows[i].y+=sea;}}
   }
   settle(loose);
   int queued=sim.queuedCount(),targetCount=touring?tour.target(sim):sim.targetCars();
@@ -1919,7 +1923,7 @@ struct Renderer {
   if(rt&&rays&&!preview)commitVehicles(slot,dynamicStart,tracedCount,changed||command!=0||reference||recast);
   gpuStamp(1);
   float pace=sat((std::abs(view.speed)-26.f)/62.f);
-  if(real){afloat+=((sim.gliding||sim.boat()?1.f:0.f)-afloat)*std::min(1.f,elapsed*1.6f);pace+=(.6f-pace)*afloat;}else afloat=0;
+  if(real){afloat+=((sim.gliding||sim.boat()?1.f:0.f)-afloat)*std::min(1.f,elapsed*1.6f);pace+=(.6f+.4f*sim.bubble-pace)*afloat;}else afloat=0;
   float follow=7.7f+.44f*pace;
   // The view opens up as the car surges, never when it brakes. Every
   // gear change is a short jolt: with the clutch down everything shrinks away,
@@ -1956,7 +1960,8 @@ struct Renderer {
   }else if(camera==2){
    follow=-1.04f;eyeY=carId==8||carId==9?1.68f:1.24f;shift=-.073f;focal=1.77f-.2f*pace;
   }
-  if(!orbit&&!preview){const float open=(camera==2?.10f:.13f)*rush;focal*=(1.f-open)*(1.f+punch);if(camera!=2){follow+=.55f*rush-2.2f*punch+2.6f*sim.wing+.9f*sim.hull;eyeY+=.55f*sim.wing;}} // Nothing here follows the climb: the car must not jump on the screen.
+  if(!orbit&&!preview){const float open=(camera==2?.10f:.13f)*rush;focal*=(1.f-open)*(1.f+punch);if(camera!=2){follow+=.55f*rush-2.2f*punch+2.6f*sim.wing+.9f*sim.hull;eyeY+=.55f*sim.wing;}
+   if(camera!=2){eyeY+=above;shift+=above*.72f*focal/follow;follow+=.25f*std::max(0.f,above);}} // Nothing here follows the climb: the car must not jump on the screen.
 #ifdef HOST_VIEW
   if(getenv("ZOOMS"))printf("v %.1f gear %d rush %.3f punch %.3f focal %.3f follow %.2f\n",view.speed,view.gearbox.gear,rush,punch,focal,follow);
 #endif
@@ -1968,7 +1973,7 @@ struct Renderer {
     const float free_=c.sight(view.x,view.z,view.x-(follow+.6f)*sa,view.z-(follow+.6f)*ca,view.lift+1.9f);
     follow=std::max(3.2f,free_<1.f?free_*(follow+.6f)-.5f:follow);
    }
-   const float forward=orbit?std::cos(yaw):1.f;
+   const float forward=std::cos(yaw);
    eyeY+=view.lift-(camera==2?0.f:.75f*realPitch*follow*forward);
    {const auto below=c.ground(view.x-follow*sa,view.z-follow*ca,view.lift+1.f,1.8f);eyeY=std::max(eyeY,(below.wet&&!c.open?0.f:below.y)+(below.wet?1.5f:1.15f));} // Never under water.
    shift-=.72f*realPitch*focal*forward;
@@ -2286,7 +2291,7 @@ struct Renderer {
    race.bronze,race.silver,race.gold,race.finish,
    real?float(sim.around.street):-1.f,sim.alt,float(sim.around.under),float(sim.around.over),
    float(sim.shots),float(sim.blasts),std::max(0.f,sim.tube),std::max(0.f,sim.stall),
-   !real?0.f:sim.gliding?2.f+std::max(0.f,sim.high):sim.hull>.4f?1.f:0.f,real&&sim.gliding?sim.fall:0.f,real&&sim.outOfTown?1.f:0.f,
+   !real?0.f:sim.gliding?2.f+std::max(0.f,sim.high):sim.hull>.4f?1.f+.9f*sim.bubble:0.f,real&&sim.gliding?sim.fall:0.f,real&&sim.outOfTown?1.f:0.f,
    real&&sim.automatic?sim.gliding?2.f:1.f:0.f,real&&sim.automatic?sim.toGoal:-1.f,float(sim.arrivals),float(sim.automatic?sim.goal:-1),float(sim.refusals)};
   static_assert(sizeof(data)==tw_neondrive_Main_METRICS*sizeof(float));
   memcpy(stats,data,sizeof(data));
