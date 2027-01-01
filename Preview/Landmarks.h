@@ -140,9 +140,7 @@ struct Sculptor {
 #include "SightsAsia.h"
 namespace ND {
 namespace Real {
-// w: half its width; d: half its depth, if that is another.
-inline void monument(Painter& p,int mark,float x,float z,float turn,float w,float y0,float top,int lod,float d=0){
- if(mark>MarkShaft){if(d<=0)d=w;if(!SightsChina::shape(mark,p,x,z,turn,w,d,y0,top,lod))SightsAsia::shape(mark,p,x,z,turn,w,d,y0,top,lod);return;}
+inline void monument(Painter& p,int mark,float x,float z,float turn,float w,float y0,float top,int lod){
  Sculptor s{p,x,z,y0,top-y0,w,turn,lod};const float q=.7853982f,diag=1.41421f;
  constexpr float low_=-1;const float low=-9.f/s.H;if(mark>MarkBlade)s.tone=.52f;else if(mark==MarkNeedle||mark==MarkHilltop)s.tone=.62f; // Feet go on into the ground, which falls away on a hill.
  if(mark==MarkSteel){
@@ -316,6 +314,11 @@ inline void monument(Painter& p,int mark,float x,float z,float turn,float w,floa
   s.rod(s.at(0,0,.90f),s.at(0,0,1),w*.03f,0xe6e3dc);
   for(float t:{.70f,.84f}){const P3 a=s.at(0,0,t);s.rod(a,{a.x,a.y+1.5f,a.z},w*.09f,0xff4838,3);}
  }
+}
+// Any of them. w: half its width, d: half its depth; the first twenty ask only for the depth.
+inline void landmark(Painter& p,int mark,float x,float z,float turn,float w,float d,float y0,float top,int lod){
+ if(mark<=MarkShaft)monument(p,mark,x,z,turn,d,y0,top,lod);
+ else if(!SightsChina::shape(mark,p,x,z,turn,w,d,y0,top,lod))SightsAsia::shape(mark,p,x,z,turn,w,d,y0,top,lod);
 }
 }
 }

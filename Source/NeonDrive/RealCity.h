@@ -1,5 +1,6 @@
 #pragma once
 #include "WorldTypes.h"
+#include "Sights.h"
 #include <array>
 #include <cstring>
 #include <memory>
@@ -26,7 +27,12 @@ struct Building {int corner,tri;uint16_t corners,tris;float base,top,front;uint3
  // do not know keeps its kind above them, under a mark no other house has, with the
  // style they shall draw instead (0: a plain house) still in the three bits.
  static constexpr uint32_t Own=0x58524F;static constexpr int NewestMark=20;
- int own()const{const int k=seed>>4&31;return seed>>9==Own&&corners==4&&k>7&&k<=NewestMark?k:0;}
+ // Landmarks of the country-wide list (Sights.h) are only put in when a map is loaded.
+ // They have no triangles of a roof, which every house of a file has, and room for more kinds.
+ static constexpr uint32_t Placed=0x9D5A7;
+ static uint32_t mark(int kind){return Placed<<12|uint32_t(kind)<<4|1u;}
+ int placed()const{return !tris&&corners==4&&seed>>12==Placed?int(seed>>4&255):0;}
+ int own()const{if(const int k=placed())return k;const int k=seed>>4&31;return seed>>9==Own&&corners==4&&k>7&&k<=NewestMark?k:0;}
  int style()const{const int k=own();return k?k:seed>>1&7;}};
 static_assert(sizeof(Edge)==16&&sizeof(Building)==28,"file layout");
 struct Seg {int edge,k;};          // Points k and k+1 of an edge.
@@ -95,6 +101,9 @@ struct City {
   if(!which||n<10||n%5){id=0;for(const auto& q:Places)places.push_back({q[0],q[1],q[2],q[3],q[4]});return;}
   heartX=p[0];heartZ=p[1];paved=std::max(0.f,p[2]);left=p[3]>.5f;{const int k=int(p[4]+.5f);land=std::clamp(k/100000,0,5);if(land&&k%100000)snowline=float(k%100000)*Tall;}for(size_t i=5;i<n;i+=5)places.push_back({p[i],p[i+1],p[i+2],p[i+3],p[i+4]});
  }
+ // What is a tower of Landmarks.h. In Chongqing the styles of the file mean other things.
+ int landmark(const Building& b)const{return id?b.style():b.placed();}
+ bool plain=false; // For tools that write the file back: only what it holds.
  int nx=0,nz=0;float x0=0,z0=0,cell=5,level=0;
  std::vector<int16_t> heights;std::vector<uint8_t> cover;
  std::vector<P3> points;std::vector<Edge> edges;std::vector<int> ids;
@@ -125,6 +134,7 @@ struct City {
   // What ClearStreets took away.
   buildings.erase(std::remove_if(buildings.begin(),buildings.end(),[](const Building& b){return b.top<=b.base;}),buildings.end());
   names.clear();for(size_t i=0;i<text.size();){names.emplace_back(&text[i]);i+=names.back().size()+1;}
+  if(!plain)Sights::place(*this);
   finish();return ready;
  }
  // From true metres, however they came, to a city one can drive in.
@@ -194,7 +204,7 @@ struct City {
   auto raise=[&](const Wall& w){walls.all.push_back(w);spread(walls.at,uint32_t(walls.all.size()-1),w.x0,w.z0,w.x1,w.z1,2.f);};
   // The Liberation Monument stands on steps 8.6 m around its middle. The outline
   // in the data is that of the whole place, and nothing visible is there.
-  if(!id)for(const auto& b:buildings)if(b.style()==5&&b.corners>0){
+  if(!id)for(const auto& b:buildings)if(b.style()==5&&!b.placed()&&b.corners>0){
    float x=0,z=0,r=0;for(int k=0;k<b.corners;k++){x+=corners[b.corner+k][0]/b.corners;z+=corners[b.corner+k][1]/b.corners;}
    for(int k=0;k<b.corners;k++)r=std::max(r,std::hypot(corners[b.corner+k][0]-x,corners[b.corner+k][1]-z));
    if(r>8.6f)for(int k=0;k<b.corners;k++){auto& q=corners[b.corner+k];q[0]=x+(q[0]-x)*8.6f/r;q[1]=z+(q[1]-z)*8.6f/r;}

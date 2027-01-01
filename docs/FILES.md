@@ -13,6 +13,11 @@
 | `Preview/Skyline.h` | 遠方看到的地形、樓、路網 |
 | `Preview/RealRail.h` | 高架鐵路、列車、長江索道 |
 | `Preview/Landmarks.h` | 各城市地標塔；第 8 種起的編號存在 `RealCity.h` 的 `Building::own()`，舊版 App 會改畫替代的樣子（`real_city.py` 的 `INSTEAD`） |
+| `Source/NeonDrive/Sights.h`、`SightsChina.inc`、`SightsAsia.inc` | 全國地標清單（真實經緯度、尺寸、朝向）和擺放規則；手工城市在讀檔時、大地圖在 `WorldBuild.h` 放進去，城市包不用重做 |
+| `Source/NeonDrive/SightsTowns.inc` | 手工城市的編號、中心和範圍；新增城市要補一行，否則那座城市不會有清單裡的地標 |
+| `Preview/SightsChina.h`、`SightsAsia.h` | 清單地標的造型（21–60、101–120；61–100），由 `Landmarks.h` 的 `landmark()` 呼叫 |
+| `Tests/Tools/sights_find.py`、`sights_cn.txt` | 從 OpenStreetMap 查地標位置，產生 `SightsChina.inc` 和查不到的清單 |
+| `Tests/SightsTests.cpp`、`Tests/Tools/dev/sightview.sh`（`sightview.cpp`） | 地標測試；不用 Vulkan 幾秒畫出地標造型 |
 | `Preview/Walkers.h` | 行人 |
 | `Preview/Toppled.h` | 撞倒的路燈和樹 |
 | `Preview/src/RealMap.java` | 地圖頁：城市分頁、地點、出發、自動開過去 |

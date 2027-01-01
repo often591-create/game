@@ -30,7 +30,9 @@ struct Skyline {
   return tall>56.f&&(seed>>5&3)!=0?glow[(seed>>15)%7]:0;
  }
  // The box each house is seen as from afar, made once for all middles.
- struct Box {float x,z,w,l,turn,base,front,top,size;uint32_t rgb,seed;int mark=0;};
+ struct Box {float x,z,w,l,turn,base,front,top,size;uint32_t rgb,seed;int mark=0;int cost=0;};
+ // A landmark from afar. The box is as wide as the first side of its outline, which runs to the front.
+ static void seen(Painter& p,const Box& b){landmark(p,b.mark,b.x,b.z,b.turn+1.5707963f,b.l,b.w,b.front-.5f,b.top,2);}
  static const std::vector<Box>& boxes(const City& c){
   static std::mutex one;std::lock_guard<std::mutex> hold(one);static std::vector<Box> all;static uint32_t of=0;
   if(of==c.version&&!all.empty())return all;
@@ -38,14 +40,14 @@ struct Skyline {
   constexpr uint32_t dressed[]={0,0x9a5a2c,0x8d4a34,0x8a2f24,0x8fa3b0,0xb9b0a2,0xa0c4d8,0xa0c4d8};
   for(const auto& b:c.buildings){
    // The box around the longest wall; a landmark faces along its first, as in Real::house.
-   float best=0,s=0,k=1;for(int i=0;i<b.corners;i++){const auto& p=c.corners[b.corner+i];const auto& q=c.corners[b.corner+(i+1)%b.corners];const float dx=q[0]-p[0],dz=q[1]-p[1],l=std::hypot(dx,dz);if(l>best&&!(i&&c.id&&b.style())){best=l;k=dx/l;s=-dz/l;}}
+   float best=0,s=0,k=1;for(int i=0;i<b.corners;i++){const auto& p=c.corners[b.corner+i];const auto& q=c.corners[b.corner+(i+1)%b.corners];const float dx=q[0]-p[0],dz=q[1]-p[1],l=std::hypot(dx,dz);if(l>best&&!(i&&c.landmark(b))){best=l;k=dx/l;s=-dz/l;}}
    float a0=1e9f,a1=-1e9f,b0=1e9f,b1=-1e9f;for(int i=0;i<b.corners;i++){const auto& q=c.corners[b.corner+i];const float u=q[0]*k-q[1]*s,v=q[0]*s+q[1]*k;a0=std::min(a0,u);a1=std::max(a1,u);b0=std::min(b0,v);b1=std::max(b1,v);}
    const float u=.5f*(a0+a1),v=.5f*(b0+b1),w=.5f*(a1-a0),l=.5f*(b1-b0),tall=b.top-b.front;
    // An L or U shaped house fills only part of its box.
    float area=0;for(int i=0;i<b.corners;i++){const auto& p=c.corners[b.corner+i];const auto& q=c.corners[b.corner+(i+1)%b.corners];area+=p[0]*q[1]-q[0]*p[1];}
    const float fill=std::sqrt(sat(std::abs(area)*.5f/std::max(1.f,4*w*l)));
-   all.push_back({u*k+v*s,-u*s+v*k,w*fill,l*fill,std::atan2(s,k),b.base,b.front,b.top,tall*std::sqrt(w*l),b.style()?dressed[b.style()&7]:facades[(b.seed>>9)%10],b.seed,c.id?b.style():0});
-   if(c.id&&b.style())all.back().size*=50.f; // Never left out.
+   all.push_back({u*k+v*s,-u*s+v*k,w*fill,l*fill,std::atan2(s,k),b.base,b.front,b.top,tall*std::sqrt(w*l),b.style()?dressed[b.style()&7]:facades[(b.seed>>9)%10],b.seed,c.landmark(b)});
+   if(auto& q_=all.back();q_.mark){q_.size*=50.f;std::vector<V> v;Painter p{v,0,0};seen(p,q_);q_.cost=int(v.size());} // Never left out.
   }
   return all;
  }
@@ -103,7 +105,7 @@ struct Skyline {
   // Room for ground and water first, then the bridges, then houses. What is
   // farthest is left out, so the whole never outgrows its buffer.
   size_t spent=0,decked=0;constexpr size_t Whole=Stream::maxRoad-3200,Land=size_t(2*Reach+1)*(2*Reach+1)*30,DeckRoom=64000;
-  auto put=[&](const Box& b){const size_t n=b.mark?4200:30+(crown(b.seed,b.top-b.front)?24:0);if(spent+n>room*64/100)return false;spent+=n;town[key(Stream::grid(b.x),Stream::grid(b.z))].push_back(b);return true;};
+  auto put=[&](const Box& b){const size_t n=b.mark?size_t(b.cost):30+(crown(b.seed,b.top-b.front)?24:0);if(spent+n>room*64/100)return false;spent+=n;town[key(Stream::grid(b.x),Stream::grid(b.z))].push_back(b);return true;};
   for(const auto& b:all)if(!put(b))break;
   // The city does not end where our map does.
   size_t fake=0;const size_t FakeRoom=std::min<size_t>(40000,Whole-Land-DeckRoom-spent);
@@ -192,7 +194,7 @@ uint32_t begun=uint32_t(verts.size());
    const auto t=town.find(key(i,j));
    close();
    if(t!=town.end())for(int part=0;part<4;part++){
-    for(const auto& b:t->second)if((b.x>ox+125)+2*(b.z>oz+125)==part)if(b.mark)monument(p,b.mark,b.x,b.z,b.turn+1.5707963f,b.w,b.front-.5f,b.top,2);else tower(p,b.x,b.z,b.w,b.l,b.turn,b.base,b.front,b.top,b.rgb,crown(b.seed,b.top-b.front),c.land==City::Winter?0xbfc6cf:0x5d6064);
+    for(const auto& b:t->second)if((b.x>ox+125)+2*(b.z>oz+125)==part)if(b.mark)seen(p,b);else tower(p,b.x,b.z,b.w,b.l,b.turn,b.base,b.front,b.top,b.rgb,crown(b.seed,b.top-b.front),c.land==City::Winter?0xbfc6cf:0x5d6064);
     close();
    }
    const auto way=ways.find(key(i,j));if(way!=ways.end()){verts.insert(verts.end(),way->second.begin(),way->second.end());close();cells.back().air=true;}

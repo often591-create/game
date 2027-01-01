@@ -1,6 +1,6 @@
-# Draws landmarks from a list without Vulkan: sightview.sh name 'grep words for the list' [lod] [azimuth] [elevation] [columns] [cell]  -> /tmp/sa/name.png
-# LIST=file with rows "name|kind|..|..|halfW,halfD,height|.." (default: sights_asia.txt). BACK=1 paints faces seen from behind green.
-mkdir -p /tmp/sa; cd "$(dirname "$0")/../../.."
-[ /tmp/sa/view -nt Preview/SightsAsia.h -a /tmp/sa/view -nt Preview/Landmarks.h -a /tmp/sa/view -nt Tests/Tools/dev/sightview.cpp ] || g++ -std=c++17 -O1 -ISource/NeonDrive -IPreview Tests/Tools/dev/sightview.cpp -o /tmp/sa/view 2>/tmp/sa/err || { grep -E "error" -A3 /tmp/sa/err | head -40; exit 1; }
-grep -E "$2" "${LIST:-Tests/Tools/sights_asia.txt}" | grep -v '^#' > /tmp/sa/$1.txt
-awk -F'|' '{split($5,a,",");print $2,a[1],a[2],a[3]}' /tmp/sa/$1.txt | /tmp/sa/view /tmp/sa/$1.ppm ${6:-6} ${7:-260} ${3:-0} ${4:-.55} ${5:-.28} > /tmp/sa/$1.log && paste -d' ' /tmp/sa/$1.log <(cut -d'|' -f1 /tmp/sa/$1.txt) && python3 -c "from PIL import Image;Image.open('/tmp/sa/$1.ppm').save('/tmp/sa/$1.png')"
+# name columns kind,halfW,halfD,height ...  -> /tmp/sights_cn/name.png   (BACK=1 shows faces seen from behind in green, TURN=radians)
+mkdir -p /tmp/sights_cn; cd "$(dirname "$0")/../../.."
+if [ ! -x /tmp/sights_cn/view ] || [ -n "$(find Preview Source/NeonDrive Tests/Tools/dev/sightview.cpp -newer /tmp/sights_cn/view -name '*.[hci]*' | head -1)" ]; then
+ g++ -std=c++17 -O1 -w -ISource/NeonDrive -IPreview Tests/Tools/dev/sightview.cpp -o /tmp/sights_cn/view 2>/tmp/sights_cn/err || { grep -E error -A3 /tmp/sights_cn/err | head -40; exit 1; }
+fi
+n=$1; c=$2; shift 2; /tmp/sights_cn/view /tmp/sights_cn/$n.ppm $c "$@" && python3 -c "from PIL import Image;Image.open('/tmp/sights_cn/$n.ppm').save('/tmp/sights_cn/$n.png')"

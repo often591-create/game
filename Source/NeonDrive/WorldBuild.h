@@ -215,6 +215,29 @@ inline std::vector<Tile> square(const Tile& middle,int radius){
  return out;
 }
 
+// The landmarks (Sights.h) that stand on these tiles, out of the way of the streets.
+// Each is settled in metres counted from itself and from what the tiles say, near or far:
+// whoever comes from another side finds it at the same spot. Where a tile beside it is
+// missing it waits.
+template<class Tiles> std::vector<Sights::Spot> sights(const Tiles& data,const Frame& frame,float x0,float z0,float x1,float z1){
+ std::vector<Sights::Spot> out;
+ for(auto s:Sights::within(frame.lon,frame.lat,x0,z0,x1,z1,Sights::Shift+10.f)){
+  const auto& q=s.sight();const Frame own{q.lon,q.lat};const float R=std::hypot(s.w,s.d)+Sights::Shift+10.f;
+  const Tile a=own.tile(-R,R),b=own.tile(R,-R);std::vector<Sights::Street> streets;bool whole=true;
+  for(int i=a.x;i<=b.x;i++)for(int j=a.y;j<=b.y;j++){
+   const Data* d=nullptr;for(const auto& t:data)if(t.first.x==i&&t.first.y==j)d=t.second.get();if(!d){whole=false;continue;}
+   for(const auto& l:d->lines){if(l.kind>4||(l.flags&4))continue;
+    for(size_t k=0;k+1<l.p.size();k++){
+     const float ax=own.x(lonOf(double(l.p[k].first)/Extent)),bx=own.x(lonOf(double(l.p[k+1].first)/Extent));if(std::min(ax,bx)>R||std::max(ax,bx)<-R)continue;
+     const float az=own.z(latOf(double(l.p[k].second)/Extent)),bz=own.z(latOf(double(l.p[k+1].second)/Extent));if(std::min(az,bz)>R||std::max(az,bz)<-R)continue;
+     streets.push_back({ax,az,bx,bz,l.width*.5f+1.f});}}
+  }
+  if(!whole)continue;
+  const float X=s.x,Z=s.z;s.x=s.z=0;if(!Sights::settle(s,streets))continue;s.x+=X;s.z+=Z;out.push_back(s);
+ }
+ return out;
+}
+
 // Returns null if the middle tile has not arrived yet.
 inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
  using Real::City;using Real::P3;
@@ -307,6 +330,17 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
    H[i]=away[i]?std::clamp(H[i],level+std::min(.2f,.04f*d),level+.3f+std::max(0.f,d-5.f)*(.14f+.018f*d)):level;
   }
  }
+ // --- landmarks: level ground under each, dry where it stands in the water, running
+ // out over some metres; the streets then follow that ground
+ const std::vector<Sights::Spot> marks_=sights(data,frame,x0,z0,x1,z1);
+ {
+  auto around=[&](const Sights::Spot& s,float more,auto&& f){const float R=std::hypot(s.w,s.d)+more;
+   for(int j=std::max(0,int((s.z-R-z0)/Cell)),j1=std::min(nz-1,int((s.z+R-z0)/Cell)+1);j<=j1;j++)for(int i=std::max(0,int((s.x-R-x0)/Cell)),i1=std::min(nx-1,int((s.x+R-x0)/Cell)+1);i<=i1;i++){const float d=s.away(x0+i*Cell,z0+j*Cell);if(d<more)f(size_t(j)*nx+i,d);}};
+  std::vector<float> level;
+  for(const auto& s:marks_){float sum=0,wet=-1;int n=0;around(s,Cell,[&](size_t k,float){sum+=H[k];n++;if(cover[k]==Water)wet=std::max(wet,H[k]);});const float y=std::max(n?sum/n:2.f,wet+1.6f);level.push_back(y);
+   around(s,24.f,[&](size_t k,float d){if(cover[k]==Water&&d>6)return;float t=sat((d-6.f)/18.f);t=t*t*(3-2*t);H[k]=y+(H[k]-y)*t;});}
+  for(size_t n=0;n<marks_.size();n++)around(marks_[n],6.f,[&](size_t k,float){H[k]=level[n];cover[k]=0;}); // Where two are neighbours each keeps its own.
+ }
  auto cellOf=[&](float x,float z){return size_t(std::clamp(int((z-z0)/Cell+.5f),0,nz-1))*nx+size_t(std::clamp(int((x-x0)/Cell+.5f),0,nx-1));};
  auto ground=[&](float x,float z){
   const float u=std::clamp((x-x0)/Cell,0.f,nx-1.001f),v=std::clamp((z-z0)/Cell,0.f,nz-1.001f);const int i=int(u),j=int(v);const float s=u-i,t=v-j;
@@ -342,6 +376,9 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
    ways.push_back(std::move(w));
   }
  }
+ // A yard or a footpath across a landmark goes.
+ if(!marks_.empty())ways.erase(std::remove_if(ways.begin(),ways.end(),[&](const Way& w){if(w.kind<5||(w.flags&4))return false;
+  for(const auto& s:marks_)for(size_t k=0;k+1<w.p.size();k++)if(s.meets(w.p[k].x,w.p[k].z,w.p[k+1].x,w.p[k+1].z,w.width*.5f+1.5f))return true;return false;}),ways.end());
  std::vector<std::vector<int>> at(nodes.size());for(size_t i=0;i<ways.size();i++){at[ways[i].a].push_back(int(i));at[ways[i].b].push_back(int(i));}
  // --- loose ends: a tile is simplified on its own, so what meets may miss by a
  // metre or two. Such an end is welded on, or cuts the street it runs into.
@@ -652,6 +689,7 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
   for(const auto& h:data[n].second->houses){
    std::vector<P2> q;q.reserve(h.ring.size());for(const auto& v:h.ring)q.push_back({mx(v.first),mz(v.second)});
    float a=area(q);if(std::abs(a)<22.f)continue;
+   {bool way=false;for(const auto& s:marks_)way=way||(std::abs(q[0].x-s.x)<600&&std::abs(q[0].z-s.z)<600&&s.clears(int(q.size()),[&](int i){return std::array<float,2>{q[i].x,q[i].z};}));if(way)continue;} // A landmark stands here.
    if(outer&&std::abs(a)<150.f&&h.height<15.f)continue;
    count[n]++;
    if(a>0)std::reverse(q.begin(),q.end()); // Clockwise.
@@ -672,6 +710,8 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
   }
  }
  result->houses=int(houses.size());
+ for(const auto& s:marks_){const float R=std::max(s.clear,std::hypot(s.w,s.d)+10.f);
+  for(int j=std::max(0,int((s.z-R-z0)/Cell)),j1=std::min(nz-1,int((s.z+R-z0)/Cell)+1);j<=j1;j++)for(int i=std::max(0,int((s.x-R-x0)/Cell)),i1=std::min(nx-1,int((s.x+R-x0)/Cell)+1);i<=i1;i++){const float X=x0+i*Cell,Z=z0+j*Cell;if(std::hypot(X-s.x,Z-s.z)<s.clear||s.away(X,Z)<10.f)built[size_t(j)*nx+i]=1;}}
  // Where the map knows the streets but not the houses, houses are made up as
  // WorldTown.h says. They are not real, and the display says so.
  {
@@ -772,7 +812,7 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
  }
  // The largest first, as in the files; a phone holds so many and no more.
  const float cx_=frame.x(r.atLon),cz_=frame.z(r.atLat);
- constexpr size_t Most=55000;
+ const size_t Most=55000-marks_.size();
  if(houses.size()>Most){
   auto weight=[&](const Made& h){return (std::abs(area(h.ring))+40.f*(h.top-h.front))/(300.f+std::hypot(h.ring[0].x-cx_,h.ring[0].z-cz_));};
   std::vector<std::pair<float,int>> w;w.reserve(houses.size());for(size_t i=0;i<houses.size();i++)w.push_back({-weight(houses[i]),int(i)});
@@ -803,6 +843,7 @@ inline std::unique_ptr<Result> build(const Request& r,Cache& cache){
   earcut(h.ring,c.tris);b.tris=uint16_t(c.tris.size()-b.tri);
   c.buildings.push_back(b);
  }
+ for(const auto& s:marks_){float low,front;Sights::stand(s,ground,low,front);Sights::add(c,s,low,front);}
  if(c.points.empty()){
   // No street at all: a patch of nothing, out of sight under the ground, so
   // that whoever looks for a road still finds a list to look in.

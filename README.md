@@ -2,6 +2,11 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
+## 原生 Vulkan 1.6（草稿，尚未發布）
+
+- 全國地標：中國大陸、香港、澳門 113 個，台灣 41 個，日本 31 個，韓國 17 個，只選開車看得到的。全國地圖和精緻城市都有，遠處也看得到，不用重新下載城市。
+- 減輕 GPU：高空的雲先在一張小圖裡算一次，整個畫面共用；比一個像素還小的地面紋理和水波不再計算。
+
 ## 原生 Vulkan 1.51（草稿，尚未發布）
 
 - 突破音障後，火焰變成真正的馬赫環：一條連續的尾焰，中間一串實心亮斑，越往後越淡，飛得越高越大越少。

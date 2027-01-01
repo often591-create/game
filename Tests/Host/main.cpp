@@ -99,9 +99,9 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
   if(const char* town=getenv("TOWN")){
    if(getenv("SWITCH"))for(int i=0;i<4;i++){R->render(0,extra,i?0:tw_neondrive_Main_CHONGQING,st,0,0,0,2.2f,1);FakeClock::t+=33333333;}
    auto read=[&](const char* name){std::ifstream f(std::string(town)+"/"+name,std::ios::binary);return std::vector<uint8_t>((std::istreambuf_iterator<char>(f)),{});};
-   auto pack=std::make_unique<Renderer::Pack>();pack->id=1;pack->city=read("city.bin");pack->rail=read("rail.bin");
+   auto pack=std::make_unique<Renderer::Pack>();pack->id=getenv("TOWNID")?atoi(getenv("TOWNID")):1;pack->city=read("city.bin");pack->rail=read("rail.bin");
    std::ifstream f(std::string(town)+"/places.txt");std::string line;while(std::getline(f,line)){std::vector<std::string> v(1);for(char q:line)if(q=='\t')v.emplace_back();else v.back()+=q;if(v.size()>6)for(int i=2;i<7;i++)pack->places.push_back(float(atof(v[i].c_str())));}
-   Renderer::pack=std::move(pack);Renderer::townWanted=1;
+   Renderer::pack=std::move(pack);Renderer::townWanted=getenv("TOWNID")?atoi(getenv("TOWNID")):1;
   }
   R->render(0,extra,d==6?tw_neondrive_Main_CHONGQING+(getenv("PLACE")?atoi(getenv("PLACE")):0):tw_neondrive_Main_DESTINATION+d,st,0,0,0,2.2f,1);if(h>=0)R->render(0,extra,10+h,st,0,0,0,2.2f,1);R->weather=w;R->wetness.settle(w,R->skyTime,ND::TrafficClock::daylight(R->sim.hour));
   // CROSS=<folder of tiles>,<ahead 0|1>: drive out of Chongqing's west edge into the
