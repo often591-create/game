@@ -27,6 +27,7 @@
 |---|---|
 | `Source/NeonDrive/VectorTile.h` | 讀向量圖磚（protobuf） |
 | `Source/NeonDrive/WorldBuild.h` | 把圖磚和地形做成 `City`：道路、橋、水、房子、缺資料處的假房子 |
+| `Source/NeonDrive/WorldTown.h` | 大地圖的街景規則：各國沿街的房子、街廓裡成排的住宅和廠房、村子、沒資料時的樓高；只有數字，擺放在 WorldBuild |
 | `Preview/WorldStream.h` | 跟著玩家在背景組下一塊地圖、換上、重新定原點 |
 | `Preview/src/World.java` | 下載和快取圖磚、地形；11 座精緻城市的範圍 |
 | `Preview/src/WorldPicker.java`、`Gazetteer.java` | 全國地圖選點、搜尋、內建地點表（座標、名字先後） |

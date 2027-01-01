@@ -292,7 +292,7 @@ struct City {
  // Whether people live around here: out in the open there are no street lamps
  // and nobody walks.
  bool settled(float x,float z)const{
-  if(!land)return true;const int i0=std::clamp(int((x-x0)/Bucket),0,bx-1),j0=std::clamp(int((z-z0)/Bucket),0,bz-1);
+  if(!land&&!open)return true;const int i0=std::clamp(int((x-x0)/Bucket),0,bx-1),j0=std::clamp(int((z-z0)/Bucket),0,bz-1);
   for(int j=std::max(0,j0-5);j<=std::min(bz-1,j0+5);j++)for(int i=std::max(0,i0-5);i<=std::min(bx-1,i0+5);i++)if(!roofs[size_t(j)*bx+i].empty())return true;
   return false;
  }
