@@ -185,9 +185,9 @@ int main(){
  {auto car=[&](float X,float Z,float a,float u,float y){auto g=std::make_unique<Game>();g->model=0;g->reset();g->cruise=g->loose=true;g->trafficLevel=0;g->regionX=Real::Region;g->regionZ=0;g->realStand(X,Z,a);g->body.u=u;if(y>0){g->alt=y;g->airborne=true;}return g;};
   auto g=car(-1400,-1700,.6f,60,0);CHECK(std::abs(g->profile().boostedTop*3.6f-600)<.5f);
   g=car(-1400,-1700,.6f,160,600);float low=0,back=0,high=0;for(int i=0;i<60*30;i++){g->x=float(g->sx=-1400);g->z=float(g->sz=-1700);g->alt=600;g->step(H,0,true,false,false);low=std::max(low,g->body.u);back=g->sweep;}
-  CHECK(low*3.6f>960&&low*3.6f<1040&&back>.3f&&back<.9f&&g->wing>.99f);
+  CHECK(low*3.6f>960&&low*3.6f<1040&&back>.3f&&back<.9f&&g->wing>.99f);CHECK(g->mach()<.9f);
   for(int i=0;i<60*50;i++){g->x=float(g->sx=-1400);g->z=float(g->sz=-1700);g->alt=9000;g->step(H,0,true,false,false);high=std::max(high,g->body.u);}
-  std::printf("three ways: %.0f km/h low, %.0f km/h high, swept %.2f and %.2f\n",low*3.6f,high*3.6f,back,g->sweep);CHECK(high*3.6f>1800&&high*3.6f<2200&&g->sweep>.99f);}
+  std::printf("three ways: %.0f km/h low, %.0f km/h high, swept %.2f and %.2f\n",low*3.6f,high*3.6f,back,g->sweep);CHECK(high*3.6f>1800&&high*3.6f<2200&&g->sweep>.99f);CHECK(g->mach()>1.6f&&g->mach()<2.1f);}
  {int there=0,hits=0;for(int s=0;s<5;s++){const auto& a=c.places[s*4];auto h=std::make_unique<Game>();h->reset();h->cruise=h->loose=true;h->trafficLevel=0;h->regionX=Real::Region;h->regionZ=0;h->realPlace(a[0],a[1],a[2]);h->pilotStart((s*4+7)%int(c.places.size()));
     for(int i=0;i<60*60*30&&h->automatic;i++)h->pilot(H,false,false);there+=h->arrivals;hits+=h->impacts;}
    std::printf("autopilot: %d of 5 there, %d touches\n",there,hits);CHECK(there==5&&hits<20);}

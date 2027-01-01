@@ -764,6 +764,7 @@ struct Renderer {
   if(townWanted==WorldTown){
    if(auto q=world().first()){
     Real::city().settle(0,nullptr,0);const uint32_t version=Real::city().version+1;
+    scrapped=std::async(std::launch::async,[old=std::make_unique<Real::City>(std::move(Real::city()))]()mutable{old.reset();}); // Large: let go elsewhere.
     Real::city()=std::move(*q->made->city);Real::city().version=version;Real::adopt(std::move(q->share),version);
     Real::rails().tracks.clear();return true;
    }
@@ -1218,6 +1219,8 @@ struct Renderer {
    sim.setTime(dest.hour,true);
    if(hop&&city&&!carry)sim.teleport(hx,hz,0,Real::Region,0),sim.setTime(dest.hour,true); // On the nearest street.
    else if(hop&&city){
+    // A piece of the world that was built ahead has its middle elsewhere.
+    if(Real::city().id==WorldTown){auto& w=world();const Atlas::Frame f{Real::city().originLon,Real::city().originLat};std::lock_guard<std::mutex> hold(w.lock);hx+=f.x(w.startLon)*Real::Wide;hz+=f.z(w.startLat)*Real::Wide;}
     sim.realStand(hx,hz,turned);sim.body.u=sim.speed=went;sim.setTime(hour,true);
     if(flying&&above>3.f){sim.alt+=above;sim.airborne=sim.gliding=true;sim.wing=1;}
    }
@@ -1655,6 +1658,10 @@ struct Renderer {
    const float from[3]={view.x-8.f*std::sin(view.angle),view.lift+3.4f,view.z-8.f*std::cos(view.angle)};
    const CraftGear::P nozzle=Kunpeng::nozzleEnd(Kunpeng::Pose(view));
    CraftGear::burners(glows,car,fit,wings,burn*wings,view.clock,sim.bank,sim.nose,from,view.model==0?&nozzle:nullptr);
+   if(const float mach=sim.mach();mach>.9f){
+    if(view.model==0)CraftGear::rings(glows,car,nozzle,mach,view.clock,sim.bank,sim.nose);
+    CraftGear::shockCloud(glows,car,mach,view.clock,from);
+   }
   }
   // Tests always start on the same road surface.
   // Leaving the event's city by any other way ends it.
@@ -2360,6 +2367,11 @@ extern "C" JNIEXPORT jlong JNICALL Java_tw_neondrive_Main_create(JNIEnv* e,jclas
 extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_worldStart(JNIEnv* e,jclass,jstring folder,jdouble lon,jdouble lat){
  std::string dir;if(folder)if(const char* text=e->GetStringUTFChars(folder,nullptr)){dir=text;e->ReleaseStringUTFChars(folder,text);}
  ND::world().begin(dir,lon,lat);Renderer::townWanted=Renderer::WorldTown;Renderer::worldFresh=true;
+}
+// Builds the piece of the world around a spot ahead of time; null forgets it.
+extern "C" JNIEXPORT jboolean JNICALL Java_tw_neondrive_Main_worldPrime(JNIEnv* e,jclass,jstring folder,jdouble lon,jdouble lat){
+ std::string dir;if(folder)if(const char* text=e->GetStringUTFChars(folder,nullptr)){dir=text;e->ReleaseStringUTFChars(folder,text);}
+ return ND::world().prime(dir,lon,lat);
 }
 extern "C" JNIEXPORT jlongArray JNICALL Java_tw_neondrive_Main_worldWanted(JNIEnv* e,jclass){
  const auto list=ND::world().wanted();jlongArray out=e->NewLongArray(jsize(list.size()));

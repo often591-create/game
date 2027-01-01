@@ -188,6 +188,39 @@ inline void burners(std::vector<V>& glow,const Frame3& o,const Fit& fit,float t,
   at(-1,-1);at(1,-1);at(1,1);at(1,1);at(-1,1);at(-1,-1);
  }
 }
+// Faster than sound: a row of bright rings stands in the jet behind the nozzle,
+// more of them the faster it goes.
+inline void rings(std::vector<V>& glow,const Frame3& o,const P& jet,float mach,float clock,float bank,float nose){
+ const float on=ND::sat((mach-1.f)/.12f);if(on<=.01f)return;
+ const float cb=std::cos(bank),sb=std::sin(bank),cn=std::cos(nose),sn=std::sin(nose);
+ auto place=[&](float r,float y,float f){y-=.42f;const float R=r*cb+y*sb,Y=y*cb-r*sb,F=f*cn-Y*sn,Z=Y*cn+f*sn;return P{o.x+R*o.c+F*o.s,o.y+.42f+Z,o.z+F*o.c-R*o.s};};
+ const float many=3.f+4.f*ND::sat((mach-1.f)/.8f),gap=.66f+.16f*ND::sat(mach-1.f);constexpr int n=20;
+ for(int k=0;k<7;k++){
+  const float here=ND::sat(many-k)*on;if(here<=.01f)break;
+  const float beat=1.f+.05f*std::sin(clock*53.f+k*1.9f),R=(.33f-.022f*k)*beat,z=jet.f-.62f-gap*k,bright=here*(1.15f-.12f*k)*beat;
+  const uint32_t rgb=k<2?0xffd9b0:0x9fd4ff;
+  auto strip=[&](float r0,float f0,float r1,float f1,float force){for(int i=0;i<n;i++){
+   const float a=6.2831853f*i/n,b=6.2831853f*(i+1)/n;
+   auto at=[&](float u,float r,float f,float v){const P p=place(jet.r+r*std::cos(u),jet.y+r*std::sin(u),z+f);glow.push_back({p.r,p.y,p.f,rgb,0,v,force,112});};
+   at(a,r0,f0,-1);at(b,r0,f0,-1);at(b,r1,f1,1);at(b,r1,f1,1);at(a,r1,f1,1);at(a,r0,f0,-1);}};
+  strip(R-.085f,0,R+.085f,0,bright*.62f); // Seen from behind.
+  strip(R,-.10f,R,.10f,bright*.55f);      // And from the side.
+  strip(.0f,-.05f,.17f,.0f,bright*.35f);
+ }
+}
+// Around the speed of sound the air's water turns to cloud: a cone of mist that
+// stands on the car while it goes through, and is gone again once it is faster.
+inline void shockCloud(std::vector<V>& glow,const Frame3& o,float mach,float clock,const float* eye){
+ const float on=ND::sat((mach-.93f)/.06f)*ND::sat((1.16f-mach)/.10f);if(on<=.01f)return;
+ constexpr int rows=7,parts=24;struct Q{float X,Y,Z,rim,along;};Q g[rows+1][parts+1];
+ for(int i=0;i<=rows;i++)for(int j=0;j<=parts;j++){
+  const float t=float(i)/rows,a=6.2831853f*j/parts,f=.9f-4.3f*t,w=(.95f+3.3f*std::pow(t,.72f))*(1.f+.05f*std::sin(a*5.f+clock*31.f)*t),r=w*std::cos(a),y=.62f+w*std::sin(a)*.86f;
+  const float X=o.x+r*o.c+f*o.s,Y=o.y+y,Z=o.z-r*o.s+f*o.c,d=std::sqrt((eye[0]-X)*(eye[0]-X)+(eye[1]-Y)*(eye[1]-Y)+(eye[2]-Z)*(eye[2]-Z));
+  g[i][j]={X,Y,Z,on*1.75f*std::sin(3.1415927f*std::min(1.f,.08f+t*.92f))*ND::sat((d-1.5f)*.4f),f};
+ }
+ const uint32_t tint=uint32_t(clock*64.f*6.f)&0xffffu;
+ for(int i=0;i<rows;i++)for(int j=0;j<parts;j++)for(int k:{0,1,3,3,2,0}){const auto& q=g[i+(k>>1)][j+(k&1)];glow.push_back({q.X,q.Y,q.Z,tint,float(j+(k&1))*.45f,q.along,q.rim,118});}
+}
 // Two lamps under the floor that look down and ahead when it comes in to land.
 inline void belly(std::vector<V>& out,const Frame3& o,const Fit& fit,float on){
  for(float s:{-1.f,1.f}){

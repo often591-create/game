@@ -9,7 +9,7 @@ import java.util.Random;
 /** Short generated sounds for the overtaking chain. UI thread only. */
 final class Effects {
  private static final int RATE=24000;
- private final AudioTrack rush,bank,crash,beep;
+ private final AudioTrack rush,bank,crash,beep,boom;
  Effects(){
   float[] a=new float[RATE*36/100],b=new float[RATE*42/100],c=new float[RATE*38/100];
   Random random=new Random(7);
@@ -38,6 +38,15 @@ final class Effects {
    d[i]=(float)((Math.sin(2*Math.PI*587*s)*.42+Math.sin(2*Math.PI*1174*s)*.12)*Math.min(1,s*300)*Math.exp(-Math.max(0,s-.10)*22));
   }
   rush=load(a);bank=load(b);crash=load(c);beep=load(d);
+  // Through the speed of sound: two thumps close together, then a long roll.
+  float[] e=new float[RATE*150/100];low=0;
+  for(int i=0;i<e.length;i++){
+   float s=i/(float)RATE,u=Math.max(0,s-.11f);
+   low+=.045f*((random.nextFloat()*2-1)-low);
+   double first=Math.exp(-s*26)*Math.sin(2*Math.PI*(74-60*s)*s),second=s>.11f?Math.exp(-u*15)*Math.sin(2*Math.PI*(62-45*u)*u):0;
+   e[i]=(float)(Math.min(1,s*500)*(.62*first+.72*second+low*3.1*Math.exp(-s*3.2)*Math.min(1,s*9)));
+  }
+  boom=load(e);
  }
  private static float tone(float s,float hz){
   return (float)(Math.sin(2*Math.PI*hz*s)*Math.exp(-s*11)*Math.min(1,s*400));
@@ -69,5 +78,6 @@ final class Effects {
  void bank(){play(bank,.6f,1);}
  void crash(){play(crash,.9f,1);}
  void light(boolean go){play(beep,go?.85f:.6f,go?1.5f:1);}
- void release(){for(AudioTrack t:new AudioTrack[]{rush,bank,crash,beep})if(t!=null)t.release();}
+ void boom(){play(boom,1,1);}
+ void release(){for(AudioTrack t:new AudioTrack[]{rush,bank,crash,beep,boom})if(t!=null)t.release();}
 }

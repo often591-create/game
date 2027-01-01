@@ -8,6 +8,7 @@
 #include <chrono>
 #include <future>
 #include <mutex>
+#include <thread>
 #include <sys/stat.h>
 #ifdef __ANDROID__
 #include <sys/resource.h>
@@ -93,12 +94,34 @@ struct WorldStream {
   std::vector<uint8_t> all;for(float v:{ox,oz}){uint32_t b;std::memcpy(&b,&v,4);for(int s=24;s>=0;s-=8)all.push_back(uint8_t(b>>s));}
   all.insert(all.end(),map.begin(),map.end());return all;
  }
+ // Built ahead, while the car still is in a hand-made city and nears its edge,
+ // so that going over costs no wait. An empty folder drops what was built.
+ std::mutex primeLock;std::future<Ready> primed;std::shared_ptr<Atlas::Cache> primeCache;
+ // False while an earlier one is still at work.
+ bool prime(const std::string& folder,double lon,double lat){
+  std::lock_guard<std::mutex> hold(primeLock);
+  if(primed.valid()&&primed.wait_for(std::chrono::seconds(0))!=std::future_status::ready){
+   if(!folder.empty())return false;
+   std::thread([old=std::move(primed)]()mutable{old.wait();}).detach(); // Nobody waits for it.
+  }
+  primed={};primeCache.reset();if(folder.empty())return true;
+  Atlas::Request r;r.dir=folder;r.lon=r.atLon=lon;r.lat=r.atLat=lat;r.radius=Radius;primeCache=std::make_shared<Atlas::Cache>();
+  primed=std::async(std::launch::async,[r,c=primeCache]{return make(r,c.get(),true);});return true;
+ }
+ // What was built ahead, if the start lies in its middle or next to it.
+ std::unique_ptr<Ready> ahead(double lon,double lat){
+  std::lock_guard<std::mutex> hold(primeLock);if(!primed.valid())return nullptr;
+  auto q=std::make_unique<Ready>(primed.get());const auto kept=std::move(primeCache);
+  if(!q->made||!q->made->city)return nullptr;
+  const Atlas::Tile m=q->made->middle;if(std::abs(m.x-int(Atlas::tileX(lon)))>1||std::abs(m.y-int(Atlas::tileY(lat)))>1)return nullptr;
+  cache=std::move(*kept);return q;
+ }
  // The first city, right now: the caller has waited for the tiles.
  std::unique_ptr<Ready> first(){
   if(work.valid())work.get();ready.reset();
   Atlas::Request r;{std::lock_guard<std::mutex> hold(lock);r.dir=dir;r.lon=r.atLon=atLon=aheadLon=startLon;r.lat=r.atLat=atLat=aheadLat=startLat;}
   starting=false;
-  r.radius=Radius;auto q=std::make_unique<Ready>(make(r,&cache,false));
+  r.radius=Radius;auto q=ahead(r.lon,r.lat);if(!q)q=std::make_unique<Ready>(make(r,&cache,false));
   if(!q->made||!q->made->city)return nullptr;
   took(*q);return q;
  }

@@ -2,6 +2,12 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
+## 原生 Vulkan 1.5（草稿，尚未發布）
+
+- 主畫面直接進「全國地圖」，點哪裡就從哪裡出發，一路開都沒有邊界。
+- 開出精緻城市時，外面的地圖提前下載、提前做好，不用停下來等。
+- 超過音速：噴口後面出現馬赫環，穿過音障時車身裹著一圈雲並有音爆聲，畫面顯示目前馬赫數。
+
 ## 原生 Vulkan 1.4（草稿，尚未發布）
 
 - 三棲神車「鯤鵬 T1」，替換燼羽 R12：陸地 600 km/h，車頂風扇把車吸在路上，急彎自己減速；起飛時機翼水平全開、輪艙關上；低空 1,000 km/h，2,500 公尺以上加速到約 2,100 km/h，機翼收成三角翼；入水時進氣口關閉、機翼收成水舵，超空泡最高 400 km/h。600 km/h 只在真實城市和全國地圖；霓虹城裡是 554。

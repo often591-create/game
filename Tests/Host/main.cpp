@@ -104,6 +104,18 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
    Renderer::pack=std::move(pack);Renderer::townWanted=1;
   }
   R->render(0,extra,d==6?tw_neondrive_Main_CHONGQING+(getenv("PLACE")?atoi(getenv("PLACE")):0):tw_neondrive_Main_DESTINATION+d,st,0,0,0,2.2f,1);if(h>=0)R->render(0,extra,10+h,st,0,0,0,2.2f,1);R->weather=w;R->wetness.settle(w,R->skyTime,ND::TrafficClock::daylight(R->sim.hour));
+  // CROSS=<folder of tiles>,<ahead 0|1>: drive out of Chongqing's west edge into the
+  // world, as Main.watchWorld does it: how long the longest frames take, and where the car comes out.
+  if(const char* q=getenv("CROSS")){char dir[512];int ahead=1;if(sscanf(q,"%511[^,],%d",dir,&ahead)<1)return 2;auto& g=R->sim;
+   auto lonOf=[&](float x){return 106.5772+x/ND::Real::Wide/(111320*std::cos(29.5575*.0174532925));};auto latOf=[&](float z){return 29.5575+z/ND::Real::Wide/110860.;};
+   auto run=[&](int n,int cmd,const char* what){double most=0;int at=0;for(int i=0;i<n;i++){const auto t=std::chrono::steady_clock::now();R->render(0,extra,i?0:cmd,st,0,0,0,2.2f,1);const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t).count();if(ms>most){most=ms;at=i;}FakeClock::t+=33333333;}
+    printf("%s: longest frame %.0f ms (number %d), city %d, x %.0f z %.0f alt %.1f u %.1f\n",what,most,at,ND::Real::city().id,g.x,g.z,g.alt,g.body.u);fflush(stdout);};
+   run(10,0,"inside");g.x=float(g.sx=-11700*ND::Real::Wide);g.z=float(g.sz=-6300*ND::Real::Wide);g.heading=g.angle=g.track=-1.5708f;g.loose=true;g.alt=400;g.airborne=g.gliding=true;g.wing=1;g.body.u=80;
+   if(ahead){const auto t=std::chrono::steady_clock::now();ND::world().prime(dir,lonOf(g.x)-.006,latOf(g.z));run(20,0,"while it is built");for(;;){std::lock_guard<std::mutex> hold(ND::world().primeLock);if(ND::world().primed.wait_for(std::chrono::milliseconds(50))==std::future_status::ready)break;}
+    printf("built in %.1f s\n",std::chrono::duration<double>(std::chrono::steady_clock::now()-t).count());}
+   const double lo=lonOf(g.x),la=latOf(g.z);ND::world().begin(dir,lo,la);Renderer::townWanted=Renderer::WorldTown;Renderer::worldFresh=true;{std::lock_guard<std::mutex> hold(Renderer::hopLock);Renderer::hopping=Renderer::hopCarry=true;Renderer::hopX=Renderer::hopZ=0;}
+   run(1,tw_neondrive_Main_CHONGQING,"crossing");const ND::Atlas::Frame f{ND::Real::city().originLon,ND::Real::city().originLat};
+   printf("off by %.1f m east, %.1f m north\n",(f.lonAt(g.x/ND::Real::Wide)-lo)*111320*.87,(f.latAt(g.z/ND::Real::Wide)-la)*110860);run(30,0,"after");save(std::string(v[2])+"_cross.final",shot,0,0);return 0;}
   // HOMEWARD=<frames>: from there over to Chongqing, every place in turn, as the map page does it.
   if(getenv("HOMEWARD")){const int f=atoi(getenv("HOMEWARD"));try{for(int i=0;i<f;i++){R->render(0,extra,0,st,0,0,0,2.2f,1);FakeClock::t+=33333333;}printf("away: city %d\n",ND::Real::city().id);
     for(int q=0;q<4;q++){Renderer::townWanted=0;for(int i=0;i<f;i++){R->render(0,extra,i?0:tw_neondrive_Main_CHONGQING+q,st,0,0,0,2.2f,1);FakeClock::t+=33333333;}printf("place %d fine at %.0f %.0f, city %d, far %zu\n",q,R->sim.x,R->sim.z,ND::Real::city().id,ND::Real::skyline().verts.size());fflush(stdout);}

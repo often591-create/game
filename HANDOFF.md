@@ -1,4 +1,4 @@
-# 交接：夜弦飛馳 1.4
+# 交接：夜弦飛馳 1.5
 
 給接手的 Claude。使用者用繁體中文，要白話、短、誠實。只需要看本檔和 docs/FILES.md（檔案地圖），不必回頭讀更早的對話或舊版紀錄。
 
@@ -13,7 +13,11 @@
 - 每版收工前更新本檔和 docs/FILES.md，推到 `work/next`（使用者要求，見 CLAUDE.md）。
 
 ## 現況
-- **1.4 草稿**（分支 `release/1.4`），手機上還沒驗證：
+- **1.5 草稿**（分支 `release/1.5`），手機上還沒驗證：
+  - 「直接做全國」：主畫面 `T_ATLAS` 改成全國地圖（`openCountry()`），霓虹城的地圖改由點小地圖打開。
+  - 出城無縫：`Main.watchWorld` 接近邊緣時先下載，再用 `worldPrime` → `WorldStream::prime/ahead` 在背景做好；離開邊緣 60 公尺就換。電腦模擬（`CROSS=` 見 Tests/Host/main.cpp）換圖那一幀 2.3 秒 → 0.8 秒（平常一幀 0.25 秒），位置誤差約 1 公尺。進精緻城市時改成讀完才算位置，不會跳回去。
+  - 馬赫：`RealDrive.h mach()`、`CraftGear.h rings/shockCloud`、`Main.watchMach`、`Effects.boom`。1 馬赫要在高空才到得了（低空最快 1,000 km/h）。使用者 1.4 實測最快 2,154 km/h。
+- 1.4（分支 `release/1.4`），手機上還沒驗證：
   - 0 號車「鯤鵬 T1」（`Preview/Kunpeng.h`，形狀和所有可動部位都由 `Pose` 從遊戲狀態算出；舊的 `sportsCar` 已刪）。用 `bash Tests/Tools/dev/carview.sh 名字 wing sweep hull bubble` 幾秒就能看六個角度。速度在 `RoadSim.h` 的 `profile()`（真實世界 600，霓虹城和自動駕駛用舊值，否則自動駕駛和賽事測試會壞）、`RealDrive.h` 的 `soar()`、`sweep`；急彎限速和風扇抓地力在 `freeStep`。
   - 全國生成（`WorldTown.h`）：每 250 公尺一格評分，決定放什麼房子。高速公路護欄只畫、不擋車（怕把人關在裡面）。
   - 地標 8–20 號藏在 `Building::seed` 高位，舊版 App 會畫成普通房子。

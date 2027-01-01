@@ -202,6 +202,7 @@ final class WorldPicker extends Board {
   }
   c.restore();frame(c,left,top,wide,high,LINE,4,1);
   if(driving){button(c,"我的車",left+6,top+high-34,58,28,GLASS,WHITE);button(c,"附近街道",left+70,top+high-34,70,28,GLASS,GOLD);}
+  else button(c,"精緻城市",left+6,top+high-34,70,28,GLASS,GOLD);
   button(c,"＋",left+wide-46,top+8,38,34,GLASS,WHITE);button(c,"－",left+wide-46,top+48,38,34,GLASS,WHITE);
   button(c,"全國",left+wide-62,top+88,54,28,GLASS,WHITE);
   box(c,left+wide-194,top+high-15,194,15,0xccffffff,0);word(c,"© OpenStreetMap contributors · GeoNames",left+wide-5,top+high-4,9,0xff222222,false,R);
@@ -249,6 +250,7 @@ final class WorldPicker extends Board {
   if(in(tx,ty,left,top,wide,high)){
    if(tx>left+wide-66&&ty<top+122)return ty<top+45?IN:ty<top+85?OUT:ALL;
    if(driving&&tx<left+146&&ty>top+high-40)return tx<left+67?CAR:CITY;
+   if(!driving&&tx<left+80&&ty>top+high-40)return CITY;
    return MAP;
   }
   if(in(tx,ty,r+w-60,4,64,36))return BACK;

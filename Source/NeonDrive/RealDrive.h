@@ -23,6 +23,9 @@
  void stow(){sweep=bubble=surge=hull=wing=airTime=clear=bank=nose=0;gliding=false;}
  float settled=9; // Seconds since the wheels came down from a flight.
  float hurdle=0,hurdles[3]={};
+ // Times the speed of sound, which falls with height as the air gets colder; 0 on the ground.
+ // Main.mach() shows the same figure.
+ float mach()const{return gliding?std::abs(body.u)/(20.05f*std::sqrt(288.15f-.0065f*std::clamp(high,0.f,11000.f))):0.f;}
  // The three-way car: 1000 km/h low down, and from 2500 m up more and more, to 2100 at 7000 m, where the air is thin.
  float soar()const{const auto c=profile();if(model==0)return 278.f+305.f*sat((high-2500.f)/4500.f)*std::min(1.05f,parts.reach());return sat(1.75f*parts.reach()*std::max(c.top,c.boostedTop),236.f,278.f);}
  static constexpr float BackHold=.22f,BackTop=13.3f; // Reverse: seconds on the brake before it engages, and its top, just under 50 km/h.
