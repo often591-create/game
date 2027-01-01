@@ -2,7 +2,7 @@
 # LANDS: what the last number of the heart line must be (RealCity.h, settle()): land kind*100000 + snow line in metres.
 LANDS='sapporo 300000
 lhasa 401550'
-cd /home/claude/wt-towns; mkdir -p /tmp/maps_new /tmp/shots; K=$((1<<24|8193)); HOST=${HOST:-/tmp/rn/host}
+cd /home/claude/repo; mkdir -p /tmp/maps_new /tmp/shots; K=$((1<<24|8193)); HOST=${HOST:-/tmp/rn/host}
 room(){ for n in $(seq 60);do [ $(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo) -gt 2600 ] && return; sleep 5; done; } # A picture takes 1.6 GB; a fetch beside it 4.
 for c in "$@"; do
  /tmp/places /tmp/t_$c/city.bin /tmp/$c.tsv > Tests/Tools/towns/$c.txt 2>/tmp/$c.spots
