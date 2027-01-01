@@ -1005,12 +1005,18 @@ void main(){
 #endif
  if(mat==35u)mat=1u;
  if(mat==38u)mat=0u; // On a roof.
- vec3 tint_=col;
+ vec3 tint_=col,sand_=col;float shore_=0.; // The bank of a river, 0 to 1.
  if(REAL&&mat==36u){
   // Turf, gravel at the water's edge, and stone where people walk.
-  mat=0u;float edge=n.x+.55*(fb(world.xz*.42)-.5)+.22*(fb(world.xz*2.3)-.5);
+  mat=0u;float rough_=fb(world.xz*.42+pos.y*vec2(.37,.29)),fine_=fb(world.xz*2.3+pos.y*1.9),edge=n.x+.55*(rough_-.5)+.22*(fine_-.5);
   tint_=mix(col*(.92+.16*fb(world.xz*.09)),vec3(.185,.250,.135)*(.72+.6*fb(world.xz*.035)),smoothstep(.36,.52,edge));
-  if(n.y>.01)tint_=mix(tint_,vec3(.42,.39,.34),n.y*.8);
+  if(n.y>.01){
+   // The bank: sand and stones between the grass, dark and wet at the waterline.
+   float bank=n.y+.30*(rough_-.5)+.16*(fine_-.5);
+   shore_=smoothstep(.34,.60,bank);
+   sand_=mix(vec3(.31,.29,.24),vec3(.45,.42,.36),fine_)*(.78+.34*rough_)*mix(1.,.52,smoothstep(.66,.90,bank));
+   tint_=mix(tint_,sand_,shore_);
+  }
   // From high up the ground is the same patchwork as the land around it.
   float high=smoothstep(300.,1600.,pc.eye.y-pos.y);
   if(high>0.&&code<1.)tint_=mix(tint_,natural(6.01+.9*(1.-smoothstep(.36,.52,edge)),1.,world.xz),high);
@@ -1028,7 +1034,7 @@ void main(){
   frag=vec4(air,road?1.:aux);
   return;
  }
- vec3 N=road?vec3(0,1,0):REAL&&mat==37u?normalize(cross(dFdx(pos),dFdy(pos))):normalize(real&&mat==1u?vec3(n.x,0.,n.z):n);
+ vec3 N=road||mat==12u?vec3(0,1,0):REAL&&mat==37u?normalize(cross(dFdx(pos),dFdy(pos))):normalize(real&&mat==1u?vec3(n.x,0.,n.z):n);
  const bool soil=REAL&&(material==36u||ridge);
  if(soil){N=normalize(cross(dFdx(pos),dFdy(pos)));N*=N.y<0.?-1.:1.;}
  // Streets that climb: the true slope of the asphalt.
@@ -1039,7 +1045,7 @@ void main(){
  if(code>=1.){
   if(ridge)N=code>=7.?vec3(0.,1.,0.):normalize(vec3(-n.x,1.,-n.y));
   float edge=n.x+.55*(fb(world.xz*.42)-.5)+.22*(fb(world.xz*2.3)-.5),kind=floor(code);
-  open_=ridge?1.:smoothstep(.36,.52,edge);if(!ridge&&n.y>.01)open_*=1.-.8*n.y;
+  open_=ridge?1.:smoothstep(.36,.52,edge);if(!ridge)open_*=1.-shore_;
   tint_=mix(tint_,natural(code,N.y,world.xz),open_);
   if(kind==3.){float lies=smoothstep(.34,.60,.5*fb(world.xz*.19)+.5*fb(world.xz*.9)+.12);tint_=mix(tint_,vec3(.62,.655,.71),lies*(1.-open_));open_=max(open_,lies);
    // Where the river is frozen: blue ice, swept bare in long streaks.
@@ -1177,12 +1183,17 @@ void main(){
   if(sea){
    // Swell, wind waves and ripples, each fading once it is finer than a pixel.
    float px=d*.0011/max(.05,-v.y),t=pc.lens.z;vec2 q=world.xz,g=vec2(0.);
-   g+=.050*slope(q/11.+vec2(t*.11,t*.07))*exp(-px*.05);
-   g+=.075*slope(mat2(.8,-.6,.6,.8)*q/4.1+vec2(-t*.23,t*.29))*exp(-px*.17);
-   g+=.095*slope(mat2(.36,.93,-.93,.36)*q/1.37+vec2(t*.61,t*.45))*exp(-px*.6);
-   g+=.090*slope(q/.41+vec2(-t*1.2,t*.9))*exp(-px*2.);
+   // The slope of value noise is nought along the lines of its lattice, which
+   // showed as squares on the water. Bent lines turned every which way do not,
+   // and the swell is a few plain waves, which have no lattice at all.
+   vec2 w=q+2.3*sin(q.yx*vec2(.171,.143)+t*vec2(.13,-.11))+.55*sin(q.yx*vec2(.83,.97)+vec2(1.3,4.1));
+   vec3 s=cos(vec3(dot(w,vec2(.47,.21)),dot(w,vec2(-.19,.63)),dot(w,vec2(.58,-.44)))+t*vec3(.83,.97,1.07));
+   g+=(vec2(.9,.4)*s.x+vec2(-.3,.95)*s.y+vec2(.8,-.6)*s.z)*.019*exp(-px*.05);
+   g+=.075*slope(mat2(.8,-.6,.6,.8)*w/4.1+vec2(-t*.23,t*.29))*exp(-px*.17);
+   g+=.095*slope(mat2(.36,.93,-.93,.36)*w/1.37+vec2(t*.61,t*.45))*exp(-px*.6);
+   g+=.090*slope(mat2(.91,.41,-.41,.91)*w/.41+vec2(-t*1.2,t*.9))*exp(-px*2.);
    // Gusts roughen some patches and leave others calm.
-   g*=.45+.9*fb(q/47.+t*.02);
+   g*=.45+.9*fb(mat2(.77,.64,-.64,.77)*(w+5.*s.xy)/47.+t*.02);
    N=normalize(vec3(-g.x,1.,-g.y));chop=(g.x+g.y)*2.2;
    ray=reflect(v,N);ray.y=abs(ray.y)+.012;ray=normalize(ray);
   }else{
@@ -1443,6 +1454,14 @@ void main(){
    f=.02+.98*pow(1.-max(0.,-dot(v,N)),5.);
    alb=mix(vec3(.050,.092,.074),vec3(.030,.060,.052),clamp(-v.y*1.4,0.,1.));
    spec=reflected*reflected*f;
+#ifndef WATER_ONLY
+   if(n.x>.01){
+    // Near the bank the bed shines through, and a thin line of foam comes and goes.
+    float bed=smoothstep(.15,1.,n.x),lap=n.x+.07*sin(pc.lens.z*1.1+dot(world.xz,vec2(.21,.17)))+.5*(fb(world.xz*1.9+pc.lens.z*.23)-.5);
+    float foam=smoothstep(.80,1.12,lap)*smoothstep(.45,.85,n.x)*(1.-smoothstep(120.,320.,d));
+    alb=mix(mix(alb,vec3(.105,.095,.064),.75*bed),vec3(.50,.52,.50),.62*foam);spec*=1.-.35*bed-.45*foam;
+   }
+#endif
   }
   spec+=sunE*pow(max(dot(ray,sunDir),0.),180.)*3.*max(.05,chop+.35);
  }else if(mat==9u||(mat>=13u&&mat<=18u)){
