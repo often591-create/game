@@ -285,7 +285,7 @@ static native void leave(boolean on);
    long nextFrame=0,lastHud=0;
    float[] status=new float[METRICS];
    long[] region=new long[2];
-   int failures=0;
+   int failures=0;String told="";
    while(running&&target.isValid()){
     // Benchmark A is the native control whatever the setting is.
     final int built=referenceTest&&(status[14]>0||command.get()==5)?0:RENDER_HEIGHTS[sceneSize()];
@@ -293,6 +293,8 @@ static native void leave(boolean on);
     if(p==0&&!running)break;
     if(p==0){error="無法啟動 Vulkan，請確認裝置支持 Vulkan 1.1";hud.postInvalidate();break;}
     gpu=model(p);
+    final String without=trouble(false); // This start had to do without something: say what, once.
+    if(without.startsWith("start: ")&&!without.equals(told)){told=without;hud.post(()->hud.message("光追沒有啟動，照常開  ·  "+without.substring(7)));}
     int lastControls=-1;long worn=-1,mapped=0;
     final float[] corners=new float[64],way_=new float[1600];long asked_=0;
     long lastChange=0;

@@ -440,7 +440,7 @@ struct Renderer {
  static inline thread_local int withMap=0;static inline thread_local bool forCity=false;bool dressedCity=false,cityMade=false;
  // Two pixels side by side may share one shading result, where the chip can do
  // that. Depth and outlines stay as fine as ever. Zero: it cannot.
- bool pairs=false;bool pretend=false;PFN_vkCmdSetFragmentShadingRateKHR setRate=nullptr;
+ bool pairs=false;bool pretend=false;int attempt=0;PFN_vkCmdSetFragmentShadingRateKHR setRate=nullptr;
  void share(uint32_t w,uint32_t h){if(!setRate)return;const VkExtent2D size_{w,h};const VkFragmentShadingRateCombinerOpKHR keep[2]={VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR,VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR};setRate(cb,&size_,keep);}
  // The real city with ray tracing off: a small shader for each kind of surface
  // instead of the one that knows them all, and the same pairs. withMap is -1 for these.
@@ -869,7 +869,7 @@ struct Renderer {
   for(int c=0;c<2;c++){auto& q=choices[c];if(learnt[c]||!q.settled())continue;learnt[c]=true;known.way[c]=q.now();for(int i=0;i<4;i++)known.cost[c][i]=q.cost(i);writeKnown();}
  }
  void writeKnown()const{if(cachePath.empty())return;if(FILE* f=fopen((cachePath+".way").c_str(),"wb")){fwrite(&known,sizeof(known),1,f);fclose(f);}}
- void init(ANativeWindow* w,AAssetManager* am,bool tryRT){
+ void init(ANativeWindow* w,AAssetManager* am,bool tryRT,bool tryPairs=true){
   window=w;files=am;sim.reset();startDone=mapRead?100:20;warmDone=0;
   VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};app.pApplicationName="NeonDrive";
   uint32_t ver=0;CK(vkEnumerateInstanceVersion(&ver));app.apiVersion=std::min(ver,VK_API_VERSION_1_2);
@@ -898,7 +898,8 @@ struct Renderer {
   }
   rays=rt?2:0;
   VkPhysicalDeviceFragmentShadingRateFeaturesKHR fsr{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADING_RATE_FEATURES_KHR};
-  if(rt||tryRT&&prop.apiVersion>=VK_API_VERSION_1_2&&app.apiVersion>=VK_API_VERSION_1_2){
+  // On its own: until 1.81 a start that had to do without ray tracing lost this as well.
+  if(tryPairs&&prop.apiVersion>=VK_API_VERSION_1_2&&app.apiVersion>=VK_API_VERSION_1_2){
    for(auto& item:list)pairs|=!strcmp(ext[4],item.extensionName);
    if(pairs){VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};features.pNext=&fsr;vkGetPhysicalDeviceFeatures2(gpu,&features);pairs=fsr.pipelineFragmentShadingRate;}
    fsr.primitiveFragmentShadingRate=fsr.attachmentFragmentShadingRate=VK_FALSE;fsr.pNext=nullptr;
@@ -1372,6 +1373,7 @@ struct Renderer {
   // parts of the scene how many thousand vertices were drawn near and far.
   if(measure&&gpuMs[1]>0&&!(rt&&rays)&&sim.real()){
    if(plain.settled()){gpuMs[10]=plain.cost(0);gpuMs[12]=plain.cost(1);gpuMs[9]=plain.cost(2);gpuMs[11]=-1;gpuMs[13]=float(plain.now());}
+   gpuMs[3]=float((setRate?10:0)+attempt); // 10: shading can be shared. Units: how many starts failed before this one.
    gpuMs[6]=drawnNear*.001f;gpuMs[7]=drawnFar*.001f;
   }
   // Sample GPU stages once a second. Frame intervals are still measured for
@@ -2373,11 +2375,12 @@ extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_bends(JNIEnv* e,jclass,
 extern "C" JNIEXPORT jlong JNICALL Java_tw_neondrive_Main_create(JNIEnv* e,jclass,jobject surface,jobject assets,jstring store,jint renderHeight){
  std::string path;
  if(store)if(const char* text=e->GetStringUTFChars(store,nullptr)){path=text;e->ReleaseStringUTFChars(store,text);}
- for(int attempt=0;attempt<2;attempt++){
-  auto r=new Renderer();
+ // With rays; without them; and without shared shading too.
+ for(int attempt=plain?1:0;attempt<3;attempt++){
+  auto r=new Renderer();r->attempt=attempt;
   r->cachePath=path;r->renderHeight=renderHeight;
   try{
-   r->init(ANativeWindow_fromSurface(e,surface),AAssetManager_fromJava(e,assets),attempt==0&&!plain);
+   r->init(ANativeWindow_fromSurface(e,surface),AAssetManager_fromJava(e,assets),attempt==0,attempt<2&&stumbles<4);
    if(!path.empty()){
     sessionFile=path+".session";
     Renderer::Saved saved;
