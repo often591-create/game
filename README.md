@@ -2,6 +2,12 @@
 
 [UE 5.8.4 手機版（維持 0.15）](https://github.com/often591-create/game/releases/download/v0.15/NeonDrive-UE5.8.4-0.15-arm64.apk) · [下載原生 Vulkan 版](https://github.com/often591-create/game/releases/download/v0.21/NeonDrive-Vulkan-0.21.apk) · [SHA-256](https://github.com/often591-create/game/releases/download/v0.21/SHA256SUMS.txt) · [0.13 舊版與測試紀錄](https://github.com/often591-create/game/releases/tag/v0.13)
 
+## 原生 Vulkan 1.83（草稿，尚未發布）
+
+- 自動駕駛限幀不再讓畫質被誤降；第一次進真實城市不再從 900P 開始。
+- 高速飛行時，天空的雲不再畫到一半就重來。
+- 效能紀錄分開列出地面、建築、植物、道路、水、車、雲和遠景的 GPU 時間。
+
 ## 原生 Vulkan 1.82（草稿，尚未發布）
 
 - 新的開場：約 11.5 秒，用遊戲自己的畫面拍成，陸、空、海、突破音障四個鏡頭。讀好之後點一下就能跳過。

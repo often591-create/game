@@ -21,7 +21,7 @@ struct CloudPass {
  Frame snapshot[layers]{};
  uint32_t older=0,newer=1,building=2,strip=0;
  float hour=0,cover=0,blend=1;
- bool ready=false,filled=false,laidOut=false,urgent=false,quick=false;
+ bool ready=false,filled=false,laidOut=false,urgent=false,quick=false,brisk=false,begun=false;float atX=0,atZ=0;
 } cloudPass;
 
 // The descriptors need the image and buffer, so this runs before descriptors().
@@ -144,31 +144,35 @@ void updateClouds(Frame frame,float wind,bool refresh,bool city=false){
               dz=frame.eye[2]+frame.base[3]-last.eye[2]-last.base[3];
   // Hours wrap at 24.
   float passed=std::abs(hour-c.hour);passed=std::min(passed,24.f-passed);
-  if((!c.filled&&!c.urgent)||passed>.25f||std::abs(cover-c.cover)>.06f||dx*dx+dz*dz>600.f*600.f){
+  const float gone=std::sqrt(dx*dx+dz*dz);
+  const float ex=frame.eye[0]+frame.base[2],ez=frame.eye[2]+frame.base[3],pace=std::hypot(ex-c.atX,ez-c.atZ);c.atX=ex;c.atZ=ez;
+  const auto plan=ND::DomePlan::next(c.strip,CloudPass::strips,CloudPass::urgentStrips,c.urgent,c.filled,gone,pace,
+    passed>.25f||std::abs(cover-c.cover)>.06f,!c.begun||passed>1.f||std::abs(cover-c.cover)>.2f,city&&frame.eye[1]>850.f);
+  if(plan.restart){
    // A jump: start a new dome at once and fill it over a few frames, so no
    // single frame marches the whole image. The old domes stay on screen.
-   c.snapshot[c.building]=frame;c.strip=0;c.urgent=true;
+   c.strip=0;c.begun=true;
    // After a map jump the old domes have no meaningful parallax. Pin them to
    // the new position instead of stretching them across the distance.
-   if(dx*dx+dz*dz>3000.f*3000.f)for(uint32_t i:{c.older,c.newer}){
+   if(gone>3000.f)for(uint32_t i:{c.older,c.newer}){
     std::copy(frame.eye,frame.eye+3,c.snapshot[i].eye);std::copy(frame.base+2,frame.base+4,c.snapshot[i].base+2);
    }
-   c.hour=hour;c.cover=cover;
-  }else if(c.strip==CloudPass::strips){
+  }else if(plan.commit){
    if(!c.filled){
     c.older=c.newer=c.building;c.building=(c.newer+1)%CloudPass::layers;
     c.filled=true;c.blend=1;
    }else{
     const uint32_t free=c.older==c.newer?3-c.newer-c.building:c.older;
     c.older=c.newer;c.newer=c.building;c.building=free;c.blend=0;
-    c.quick=c.urgent;
+    c.quick=c.urgent||c.brisk;
    }
-   c.strip=0;c.urgent=false;
+   c.strip=0;c.brisk=false;
   }
+  c.urgent=plan.hurry;
   // The distance test above compares with the dome now being marched.
-  if(c.strip==0&&!c.urgent){c.snapshot[c.building]=frame;c.hour=hour;c.cover=cover;}
+  if(c.strip==0){c.snapshot[c.building]=frame;c.hour=hour;c.cover=cover;}
   into=c.building;first=c.strip;
-  count=std::min(c.urgent?CloudPass::urgentStrips:1u,CloudPass::strips-c.strip);
+  count=plan.strips;if(count>3)c.brisk=true;
   c.strip+=count;
   if(!c.urgent&&c.older!=c.newer)c.blend=std::min(1.f,float(c.strip)/(c.quick?CloudPass::strips/4:CloudPass::strips));
  }

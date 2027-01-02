@@ -13,7 +13,7 @@ struct PipelineStore {
  // Fixed layout of VkPipelineCacheHeaderVersionOne.
  struct Device {uint32_t vendor,model;const uint8_t* uuid;};
  static constexpr size_t uuidBytes=16;
- static constexpr uint32_t magic=0x4e445043,build=182;
+ static constexpr uint32_t magic=0x4e445043,build=183;
  static uint64_t digest(const uint8_t* p,size_t n){
   uint64_t h=1469598103934665603ull;
   for(size_t i=0;i<n;i++)h=(h^p[i])*1099511628211ull;

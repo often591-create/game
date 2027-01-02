@@ -25,7 +25,7 @@ vec3 waterLight(float night){
  c+=vec3(.185,.165,.150)*fract(pc.base.y)/.9*night;
  vec2 dir=vec2(sin(pc.climate.z),cos(pc.climate.z)),rel=pos.xz-pc.action.xy;
  float along=dot(rel,dir),aside=dot(rel,vec2(dir.y,-dir.x));
- c+=vec3(.95,.035,.03)*exp(-max(0.,-along-2.)*.55-max(0.,abs(aside)-.7)*.9)*smoothstep(-1.2,-2.2,along)*(.06+.42*night);
+ c+=vec3(.95,.035,.03)*exp(-max(0.,-along-2.)*.55-max(0.,abs(aside)-.7)*.9)*(1.-smoothstep(-2.2,-1.2,along))*(.06+.42*night);
  c+=vec3(.74,.82,.92)*exp(-max(0.,along-2.)*.10-max(0.,abs(aside)-1.-.2*along)*1.2)*smoothstep(1.6,2.6,along)*night*.75;
  return c;
 }
@@ -101,7 +101,7 @@ void main(){
    float joint=step(.011,min(f.x,min(f.y,course-f.y)));
    vec3 clay=mix(vec3(.36,.155,.10),vec3(.47,.25,.17),noise(brick*1.7+seed));
    c=mix(vec3(.42,.40,.37),clay*(.8+.4*fb(p*19.)),joint);
-   float cut=smoothstep(.98,.86,d);c*=1.-.62*cut*step(-.1,p.y)-.25*cut; // Its own thickness, in shade from above.
+   float cut=1.-smoothstep(.86,.98,d);c*=1.-.62*cut*step(-.1,p.y)-.25*cut; // Its own thickness, in shade from above.
    float bare=1.12+.30*fb(p*2.7+seed)-.12;
    float ang=atan(p.y,p.x+1e-4),ray=abs(fract(ang*1.75+1.1*fb(p*2.1+seed)+seed*.37)-.5);
    float reach=1.30+.55*noise(vec2(floor(ang*1.75+1.1*fb(p*2.1+seed)+seed*.37),seed));

@@ -39,6 +39,7 @@
 | `Preview/src/Outline.java` | 全國地圖沒有圖磚時的陸地輪廓（Natural Earth，公有領域；只有陸地，不含國界） |
 | `Preview/src/Update.java` | 遊戲內更新：找已發布的新版、下載、核對、安裝 |
 | `Tests/PilotTests.cpp` | 自動駕駛在路上、水上、空中的極速、平均、碰撞和抵達，以及有沒有照導航路線走；`TR=1` 印出每次碰撞的位置 |
+| `Tests/DomePlanTests.cpp` | 天空圖在各種速度下都畫得完，不會畫到一半丟掉 |
 | `Tests/WorldMapTests.cpp`、`Tests/Tools/dev/fetch_world.py` | 大地圖測試和抓測試圖磚；`Tests/Host` 用 `WORLD=資料夾,經度,緯度` 出圖 |
 | `Tests/Tools/dev/carview.cpp`、`carview.sh` | 不用 Vulkan 畫出鯤鵬 T1 的六個角度，改外形時用 |
 | `Source/NeonDrive/SightsAsia.inc` | 台灣、日本、南韓地標的位置和大小；由下一列的腳本產生，不要手改 |
@@ -79,11 +80,11 @@
 | `Preview/post.frag` | 調色、拍照景深 |
 | `Preview/post.vert`、`city.comp` | 全螢幕三角形、畫面前的計算著色器 |
 | `Preview/Mesh.h`、`SignGlyphs.h` | 虛構世界的地圖格和植物模型、招牌字形 |
-| `Preview/Clouds.glsl`、`CloudField.glsl`、`CloudChannels.h`、`CloudPass.h`、`cloud.vert`、`skycopy.frag` | 雲和天空 |
+| `Preview/Clouds.glsl`、`CloudField.glsl`、`CloudChannels.h`、`CloudPass.h`、`DomePlan.h`（天空圖每幀畫多少）、`cloud.vert`、`skycopy.frag` | 雲和天空 |
 | `Preview/SunMap.h`、`sun.vert`、`LightCache.h`、`light.comp`、`BeamLayers.h`、`GlowPass.h` | 陰影、光照快取、光束、光暈 |
 | `Preview/Stream.h` | 地圖格的載入和換新，邊開邊準備前方 |
 | `Preview/Visibility.h`、`DrawPlan.h`、`DrawBatch.h` | 哪些要畫、遠近換細節 |
-| `Preview/Choice.h`、`Adaptive.h`、`RenderPolicy.h`、`GpuTiming.h` | 量耗時、自動選畫法 |
+| `Preview/Choice.h`、`Adaptive.h`、`RenderPolicy.h`、`GpuTiming.h`、`GpuParts.h` | 量耗時、自動選畫法；`GpuParts.h` 是每種表面各花多少 GPU 時間 |
 | `Preview/Traffic.h`、`traffic.frag` | 其他車輛 |
 | `Preview/Spray.h`、`Wetness.h`、`Storm.h`、`Weather.h`、`TyreTrails.h`、`RoadMemory.h`、`Felled.h` | 水花、積水、雷電、天氣、胎痕、撞倒的東西 |
 | `Preview/SessionStore.h`、`PipelineStore.h` | 續玩存檔、著色器快取（每版要改 `build`） |
@@ -104,7 +105,7 @@
 | 檔案 | 用途 |
 |---|---|
 | `Tests/*.cpp` | 45 項自動測試，城市看 `RealCityTests.cpp` |
-| `docs/AUDIT.md` | 外部審查的 44 項問題、位置、哪些已對過程式（還沒動工） |
+| `docs/AUDIT.md` | 外部審查的 44 項問題、位置、哪些已對過程式（1.83 修好第一批） |
 | `Tests/CheckHandoff.py` | 打包前檢查 HANDOFF.md 和本檔有沒有更新，沒更新就停止打包 |
 | `Tests/Host/` | 在電腦上畫出畫面 |
 | `Tests/Tools/dev/` | 常用輔助腳本，先跑 `setup.sh` |

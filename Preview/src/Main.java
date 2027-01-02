@@ -59,7 +59,7 @@ static native void leave(boolean on);
   ST_NEXT=64,ST_LANE=65,ST_OFFSET=66,ST_GHOST=67,BENCH_MS=68,BEAM=69,WAIT_MS=70,
   CHAIN=WAIT_MS+26,POWERING=CHAIN+8,
   GEAR=CHAIN+9,GEAR_REFUSED=GEAR+4,GEAR_LIMIT=GEAR+5,GEAR_MANUAL=GEAR+6,
-  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,FAULTS=LOOSE+11,MARKS=LOOSE+12,STRIKES=LOOSE+13,STRIKE_FAR=LOOSE+14,HOPS=LOOSE+15,HOP=LOOSE+16,EVENT=LOOSE+17,STREET=EVENT+20,WAR=STREET+4,MODE=WAR+4,CLIMB=WAR+5,EDGE=WAR+6,AUTO=WAR+7,AUTO_LEFT=WAR+8,AUTO_DONE=WAR+9,AUTO_GOAL=WAR+10,AUTO_NO=WAR+11,RUSH=WAR+12,METRICS=WAR+13,DAYLIGHT=26,RAINING=27;
+  LOOSE=GEAR+7,TYRES=LOOSE+1,DRIFT_ANGLE=LOOSE+2,DRIFT_SCORE=LOOSE+3,IMPACTS=LOOSE+4,IMPACT=LOOSE+5,SCRAPING=LOOSE+6,SPLASH=LOOSE+7,WET_ROAD=LOOSE+8,SOAK=LOOSE+9,FILL=LOOSE+10,FAULTS=LOOSE+11,MARKS=LOOSE+12,STRIKES=LOOSE+13,STRIKE_FAR=LOOSE+14,HOPS=LOOSE+15,HOP=LOOSE+16,EVENT=LOOSE+17,STREET=EVENT+20,WAR=STREET+4,MODE=WAR+4,CLIMB=WAR+5,EDGE=WAR+6,AUTO=WAR+7,AUTO_LEFT=WAR+8,AUTO_DONE=WAR+9,AUTO_GOAL=WAR+10,AUTO_NO=WAR+11,RUSH=WAR+12,PARTS=WAR+13,METRICS=PARTS+13,DAYLIGHT=26,RAINING=27;
  // From GEAR: gear, rpm, upshifts, downshifts, refused requests, limiter, manual.
  // From CHAIN: pending score, multiplier, time left, passes, grade, gain, ended chains, settled score.
  static final int HIDE_GHOST=1<<17,LAMP_SHIFT=18,PANORAMA=1<<20,REFERENCE_TEST=1<<21;
@@ -97,7 +97,7 @@ static native void leave(boolean on);
  void keepSize(){getSharedPreferences("drive",0).edit().putInt(inTown?"easedTown":"eased",eased).apply();}
  void townSize(boolean town){
   if(town==inTown)return;inTown=town;roomy=returned=0;if(!easing)return;
-  eased=Math.max(0,Math.min(3,getSharedPreferences("drive",0).getInt(town?"easedTown":"eased",town?Math.max(0,3-qualityIndex):0)));
+  eased=Math.max(0,Math.min(3,getSharedPreferences("drive",0).getInt(town?"easedTown":"eased",getSharedPreferences("drive",0).getInt("eased",0)))); // Never been there: what the open road was good for, not a guess.
  }
  int sceneSize(){return Math.min(RENDER_HEIGHTS.length-1,qualityIndex+eased);}
  static final String[] STOPS={"都會商店街","階梯樓群","紅瓦小鎮","水田穀倉","山麓果園","夕照農場"};
@@ -174,7 +174,7 @@ static native void leave(boolean on);
  @Override public void onCreate(Bundle state){
   super.onCreate(state);
   restored=state!=null;if(!restored)forget();
-  reports=DriveReports.open(this);
+  reports=DriveReports.open(this);reports.extra=PARTS;
   SharedPreferences settings=getSharedPreferences("drive",0);
   drivingCar=shownCar=Math.min(15,Math.max(0,settings.getInt("car",12)));
   soundOn=settings.getBoolean("sound",true);
@@ -188,6 +188,8 @@ static native void leave(boolean on);
   lampMode=settings.getInt("lamps",0);
   capIndex=Math.max(0,Math.min(CAPS.length-1,settings.getInt("fpsCap",1)));
   qualityIndex=Math.max(0,Math.min(RENDER_HEIGHTS.length-1,settings.getInt("quality",1)));
+  // 1.81 and 1.82 took the limit of the autopilot for a weak phone. Measure again.
+  if(!settings.getBoolean("eased183",false))settings.edit().putBoolean("eased183",true).remove("eased").remove("easedTown").apply();
   eased=Math.max(0,Math.min(3,settings.getInt("eased",0)));easing=settings.getBoolean("easing",true);
   motor=new Motor(this);effects=new Effects();
   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -325,6 +327,9 @@ static native void leave(boolean on);
        catch(IllegalArgumentException|IllegalStateException ignored){}
        requested=cap;
       }
+      // While it drives by itself nobody feels the wheel: fewer pictures, much less heat.
+      // Before anything below judges the phone by the number of frames.
+      if(calm&&!behind&&status[14]!=1&&!powerTest.active&&status[AUTO]>0){int most=status[RUSH]>1.5f||status[MODE]>2?30:40;if(cap==0||cap>most)cap=most;}
       int cmd;long rx,rz;float[] trip;int theme;
       synchronized(command){cmd=command.getAndSet(0);rx=targetRegionX;rz=targetRegionZ;trip=pendingRoute;pendingRoute=null;theme=pendingTheme;}
       if(trip!=null){
@@ -414,8 +419,6 @@ static native void leave(boolean on);
       // The display overlay covers the whole screen. Thirty updates a second
       // are enough for its numbers and halve that work at 60 frames.
       if(now-lastHud>=28000000L){lastHud=now;hud.postInvalidateOnAnimation();}
-      // While it drives by itself nobody feels the wheel: fewer pictures, much less heat.
-      if(calm&&!behind&&!measuring&&!powerTest.active&&status[AUTO]>0){int most=status[RUSH]>1.5f||status[MODE]>2?30:40;if(cap==0||cap>most)cap=most;}
       if(!behind&&(paused||status[ST_RESULT]>0||status[14]==2||status[8]!=0))cap=30;
       if(cap>0){
        // Keep a steady schedule. Counting from each frame's own start would add

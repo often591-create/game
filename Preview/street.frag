@@ -31,6 +31,18 @@ float dusk,day,light,rain,overcast,evening,keyPower;
 #define REAL_CITY
 layout(constant_id=2) const bool REAL=false;
 #endif
+// To learn what each kind of surface costs: the frame is drawn once more with one of
+// them left blank (GpuParts.h). params.x says which. Off: none of this is compiled.
+layout(constant_id=5) const bool PARTS=false;
+bool leftOut(int part,float d){
+ uint m=material;
+ if(part==1)return m==36u||m==40u;
+ if(part==2)return m==0u||m==1u||m==3u||m==8u||m==35u||m>=37u&&m<=39u;
+ if(part==3)return m==9u||m>=13u&&m<=19u;
+ if(part==4)return m==2u||m==10u||m==11u||m==31u;
+ if(part==5)return m==12u;
+ return part==8&&d>1000.;
+}
 const vec3 salmon=vec3(1.,.239,.128),blue=vec3(.13,.86,1.);
 float noise(vec2 p){
  vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
@@ -61,9 +73,9 @@ vec3 crag(vec2 p,float fine){
 // meadow, mountain woods. The fraction of the code is the cover of snow; what is
 // steep is rock and keeps none.
 vec3 natural(float code,float up,vec2 p){
- float kind=floor(code),snow=(code-kind-.02)/.93,a=fb(p*.021),b_=fb(p*.13+5.),steep=smoothstep(.90,.72,up+.10*(b_-.5));
+ float kind=floor(code),snow=(code-kind-.02)/.93,a=fb(p*.021),b_=fb(p*.13+5.),steep=1.-smoothstep(.72,.90,up+.10*(b_-.5));
  vec3 g;
- if(kind>7.5)return mix(vec3(.170,.175,.185),vec3(.195,.200,.207),smoothstep(8.2,8.4,kind))*(.94+.12*b_); // Darker than the town around it, or it is lost there and seems to end.
+ if(kind>7.5)return mix(vec3(.170,.175,.185),vec3(.195,.200,.207),smoothstep(8.2,8.4,code))*(.94+.12*b_); // Darker than the town around it, or it is lost there and seems to end.
  if(kind>6.5)return mix(vec3(.235,.345,.365),vec3(.175,.285,.280),smoothstep(300.,1600.,pc.eye.y));
  if(kind>5.5){
   // Land from many miles off: fields and woods, and where a town lies (the
@@ -292,7 +304,7 @@ vec3 store(vec2 wall,vec3 ray,float seed,float width,out float open){
    vec2 cell=vec2(m.x*cols,m.y*rows),n=floor(cell),k=fract(cell);
    float h=noise(n*1.31+unit),h2=noise(n.yx*2.17+seed);
    vec3 goods=mix(mix(vec3(.62,.18,.13),vec3(.14,.30,.44),step(.5,h2)),mix(vec3(.80,.62,.26),vec3(.20,.42,.27),step(.45,h)),step(.52,fract(h*7.+h2)));
-   float item=step(k.y,.55+.33*h)*smoothstep(.0,.10,k.x)*smoothstep(1.,.90,k.x);
+   float item=step(k.y,.55+.33*h)*smoothstep(.0,.10,k.x)*(1.-smoothstep(.90,1.,k.x));
    vec3 shelf=mix(paint*.30,goods*(.55+.45*k.y),item);
    shelf=mix(shelf,paint*.9,step(.93,k.y));
    shelf=mix(paint*.25+vec3(.17,.15,.12),shelf,sharp);
@@ -436,13 +448,13 @@ vec3 pane(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
   skin*=1.-.16*near_*max(smoothstep(.44,.49,small_.x),smoothstep(.38,.47,small_.y));
   skin*=.94+.12*noise(floor(wall/vec2(.24,.075)))*near_;
   float streak=noise(vec2(floor(wall.x*5.),tile.y*3.+block*50.));
-  skin*=1.-.34*smoothstep(.45,.95,streak)*smoothstep(.95,.1,q.y)*fine;
+  skin*=1.-.34*smoothstep(.45,.95,streak)*(1.-smoothstep(.1,.95,q.y))*fine;
   skin*=1.-.22*(1.-smoothstep(3.,14.,p.y))*fb(wall*vec2(.7,.3));
   vec2 m=vec2((q.x-.34-.32*step(.5,id2))*2.7,(q.y-.105)*3.3);
   float unit=step(.30,id)*(1.-smoothstep(.41,.43+soft.x*2.7,abs(m.x)))*(1.-smoothstep(.27,.29+soft.y*3.3,abs(m.y)));
   float drop=step(.30,id)*(1.-smoothstep(.40,.47,abs(m.x-.10)))*(1.-smoothstep(.27,.42,abs(m.y+.09)));
   skin*=1.-.45*drop*fine;
-  float r=length((m-vec2(-.11,0.))*vec2(1.,1.04)),fan=smoothstep(.245,.225,r);
+  float r=length((m-vec2(-.11,0.))*vec2(1.,1.04)),fan=1.-smoothstep(.225,.245,r);
   vec3 box_=mix(vec3(.56,.55,.51),vec3(.44,.43,.40),noise(tile*1.3+9.))*(.86+.24*smoothstep(-.27,.27,m.y));
   box_=mix(box_,vec3(.10,.105,.11)+.10*step(.5,fract(r*22.))*near_,fan);
   skin=mix(skin,box_*box_*1.15,unit*fine);
@@ -639,7 +651,7 @@ vec3 tower(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
   // Rain leaves streaks below sills and slabs, the base is grimy.
   float fall_=noise(vec2(floor(along*4.),fl*.5+id*9.));
   vec3 face_=x>3.2&&x<7.2?second:skin;
-  face_*=1.-.26*smoothstep(.35,.95,fall_)*smoothstep(1.2,.0,y)-.18*fb(vec2(along*.16,high*.09)+id*20.);
+  face_*=1.-.26*smoothstep(.35,.95,fall_)*(1.-smoothstep(.0,1.2,y))-.18*fb(vec2(along*.16,high*.09)+id*20.);
   face_*=1.-.20*(1.-smoothstep(3.,16.,p.y))*fb(vec2(along,p.y)*vec2(.8,.35));
   if(near_>0.){vec2 t=abs(fract(vec2(along,high)/vec2(.20,.066))-.5);face_*=1.-.13*near_*max(smoothstep(.44,.49,t.x),smoothstep(.38,.47,t.y));}
   // The edge of every slab stands out: light on top, its shade below.
@@ -684,7 +696,7 @@ vec3 tower(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
     vec3 in_=skin*lit*.40*(.6+.4*smoothstep(0.,1.,y/3.));
     float pipe=within(x-lo.x,.10,.20,.02+px.x)+within(x-lo.x,.27,.33,.02+px.x);in_=mix(in_,vec3(.42,.42,.40)*lit*.7,min(1.,pipe));
     vec2 q=vec2(x-lo.x-.66,y-.62);float box_=step(.25,r)*within(q.x,-.33,.33,.015+px.x)*within(q.y,-.29,.29,.015+px.y);
-    float fan=smoothstep(.235,.215,length(q+vec2(.06,0.)));
+    float fan=1.-smoothstep(.215,.235,length(q+vec2(.06,0.)));
     vec3 shell=mix(vec3(.55,.54,.50),vec3(.10,.105,.11)+.07*near_*step(.5,fract(length(q+vec2(.06,0.))*24.)),fan)*mix(.8,1.,r2);
     in_=mix(in_,shell*lit*.85,box_);in_=mix(in_,skin*lit*.9,within(y,.22,.32,.02+px.y));
     inside=in_;
@@ -717,7 +729,7 @@ vec3 tower(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
    wallLit=mix(wallLit,skin*1.18*lit,within(x,lo.x-.08,hi.x+.08,.02+px.x)*within(y,.84,.92,.012+px.y));
    vec2 q=vec2(x-lo.x-.55,y-.42);float box_=step(.52,r2)*within(q.x,-.40,.40,.015+px.x)*within(q.y,-.28,.28,.015+px.y);
    float shade_=step(.52,r2)*within(q.x,-.32,.50,.10+px.x)*within(q.y,-.52,.10,.12+px.y);wallLit*=1.-.42*shade_*(1.-box_);
-   float ring=length(q-vec2(-.10,0.)),fan=smoothstep(.235,.215,ring);
+   float ring=length(q-vec2(-.10,0.)),fan=1.-smoothstep(.215,.235,ring);
    wallLit=mix(wallLit,mix(vec3(.60,.59,.55),vec3(.10,.105,.11)+.07*near_*step(.5,fract(ring*24.)),fan)*mix(.78,1.,r)*lit,box_);
   }
   result=mix(wallLit,inside,open);
@@ -950,6 +962,8 @@ void main(){
  }
 #endif
  vec3 v=pos-pc.eye.xyz;float d=length(v);v=normalize(v);
+ const int part=PARTS?int(-pc.params.x+.5):0;
+ if(PARTS&&leftOut(part,d)){frag=vec4(.2,.2,.2,1.);return;}
  // The real city reaches to the horizon; the river valley keeps some mist.
  const bool wide=REAL;
 #ifndef RAYS
@@ -1035,7 +1049,7 @@ void main(){
  float lift=REAL?smoothstep(300.,1600.,pc.eye.y-pos.y):0.;
  if(d>=(wide?6200.:862.)&&d>=pc.params.y&&code<1.&&lift<=0.){
   vec3 air=haze(sun*.81)*(1.-.13*day)+vec3(.26,.104,.051)*sun*(1.-exp(-d*.025))*dusk;
-  float over=aloftShare();if(over>0.)air=mix(air,cloudsOver(air,v,d*.001,14.),over);
+  float over=part==7?0.:aloftShare();if(over>0.)air=mix(air,cloudsOver(air,v,d*.001,14.),over);
   frag=vec4(air,road?1.:aux);
   return;
  }
@@ -1576,7 +1590,7 @@ void main(){
    // Sand glitters and snow sparkles; stalks and stones break up the rest.
    float close_=1.-smoothstep(14.,60.,d),grit=noise(floor(world.xz*37.));bool white=code<6.&&min(c.r,min(c.g,c.b))>.55;
    if(close_>0.)alb*=1.+close_*((white?.06:.34)*(grit-.5)+(white?.05:.30)*(fb(world.xz*4.1)-.5));
-   if(code>=4.&&code<6.&&N.y<.90&&!white){vec3 k=crag(vec2(dot(world.xz,normalize(vec2(-N.z,N.x)+1e-4)),pos.y),1.-smoothstep(40.,160.,d));alb*=mix(1.,.45+1.05*k.z,smoothstep(.90,.76,N.y));}
+   if(code>=4.&&code<6.&&N.y<.90&&!white){vec3 k=crag(vec2(dot(world.xz,normalize(vec2(-N.z,N.x)+1e-4)),pos.y),1.-smoothstep(40.,160.,d));alb*=mix(1.,.45+1.05*k.z,1.-smoothstep(.76,.90,N.y));}
    if(white)emit+=close_*step(.985,noise(floor(world.xz*61.)+floor(v.xz*9.)))*.35*sunE*facing;
   }else if(crown&&min(col.r,min(col.g,col.b))<.70){
    // A flat roof: sheets of bitumen with lapped seams, worn, patched and
@@ -1696,6 +1710,6 @@ void main(){
  }
  c=mix(c,haze(sun*.81)*(1.-.13*day*smoothstep(200.,700.,d)*(road?0.:1.)),fog)+vec3(.26,.104,.051)*sun*(1.-exp(-d*.025))*dusk;
  // Seen from high up, the clouds pass between the eye and the ground.
- float over=aloftShare();if(over>0.)c=mix(c,cloudsOver(c,v,d*.001,14.),over);
+ float over=part==7?0.:aloftShare();if(over>0.)c=mix(c,cloudsOver(c,v,d*.001,14.),over);
  frag=vec4(c,aux);
 }

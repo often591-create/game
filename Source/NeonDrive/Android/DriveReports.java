@@ -25,6 +25,12 @@ public final class DriveReports {
         "probeCloudMs","probeShaftMs","probeReflectionMs","probeShadowMs","gpuGlowEndMs",
         "cloudCover","rain","gameHour","visibleCars","gpuSkyBaseMs","gpuOpaqueMs",
         "gpuNoReflectionMs","gpuWithReflectionMs"};
+    // Only in the log on the phone, the computer does not know them. See GpuParts.h:
+    // what each kind of surface costs, by leaving it out; partNoneMs is the error of that.
+    private static final String[] EXTRA={"partNoneMs","partGroundMs","partHousesMs","partPlantsMs","partRoadsMs","partWaterMs","partCarsMs","partCloudsMs","partDistantMs",
+        "nearKVerts","farKVerts","failedStarts","sharedShading"};
+    /** Where EXTRA begins in what frame() is given. */
+    int extra=-1;
     private static DriveReports instance;
     private final Context app;
     private final File dir,config;
@@ -59,7 +65,8 @@ public final class DriveReports {
     private static String[] columns(){
         String[] names=METRICS.clone();
         for(int i=0;i<names.length;i++)for(String[] r:RENAMED)if(names[i].equals(r[0]))names[i]=r[1];
-        return names;
+        String[] all=Arrays.copyOf(names,names.length+EXTRA.length);System.arraycopy(EXTRA,0,all,names.length,EXTRA.length);
+        return all;
     }
     private String zone="";private float zoneX,zoneZ,zoneUp;
     /** Where the car is. Another district starts another line of the log. */
@@ -128,6 +135,10 @@ public final class DriveReports {
             for(int i=11;i<METRICS.length;i++) {
                 float value=s[offset+i-4];
                 if(value>=0)stats.sensor(i,value);
+            }
+            if(extra>=0)for(int i=0;i<EXTRA.length;i++){
+                float value=s[extra+i];
+                if(i<9?value>-900:value>=0)stats.sensor(METRICS.length+i,value);
             }
             if(stats.add((now-last)*1e-6f))finish();
         }
@@ -205,7 +216,9 @@ public final class DriveReports {
                 for(int i=0;i<METRICS.length;i++)if(a.valid[i]>0)e.put(METRICS[i],Math.round(10000.*a.sums[i]/a.valid[i])/10000.);
                 if(!ue&&a.valid[26]>0)e.put("skyPairs",a.valid[26]);
                 if(!ue&&a.valid[28]>0)e.put("reflectionPairs",a.valid[28]);
-                keep(e,null,where,atX,atZ,up);if(send){enqueue(e);sendPending();}
+                JSONObject full=new JSONObject(e.toString());
+                for(int i=0;i<EXTRA.length;i++){final int k=METRICS.length+i;if(a.valid[k]>0)full.put(EXTRA[i],Math.round(10000.*a.sums[k]/a.valid[k])/10000.);}
+                keep(full,null,where,atX,atZ,up);if(send){enqueue(e);sendPending();}
             }catch(Exception ignored){status="無法暫存報告";}
         });
     }
