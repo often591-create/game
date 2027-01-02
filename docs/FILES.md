@@ -104,6 +104,7 @@
 | 檔案 | 用途 |
 |---|---|
 | `Tests/*.cpp` | 45 項自動測試，城市看 `RealCityTests.cpp` |
+| `docs/AUDIT.md` | 外部審查的 44 項問題、位置、哪些已對過程式（還沒動工） |
 | `Tests/CheckHandoff.py` | 打包前檢查 HANDOFF.md 和本檔有沒有更新，沒更新就停止打包 |
 | `Tests/Host/` | 在電腦上畫出畫面 |
 | `Tests/Tools/dev/` | 常用輔助腳本，先跑 `setup.sh` |
