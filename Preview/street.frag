@@ -79,7 +79,7 @@ float fb(vec2 p){
 }
 // The same where a pixel covers `cells` of its lattice: finer than that there is only
 // the average, which neither flickers nor has to be worked out.
-float fbAt(vec2 p,float cells){return cells>1.6?.5:mix(fb(p),.5,smoothstep(.8,1.6,cells));}
+float fbAt(vec2 p,float cells){return cells>6.?.5:mix(fb(p),.5,smoothstep(3.,6.,cells));}
 // Slope of value noise, for waves.
 vec2 slope(vec2 p){
  vec2 f=fract(p),u=f*f*(3.-2.*f),du=6.*f*(1.-f);p=floor(p);
@@ -1134,6 +1134,7 @@ void main(){
 #ifdef LAND_ONLY
  mat=0u; // From here on the compiler knows, and leaves out the rest.
 #endif
+ const float lies_=d*.0011/max(.12,abs(dot(v,N))); // As cover_, on a slope too.
  vec3 c=tint_,ray=reflect(v,N);
  float highlight=max(dot(sunDir,N),0.);
 #if !defined(ROAD_ONLY)
@@ -1593,7 +1594,7 @@ void main(){
    alb*=.62+.68*rock;
    if(mat==16u&&c.g>c.r*1.02&&c.g>c.b*1.1){
     // Turf: worn and lush areas, tufts nearby; olive in the mountains.
-    float worn=fb(uv*.055)*.6+fb(uv*.31)*.4,nearby=1.-smoothstep(18.,75.,d),tuft=fbAt(uv*3.7,cover_*3.7),blade=nearby>0.?fb(uv*vec2(17.,13.)):.5;
+    float worn=fb(uv*.055)*.6+fb(uv*.31)*.4,nearby=1.-smoothstep(18.,75.,d),tuft=fbAt(uv*3.7,lies_*3.7),blade=nearby>0.?fb(uv*vec2(17.,13.)):.5;
     float teal=smoothstep(.62,.80,c.b/c.g);
     alb*=mix(vec3(1.22,1.10,.80),vec3(.80,.90,.84),worn)*mix(vec3(1.),vec3(1.75,1.0,.50),teal);
     alb*=1.+.42*(tuft-.5)+nearby*(.85*(blade-.5)+.25*(tuft-.5));
@@ -1648,7 +1649,7 @@ void main(){
    // Sand glitters and snow sparkles; stalks and stones break up the rest.
    float close_=1.-smoothstep(14.,60.,d),grit=noise(floor(world.xz*37.));bool white=code<6.&&min(c.r,min(c.g,c.b))>.55;
    if(close_>0.)alb*=1.+close_*((white?.06:.34)*(grit-.5)+(white?.05:.30)*(fb(world.xz*4.1)-.5));
-   if(code>=4.&&code<6.&&N.y<.90&&!white&&cover_<24.){vec3 k=crag(vec2(dot(world.xz,normalize(vec2(-N.z,N.x)+1e-4)),pos.y),1.-smoothstep(40.,160.,d));alb*=mix(1.,.45+1.05*k.z,1.-smoothstep(.76,.90,N.y));}
+   if(code>=4.&&code<6.&&N.y<.90&&!white&&lies_<24.){vec3 k=crag(vec2(dot(world.xz,normalize(vec2(-N.z,N.x)+1e-4)),pos.y),1.-smoothstep(40.,160.,d));alb*=mix(1.,.45+1.05*k.z,1.-smoothstep(.76,.90,N.y));}
    if(white)emit+=close_*step(.985,noise(floor(world.xz*61.)+floor(v.xz*9.)))*.35*sunE*facing;
   }else if(crown&&min(col.r,min(col.g,col.b))<.70){
    // A flat roof: sheets of bitumen with lapped seams, worn, patched and
@@ -1665,12 +1666,12 @@ void main(){
    alb*=1.-.42*far_*max(smoothstep(5.2-jw*1.6,5.2-jw*.5,g.x),smoothstep(5.2-jw*1.6,5.2-jw*.5,g.y));
    extra+=alb*vec3(1.,.82,.66)*.11*lamps*(.6+.8*fb(world.xz*.05));
   }else if(N.y>.9&&world.y<1.8||real&&N.y>.55){
-   float patchy=fbAt(world.xz*.055,cover_*.055)*.6+fbAt(world.xz*.31,cover_*.31)*.4;
+   float patchy=fbAt(world.xz*.055,lies_*.055)*.6+fbAt(world.xz*.31,lies_*.31)*.4;
    if(plant){
     // Turf: worn and lush areas, then tufts that lean with the wind.
     float sway=.35*sin(pc.action.z*(6.283185307*151./720.)+world.z*.35+world.x*.21);
     float nearby=1.-smoothstep(18.,75.,d);
-    float tuft=fbAt(world.xz*3.7+sway*.2,cover_*3.7),blade=nearby>0.?fb(world.xz*vec2(17.,13.)+sway):.5;
+    float tuft=fbAt(world.xz*3.7+sway*.2,lies_*3.7),blade=nearby>0.?fb(world.xz*vec2(17.,13.)+sway):.5;
     alb*=mix(vec3(1.34,1.16,.72),vec3(.72,.86,.80),patchy);
     alb*=.88+.42*(tuft-.5)+nearby*(.95*(blade-.5)+.25*(tuft-.5));
     alb*=.92; // Mountain turf is olive, not teal.

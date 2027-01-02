@@ -109,6 +109,21 @@ struct Skyline {
  void build(const City& c,size_t room,int cx,int cz){
   verts.clear();cells.clear();water=0;CX=cx;CZ=cz;
   const int X0=cx-Reach,X1=cx+Reach,Z0=cz-Reach,Z1=cz+Reach;const float ex=(cx+.5f)*250.f,ez=(cz+.5f)*250.f;
+  // The ground as one sees it from a distance: below every road near one, or the
+  // road would sink into it. Where there is none a ridge keeps its full height.
+  auto seenGround=[&](float x,float z){
+   bool bare=true;for(int u=-1;u<=1&&bare;u++)for(int v=-1;v<=1&&bare;v++)bare=c.outside(x+u*60.f,z+v*60.f)||c.segs[c.bucket(x+u*60.f,z+v*60.f)].empty();
+   if(bare)return c.beyond(x,z);
+   float y=1e9f;for(int u=-1;u<=1;u++)for(int v=-1;v<=1;v++)y=std::min(y,c.beyond(x+u*45.f,z+v*45.f));return y;};
+  auto within=[&](int i,int j){const float ox=i*250.f,oz=j*250.f;return ox>=c.x0-1&&oz>=c.z0-1&&ox+251>c.x0&&ox+249<=c.X1()+1&&oz+249<=c.Z1()+1;};
+  // Steep country nearby is followed in steps of 62.5 m instead of 125.
+  std::unordered_map<int,bool> rugged;
+  auto steep=[&](int i,int j){
+   if(std::max(std::abs(i-cx),std::abs(j-cz))>11||!within(i,j))return false;
+   const auto had=rugged.find(key(i,j));if(had!=rugged.end())return had->second;
+   float lo=1e9f,hi=-1e9f;for(int a=0;a<3;a++)for(int b=0;b<3;b++){const float y=c.beyond(i*250.f+a*125.f,j*250.f+b*125.f);lo=std::min(lo,y);hi=std::max(hi,y);}
+   return rugged[key(i,j)]=hi-lo>28.f;};
+  size_t rough_=0;for(int j=cz-11;j<=cz+11;j++)for(int i=cx-11;i<=cx+11;i++)rough_+=steep(i,j);
   // The largest as seen from here first; what does not fit was hidden behind them.
   std::map<int,std::vector<Box>> town;std::vector<Box> all;
   for(Box b:boxes(c)){
@@ -118,7 +133,7 @@ struct Skyline {
   std::sort(all.begin(),all.end(),[](const Box& a,const Box& b){return a.size>b.size;});
   // Room for ground and water first, then the bridges, then houses. What is
   // farthest is left out, so the whole never outgrows its buffer.
-  size_t spent=0,decked=0;constexpr size_t Whole=Stream::maxRoad-3200,Land=size_t(2*Reach+1)*(2*Reach+1)*30+38000,DeckRoom=64000;
+  size_t spent=0,decked=0;constexpr size_t Whole=Stream::maxRoad-3200,DeckRoom=64000;const size_t Land=size_t(2*Reach+1)*(2*Reach+1)*30+rough_*72;
   auto put=[&](const Box& b){const size_t n=b.mark?size_t(b.cost):30+(crown(b.seed,b.top-b.front)?24:0);if(spent+n>room*64/100)return false;spent+=n;town[key(Stream::grid(b.x),Stream::grid(b.z))].push_back(b);return true;};
   for(const auto& b:all)if(!put(b))break;
   // The city does not end where our map does.
@@ -198,20 +213,6 @@ struct Skyline {
    const auto found=towns.find(k);if(found!=towns.end())return found->second;
    return towns[k]=town_(c,x,z);
   };
-  // The ground as one sees it from a distance: below every road near one, or the
-  // road would sink into it. Where there is none a ridge keeps its full height.
-  auto seenGround=[&](float x,float z){
-   bool bare=true;for(int u=-1;u<=1&&bare;u++)for(int v=-1;v<=1&&bare;v++)bare=c.outside(x+u*60.f,z+v*60.f)||c.segs[c.bucket(x+u*60.f,z+v*60.f)].empty();
-   if(bare)return c.beyond(x,z);
-   float y=1e9f;for(int u=-1;u<=1;u++)for(int v=-1;v<=1;v++)y=std::min(y,c.beyond(x+u*45.f,z+v*45.f));return y;};
-  auto within=[&](int i,int j){const float ox=i*250.f,oz=j*250.f;return ox>=c.x0-1&&oz>=c.z0-1&&ox+251>c.x0&&ox+249<=c.X1()+1&&oz+249<=c.Z1()+1;};
-  // Steep country nearby is followed in steps of 62.5 m instead of 125.
-  std::unordered_map<int,bool> rugged;
-  auto steep=[&](int i,int j){
-   if(std::max(std::abs(i-cx),std::abs(j-cz))>11||!within(i,j))return false;
-   const auto had=rugged.find(key(i,j));if(had!=rugged.end())return had->second;
-   float lo=1e9f,hi=-1e9f;for(int a=0;a<3;a++)for(int b=0;b<3;b++){const float y=c.beyond(i*250.f+a*125.f,j*250.f+b*125.f);lo=std::min(lo,y);hi=std::max(hi,y);}
-   return rugged[key(i,j)]=hi-lo>28.f;};
   for(int j=Z0;j<=Z1;j++)for(int i=X0;i<=X1;i++){
    uint32_t begun=uint32_t(verts.size());
    auto close=[&]{
