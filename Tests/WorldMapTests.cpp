@@ -18,6 +18,17 @@ static void limits(const Real::City& made,size_t& most,size_t& sky){
  auto s=std::make_unique<Real::Skyline>();s->build(c,Stream::maxRoad-3200,px,pz);sky=s->verts.size();CHECK(sky<=size_t(Stream::maxRoad));
  CHECK(c.buildings.size()<=55000);
 }
+// A lake seen from afar is a lake in any kind of country. Until 1.83 deserts, steppes and high plains drew land over it.
+static void lakes(const Real::City& made){
+ double first=0;auto c=std::make_unique<Real::City>(made);const int px=Stream::grid(c->places[0][0]),pz=Stream::grid(c->places[0][1]);auto s=std::make_unique<Real::Skyline>();
+ for(int land:{0,int(Real::City::Desert),int(Real::City::Steppe),int(Real::City::Winter),int(Real::City::Alpine)}){
+  c->land=decltype(c->land)(land);c->version=made.version+5000+uint32_t(land);const auto t0=std::chrono::steady_clock::now();s->build(*c,Stream::maxRoad-3200,px,pz);const double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count();
+  double area=0;for(size_t i=0;i+2<s->verts.size();i+=3){const V* v=&s->verts[i];const bool near_=std::abs(v->x-125)<6500&&std::abs(v->z-125)<6500;if((v->kind&255)==12&&near_)area+=.5*std::abs((v[1].x-v[0].x)*(v[2].z-v[0].z)-(v[1].z-v[0].z)*(v[2].x-v[0].x));}
+  std::printf("land %d: %.2f km2 of water nearby, skyline %zu in %.0f ms\n",land,area*1e-6,s->verts.size(),ms);
+  CHECK(s->verts.size()<=size_t(Stream::maxRoad));
+  if(!land)first=area;else CHECK(std::abs(area-first)<=.15*first);
+ }
+}
 // Each landmark is within 30 m (true) of where the list has it, and no street touches it.
 static int landmarks(const Real::City& c){
  int n=0;const Atlas::Frame f{c.originLon,c.originLat};
@@ -142,6 +153,7 @@ int main(int argc,char** argv){
   int e=-1,k=0;float t=0;const auto p=c.places[0];
   const bool road=c.nearest(p[0],c.terrain(p[0],p[1]),p[1],e,k,t,2000.f);
   if(road&&!c.edges[e].tunnel()){const auto q=c.along(e,k,t);const auto g=c.ground(q.x,q.z,q.y+.3f);CHECK(g.edge>=0);CHECK(std::abs(g.y-q.y)<1.5f);}
+  lakes(c);
   size_t most=0,sky=0;limits(c,most,sky);std::printf("tile at most %zu of %d, skyline %zu of %d\n",most,Stream::tileVerts(0),sky,Stream::maxRoad);
   std::printf("tiles %d missing %d | points %zu edges %zu names %zu buildings %zu (invented %d, ears whole %d) | street km %zu, largest net %d%% | slope 50/99 %.1f/%.1f%% | grid %dx%d base %.0f peak %.0f land %d | build %.2f s, again %.2f s\n",
    made->tiles,made->missing,c.points.size(),c.edges.size(),c.names.size(),c.buildings.size(),made->invented,tri,length/1000,all?best*100/all:0,

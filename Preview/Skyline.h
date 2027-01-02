@@ -118,7 +118,7 @@ struct Skyline {
   std::sort(all.begin(),all.end(),[](const Box& a,const Box& b){return a.size>b.size;});
   // Room for ground and water first, then the bridges, then houses. What is
   // farthest is left out, so the whole never outgrows its buffer.
-  size_t spent=0,decked=0;constexpr size_t Whole=Stream::maxRoad-3200,Land=size_t(2*Reach+1)*(2*Reach+1)*30,DeckRoom=64000;
+  size_t spent=0,decked=0;constexpr size_t Whole=Stream::maxRoad-3200,Land=size_t(2*Reach+1)*(2*Reach+1)*30+38000,DeckRoom=64000;
   auto put=[&](const Box& b){const size_t n=b.mark?size_t(b.cost):30+(crown(b.seed,b.top-b.front)?24:0);if(spent+n>room*64/100)return false;spent+=n;town[key(Stream::grid(b.x),Stream::grid(b.z))].push_back(b);return true;};
   for(const auto& b:all)if(!put(b))break;
   // The city does not end where our map does.
@@ -198,18 +198,35 @@ struct Skyline {
    const auto found=towns.find(k);if(found!=towns.end())return found->second;
    return towns[k]=town_(c,x,z);
   };
+  // The ground as one sees it from a distance: below every road near one, or the
+  // road would sink into it. Where there is none a ridge keeps its full height.
+  auto seenGround=[&](float x,float z){
+   bool bare=true;for(int u=-1;u<=1&&bare;u++)for(int v=-1;v<=1&&bare;v++)bare=c.outside(x+u*60.f,z+v*60.f)||c.segs[c.bucket(x+u*60.f,z+v*60.f)].empty();
+   if(bare)return c.beyond(x,z);
+   float y=1e9f;for(int u=-1;u<=1;u++)for(int v=-1;v<=1;v++)y=std::min(y,c.beyond(x+u*45.f,z+v*45.f));return y;};
+  auto within=[&](int i,int j){const float ox=i*250.f,oz=j*250.f;return ox>=c.x0-1&&oz>=c.z0-1&&ox+251>c.x0&&ox+249<=c.X1()+1&&oz+249<=c.Z1()+1;};
+  // Steep country nearby is followed in steps of 62.5 m instead of 125.
+  std::unordered_map<int,bool> rugged;
+  auto steep=[&](int i,int j){
+   if(std::max(std::abs(i-cx),std::abs(j-cz))>11||!within(i,j))return false;
+   const auto had=rugged.find(key(i,j));if(had!=rugged.end())return had->second;
+   float lo=1e9f,hi=-1e9f;for(int a=0;a<3;a++)for(int b=0;b<3;b++){const float y=c.beyond(i*250.f+a*125.f,j*250.f+b*125.f);lo=std::min(lo,y);hi=std::max(hi,y);}
+   return rugged[key(i,j)]=hi-lo>28.f;};
   for(int j=Z0;j<=Z1;j++)for(int i=X0;i<=X1;i++){
-uint32_t begun=uint32_t(verts.size());
+   uint32_t begun=uint32_t(verts.size());
    auto close=[&]{
     if(verts.size()==begun)return;Cell q{i,j,begun,uint32_t(verts.size())-begun,1e9f,1e9f,1e9f,-1e9f,-1e9f,-1e9f};const float sx=(CX-i)*Stream::width,sz=(CZ-j)*Stream::width;
     for(size_t k=begun;k<verts.size();k++){const V& v=verts[k];q.x0=std::min(q.x0,v.x+sx);q.x1=std::max(q.x1,v.x+sx);q.y0=std::min(q.y0,v.y);q.y1=std::max(q.y1,v.y);q.z0=std::min(q.z0,v.z+sz);q.z1=std::max(q.z1,v.z+sz);}
     cells.push_back(q);begun=uint32_t(verts.size());
    };
    Painter p{verts,CX*Stream::width,CZ*Stream::width};
-   const float ox=i*250.f,oz=j*250.f;const bool inside=ox>=c.x0-1&&oz>=c.z0-1&&ox+251>c.x0&&ox+249<=c.X1()+1&&oz+249<=c.Z1()+1;
-   const int n=inside?2:1;const float w=250.f/n;float low=1e9f,high=-1e9f;
-   auto h=[&](int a,int b){const float x=ox+a*w,z=oz+b*w;if(!inside)return c.beyond(x,z);float y=1e9f;for(int u=-1;u<=1;u++)for(int v=-1;v<=1;v++)y=std::min(y,c.beyond(x+u*45.f,z+v*45.f));return y;};
-   float grid[6][6];for(int b=0;b<=n;b++)for(int a=0;a<=n;a++){grid[b][a]=h(a,b);low=std::min(low,grid[b][a]);high=std::max(high,grid[b][a]);}
+   const float ox=i*250.f,oz=j*250.f;const bool inside=within(i,j);
+   const int n=inside?steep(i,j)?4:2:1;const float w=250.f/n;float low=1e9f,high=-1e9f;
+   auto h=[&](int a,int b){const float x=ox+a*w,z=oz+b*w;return inside?seenGround(x,z):c.beyond(x,z);};
+   float grid[6][6];for(int b=0;b<=n;b++)for(int a=0;a<=n;a++)grid[b][a]=h(a,b);
+   // Along a neighbour with wider squares the edge runs as straight as his, or there would be a gap.
+   if(n==4)for(int k=1;k<4;k+=2){if(!steep(i,j-1))grid[0][k]=.5f*(grid[0][k-1]+grid[0][k+1]);if(!steep(i,j+1))grid[4][k]=.5f*(grid[4][k-1]+grid[4][k+1]);if(!steep(i-1,j))grid[k][0]=.5f*(grid[k-1][0]+grid[k+1][0]);if(!steep(i+1,j))grid[k][4]=.5f*(grid[k-1][4]+grid[k+1][4]);}
+   for(int b=0;b<=n;b++)for(int a=0;a<=n;a++){low=std::min(low,grid[b][a]);high=std::max(high,grid[b][a]);}
    // Where a river or a lake lies in the cell, its shore is followed in steps of 62.5 m.
    bool waters=false;if(inside&&!c.open&&low<3.f&&verts.size()+river.size()<Whole*3/4) // Shores take room; never all of it.
     for(int b=0;b<=4&&!waters;b++)for(int a=0;a<=4&&!waters;a++)waters=c.covered(ox+a*62.5f,oz+b*62.5f)==2;
@@ -221,10 +238,12 @@ uint32_t begun=uint32_t(verts.size());
     // Dense blocks look grey from afar, slopes green.
     const float slope=std::max({q[0].y,q[1].y,q[2].y,q[3].y})-std::min({q[0].y,q[1].y,q[2].y,q[3].y});const float g=inside?sat(.25f+slope*.03f):1.f;
     // Open land carries its slope from corner to corner, so that it is not a chequerboard.
-    if(c.land&&(c.land!=City::Winter||!inside)&&(!inside||std::hypot(x-c.heartX,z-c.heartZ)>c.paved+400.f))for(int k:{0,1,2,0,2,3}){const auto s=c.lie(q[k].x,q[k].z,70.f);verts.push_back({q[k].x-p.ox,q[k].y,q[k].z-p.oz,0x5c5e60,s[0],s[1],c.ground_(q[k].y),40});}
-    else{
+    // Its lakes and rivers are cut out below like any other's; until 1.83 they were missing in desert, steppe and high country.
+    const bool wildHere=c.land&&(c.land!=City::Winter||!inside)&&(!inside||std::hypot(x-c.heartX,z-c.heartZ)>c.paved+400.f);
+    {
      // In a city the same mixture of town and fields as the squares beyond.
-     V v[4];for(int k=0;k<4;k++){v[k]={q[k].x-p.ox,q[k].y,q[k].z-p.oz,0x5c5e60,g,0,c.ground_(q[k].y),36};if(!c.land)v[k]={v[k].x,v[k].y,v[k].z,0x5c5e61,0,0,6.01f+.9f*townAt(q[k].x,q[k].z),40};}
+     V v[4];for(int k=0;k<4;k++){if(wildHere){const auto s=c.lie(q[k].x,q[k].z,70.f);v[k]={q[k].x-p.ox,q[k].y,q[k].z-p.oz,0x5c5e60,s[0],s[1],c.ground_(q[k].y),40};continue;}
+      v[k]={q[k].x-p.ox,q[k].y,q[k].z-p.oz,0x5c5e60,g,0,c.ground_(q[k].y),36};if(!c.land)v[k]={v[k].x,v[k].y,v[k].z,0x5c5e61,0,0,6.01f+.9f*townAt(q[k].x,q[k].z),40};}
      if(c.open){const float wet[4]={part[b][a],part[b+1][a],part[b+1][a+1],part[b][a+1]};shore(verts,verts,v,wet,V{0,2*Lying,0,0x3f6b62,0,1,0,12});}
      else if(!waters)for(int k:{0,1,2,0,2,3})verts.push_back(v[k]);
      else{
