@@ -296,6 +296,7 @@ static native void leave(boolean on);
     if(p==0){error="無法啟動 Vulkan，請確認裝置支持 Vulkan 1.1";hud.postInvalidate();break;}
     gpu=model(p);
     final String without=trouble(false); // This start had to do without something: say what, once.
+    reports.without=without;
     if(without.startsWith("start: ")&&!without.equals(told)){told=without;hud.post(()->hud.message("光追沒有啟動，照常開  ·  "+without.substring(7)));}
     int lastControls=-1;long worn=-1,mapped=0;
     final float[] corners=new float[64],way_=new float[1600];long asked_=0;
@@ -379,6 +380,7 @@ static native void leave(boolean on);
       townSize(region[0]==RealMap.REGION);
       boost.frame(now,cap,status[WAIT_MS],status[WAIT_MS+1],status[WAIT_MS+3]);
       // Only consecutive failures mean the device cannot continue.
+      if(good%600==299)reports.without=trouble(false);
       if(++good==300){if(failures>0){final String why=trouble(true);hud.post(()->hud.message("已用簡化畫面繼續  ·  原因 "+why));}failures=0;}
       measuring=status[14]==1;
       // Several seconds of driving below 48 frames: a smaller scene. The last

@@ -440,6 +440,7 @@ struct Renderer {
   VkShaderModule result;CK(vkCreateShaderModule(dev,&info,nullptr,&result));return result;
  }
  // The surfaces, sky and clouds of the real city, made on the first visit.
+ static inline std::string without; // What the player has to do without, and why. For the log.
  struct Dress {VkPipeline pipe{},ray{},road{},solid{},water{},land{},wall{},town{},control{},sky{},skyBase{},march{};} spare,pictures[2][3];
  static inline thread_local int withMap=0;static inline thread_local bool forCity=false;bool dressedCity=false,cityMade=false;
  // Two pixels side by side may share one shading result, where the chip can do
@@ -456,6 +457,8 @@ struct Renderer {
  // while the game starts, the real city's behind the first minutes of play, and
  // kept on disk at once. Whoever drives there earlier waits for the rest only.
  struct Cut {VkPipeline* out;Pass kind;int map;bool city,march;};
+ std::mutex cutLock;std::string cutFault; // Which could not be made, and why.
+ bool cityRays=true; // False: the phone could not make the shaders with rays for the real city. It is drawn without, and Neon Bay with them.
  std::vector<Cut> cuts;std::vector<std::thread> tailors;
  std::atomic<size_t> nextCut{0};std::atomic<int> sewing{0};std::atomic<bool> dropCuts{false};
  void sew(){
@@ -465,7 +468,7 @@ struct Renderer {
   for(size_t i;!dropCuts&&!leaving&&(i=nextCut++)<cuts.size();){
    const Cut& c=cuts[i];startDone=std::max(startDone.load(),complete?600+int(390*i/cuts.size()):300+int(280*i/cuts.size()));withMap=c.map;forCity=c.city;
    try{*c.out=c.march?screenPipeline("cloud.vert.spv","cloud_march.spv",layout,cloudPass.pass):pipeline(c.kind);}
-   catch(const std::exception& e){*c.out=VK_NULL_HANDLE;__android_log_print(ANDROID_LOG_WARN,"NeonDrive","Pipeline unavailable: %s",e.what());}
+   catch(const std::exception& e){*c.out=VK_NULL_HANDLE;{std::lock_guard<std::mutex> one(cutLock);cutFault+=(cutFault.empty()?"":"; ")+std::to_string(int(c.kind))+"/"+std::to_string(c.map)+" "+e.what();if(cutFault.size()>400)cutFault.resize(400);}__android_log_print(ANDROID_LOG_WARN,"NeonDrive","Pipeline unavailable: %s",e.what());}
   }
   withMap=0;forCity=false;
   if(--sewing==0&&!dropCuts&&!leaving){savePipelines();if(complete)startDone=1000;}
@@ -520,7 +523,9 @@ struct Renderer {
   if(!cityMade){
    if(tailors.empty()){cutCity();startCuts(2);}
    endCuts();checkPictured(1);
-   if(!spare.pipe||!spare.sky||(rayPipe&&!spare.ray)||(roadPipe&&!spare.road)||(solidPipe&&!spare.solid)||(cloudPass.march&&!spare.march))throw std::runtime_error("City pipelines");
+   if(!spare.pipe||!spare.sky||(cloudPass.march&&!spare.march))throw std::runtime_error("City pipelines "+cutFault);
+   // Until 1.83 this stopped the whole renderer, twice, and then rays and shared shading were off for good.
+   if(rt&&((rayPipe&&!spare.ray)||(roadPipe&&!spare.road)||(solidPipe&&!spare.solid))){cityRays=false;without="city: "+cutFault;}
    // Only there when performance is being recorded.
    forCity=true;
    try{if(controlPipe)spare.control=pipeline(Pass::Control);if(baseSkyPipe)spare.skyBase=pipeline(Pass::SkyBase);}catch(...){forCity=false;throw;}
@@ -533,6 +538,7 @@ struct Renderer {
    m.srcAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;m.dstAccessMask=VK_ACCESS_UNIFORM_READ_BIT;
    vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_TRANSFER_BIT,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,0,1,&m,0,nullptr,0,nullptr);
   }
+  if(!cityRays){if(city){askedRays=rays;rays=0;}else if(rt)rays=askedRays;}
   std::swap(spare.pipe,pipe);std::swap(spare.ray,rayPipe);std::swap(spare.road,roadPipe);std::swap(spare.solid,solidPipe);std::swap(spare.water,waterPipe);std::swap(spare.control,controlPipe);
   std::swap(spare.sky,skyPipe);std::swap(spare.skyBase,baseSkyPipe);std::swap(spare.march,cloudPass.march);
   dressedCity=city;
@@ -1036,7 +1042,7 @@ struct Renderer {
   if(bench||now.over||now.launchTest){s.valid=false;return;}
   s.sim=now;s.parked=parkedCity;s.touring=race?raceFromTour:touring;
   if(s.touring)s.tour=tour;
-  s.theme=theme;s.weather=powerRun?powerWeather:weather;s.rays=rt?rays:askedRays;s.skyTime=skyTime;
+  s.theme=theme;s.weather=powerRun?powerWeather:weather;s.rays=rt&&(cityRays||!dressedCity)?rays:askedRays;s.skyTime=skyTime;
   s.wetness=wetness;
   if(this->race.state!=Race::Idle){s.sim.trafficLevel=raceLevel;s.sim.autoTime=raceAuto;s.weather=raceWeather;}
   s.valid=true;
@@ -1320,7 +1326,7 @@ struct Renderer {
     sim.onRing=loop;
    }
   }
-  if(command==4&&rt)rays=rays?0:2;
+  if(command==4&&rt&&(cityRays||!dressedCity))rays=rays?0:2;
   if((keys&tw_neondrive_Main_REFERENCE_TEST)&&command==5)referencePipelines();
   unsigned slot=frameNo++%2;
   const auto& flightFrame=flight[slot];cb=flightFrame.commands;
@@ -2604,5 +2610,5 @@ extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_destroy(JNIEnv*,jclass,
  delete r;
 }
 // The reason for the last failure, or an empty text. Asking is taken as all being well again.
-extern "C" JNIEXPORT jstring JNICALL Java_tw_neondrive_Main_trouble(JNIEnv* e,jclass,jboolean over){if(over)stumbles=0;return e->NewStringUTF((trouble+(plain?" [plain]":"")).c_str());}
+extern "C" JNIEXPORT jstring JNICALL Java_tw_neondrive_Main_trouble(JNIEnv* e,jclass,jboolean over){if(over)stumbles=0;return e->NewStringUTF((trouble+(plain?" [plain]":"")+(Renderer::without.empty()?"":" "+Renderer::without)).c_str());}
 extern "C" JNIEXPORT void JNICALL Java_tw_neondrive_Main_forget(JNIEnv*,jclass){session.valid=false;forgotten=true;}

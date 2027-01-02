@@ -31,6 +31,8 @@ public final class DriveReports {
         "nearKVerts","farKVerts","failedStarts","sharedShading"};
     /** Where EXTRA begins in what frame() is given. */
     int extra=-1;
+    /** What this start has to do without, and why. */
+    volatile String without="";
     private static DriveReports instance;
     private final Context app;
     private final File dir,config;
@@ -218,6 +220,7 @@ public final class DriveReports {
                 if(!ue&&a.valid[28]>0)e.put("reflectionPairs",a.valid[28]);
                 JSONObject full=new JSONObject(e.toString());
                 for(int i=0;i<EXTRA.length;i++){final int k=METRICS.length+i;if(a.valid[k]>0)full.put(EXTRA[i],Math.round(10000.*a.sums[k]/a.valid[k])/10000.);}
+                if(!without.isEmpty())full.put("without",without);
                 keep(full,null,where,atX,atZ,up);if(send){enqueue(e);sendPending();}
             }catch(Exception ignored){status="無法暫存報告";}
         });
