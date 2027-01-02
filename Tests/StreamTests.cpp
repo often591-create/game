@@ -40,9 +40,10 @@ static void outrun(){
    assert(c.live.chunks.size()==81&&std::abs(c.live.localX(0)-grid(x))<=1);
    return missing;};
   float x=0;tick(x,true,true);assert(here==81);here=0;int most=0;
-  for(int i=0;i<240;i++){x+=step;most=std::max(most,tick(x,false,wanted));std::this_thread::sleep_for(std::chrono::microseconds(300));}
+  for(int i=0;i<240;i++){x+=step;most=std::max(most,tick(x,false,wanted));std::this_thread::sleep_for(std::chrono::milliseconds(1));}
   assert(here==0);
-  int rounds=0;while(tick(x,false,true)){assert(++rounds<2000);std::this_thread::sleep_for(std::chrono::microseconds(200));}
+  int rounds=0;const auto since=std::chrono::steady_clock::now(); // By the clock: some systems make nothing of a very short wait.
+  while(tick(x,false,true)){rounds++;assert(std::chrono::steady_clock::now()-since<std::chrono::seconds(20));std::this_thread::sleep_for(std::chrono::milliseconds(1));}
   assert(here==0);std::printf("step %.0f seen %d: at most %d tiles missing, whole again after %d frames\n",step,wanted,most,rounds);
   if(step<10&&wanted)assert(most==0);
   c.quiet();here=0;
