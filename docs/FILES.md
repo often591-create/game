@@ -109,6 +109,7 @@
 | `Tests/CheckHandoff.py` | 打包前檢查 HANDOFF.md 和本檔有沒有更新，沒更新就停止打包 |
 | `Tests/Host/` | 在電腦上畫出畫面 |
 | `Tests/Tools/dev/` | 常用輔助腳本，先跑 `setup.sh` |
+| `Tests/Tools/dev/logs.py` | 把手機效能紀錄併進分支 `logs` 的 `performance.csv`，去重、排序 |
 | `Tests/VerifySunbreak.ps1`、`.github/workflows/` | 打包、簽章、核對版本；推 `release/**` 觸發 |
 | `Tests/Tools/*_sounds.py` | 製作聲音 |
 | `Receiver/` | 電腦端效能接收器 |

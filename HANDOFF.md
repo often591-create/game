@@ -6,7 +6,7 @@
 - 每做完一項，說下一項要多久，抓保守。做到一半的更新不必一直報。
 - 可以直接改，不必逐項問。先畫質和 60 FPS，不用補幀。不能省測試。
 - 每版：分支 `release/0.xx` 推一次就會打包並建立**草稿**。草稿由使用者自己按 Publish release，不要代按。最後附草稿編輯頁（html_url 的 `/tag/` 換 `/edit/`）和 APK 連結 `https://github.com/often591-create/game/releases/download/v0.xx/NeonDrive-Vulkan-0.xx.apk`。
-- 這個倉庫是公開的：簽章檔、receiver.pem、clients.json、配對碼、私人效能報告都不能放進來。不要在聊天要密碼或金鑰。
+- 這個倉庫是公開的：簽章檔、receiver.pem、clients.json、配對碼都不能放進來。效能紀錄經使用者同意公開，合併在分支 `logs` 的 `performance.csv`；他傳新紀錄時用 `Tests/Tools/dev/logs.py` 併進去再推。不要在聊天要密碼或金鑰。
 - 這裡沒有手機，手機幀數、手感、聲音都沒驗證，要直說。
 - 使用者貼的效能紀錄只看最近兩版。`version` 欄篩選後再讀，不要整份讀。
 
