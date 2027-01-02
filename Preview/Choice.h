@@ -53,6 +53,8 @@ public:
  // the times drift away from it.
  void recall(int way,const float* cost){if(fixed||tries||!(cost[way]>0))return;best=way;for(int i=0;i<ways;i++)result[i]=cost[i];done=true;tries=1;since=odd=0;seen=0;pause=soon;}
  int gone()const{return done?1:at;}int whole()const{return done?1:warm+block*rounds;}
+ // Three that are equally good to look at: no first guess but the plain one.
+ static Choice flat(){Choice c;c.count=3;return c;}
  void force(int way){done=fixed=true;best=way;}
  bool settled()const{return tries>0||fixed;}
  float cost(int way)const{return result[way];}

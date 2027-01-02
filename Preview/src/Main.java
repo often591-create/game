@@ -70,7 +70,7 @@ static native void leave(boolean on);
  volatile int ghost; // Other cars: as in life, driven through, or none.
  static final String[] CARS={"車輛 正常","車輛 穿過","車輛 沒有"};
  volatile boolean armed,fragile;
- volatile boolean manualGears,freeDrive=true;
+ volatile boolean manualGears,freeDrive=true,calm=true;
  boolean coDriver=true;
  final CoDriver passenger=new CoDriver();final CityMemory city=new CityMemory();final Diary diary=new Diary();
  long lookedAt,savedAt,leftAt;final CoDriver.Sight sight=new CoDriver.Sight();
@@ -179,6 +179,7 @@ static native void leave(boolean on);
   drivingCar=shownCar=Math.min(15,Math.max(0,settings.getInt("car",12)));
   soundOn=settings.getBoolean("sound",true);
   manualGears=settings.getBoolean("manual",false);
+  calm=settings.getBoolean("calm",true);
   freeDrive=settings.getBoolean("steerFree",true);
   coDriver=settings.getBoolean("coDriver",true);fragile=settings.getBoolean("fragile",false);ghost=Math.max(0,Math.min(2,settings.getInt("ghost",0)));
   wallet.load(settings.getString("wallet",null));
@@ -411,6 +412,8 @@ static native void leave(boolean on);
       // The display overlay covers the whole screen. Thirty updates a second
       // are enough for its numbers and halve that work at 60 frames.
       if(now-lastHud>=28000000L){lastHud=now;hud.postInvalidateOnAnimation();}
+      // While it drives by itself nobody feels the wheel: fewer pictures, much less heat.
+      if(calm&&!behind&&!measuring&&!powerTest.active&&status[AUTO]>0){int most=status[RUSH]>1.5f||status[MODE]>2?30:40;if(cap==0||cap>most)cap=most;}
       if(!behind&&(paused||status[ST_RESULT]>0||status[14]==2||status[8]!=0))cap=30;
       if(cap>0){
        // Keep a steady schedule. Counting from each frame's own start would add
@@ -1637,8 +1640,8 @@ static native void leave(boolean on);
   // tiles. Every tile names one thing and, on the right, how it stands.
   final String[] TAB={"玩法","車輛","設定","紀錄"};
   static final int T_EVENTS=0,T_WAR=1,T_PLACES=2,T_ROUTE=3,T_TIMED=4,T_SPRINT=5,T_ATLAS=6,T_PHOTO=7,T_GARAGE=8,T_TUNE=9,T_HARM=10,T_STEER=11,T_FLOW=12,T_GHOST=13,T_VOICE=14,T_ENGINE=15,
-   T_SKY=16,T_HOUR=17,T_RATE=18,T_SHARP=19,T_RAYS=20,T_KEYS=21,T_DIARY=22,T_VIEWS=23,T_LOG=24,T_POWER=25,T_TEST_A=26,T_TEST_B=27;
-  final int[][] PAGE={{T_EVENTS,T_WAR,T_PLACES,T_ROUTE,T_TIMED,T_SPRINT,T_ATLAS,T_PHOTO},{T_GARAGE,T_TUNE,T_HARM,T_STEER,T_FLOW,T_GHOST,T_ENGINE,T_VOICE},{T_SKY,T_HOUR,T_RATE,T_SHARP,T_RAYS,T_KEYS},{T_DIARY,T_VIEWS,T_LOG,T_POWER,T_TEST_A,T_TEST_B}};
+   T_SKY=16,T_HOUR=17,T_RATE=18,T_SHARP=19,T_RAYS=20,T_KEYS=21,T_DIARY=22,T_VIEWS=23,T_LOG=24,T_POWER=25,T_TEST_A=26,T_TEST_B=27,T_CALM=28;
+  final int[][] PAGE={{T_EVENTS,T_WAR,T_PLACES,T_ROUTE,T_TIMED,T_SPRINT,T_ATLAS,T_PHOTO},{T_GARAGE,T_TUNE,T_HARM,T_STEER,T_FLOW,T_GHOST,T_ENGINE,T_VOICE},{T_SKY,T_HOUR,T_RATE,T_SHARP,T_RAYS,T_KEYS,T_CALM},{T_DIARY,T_VIEWS,T_LOG,T_POWER,T_TEST_A,T_TEST_B}};
   int tab=0;
   int openDailies(){int left=0;for(int i=0;i<3;i++)if(events.daily(i))left++;return left;}
   void tile(Canvas c,int id,float x,float y){
@@ -1663,6 +1666,7 @@ static native void leave(boolean on);
     case T_SKY:name="天氣";now=WEATHER[(int)clamp(s[25],0,3)];break;
     case T_HOUR:name="時間";now=clockValue;tint=s[35]>0?cyan:gold;break;
     case T_RATE:name="幀率上限";now=capIndex==0?"不限":Integer.toString(CAPS[capIndex]);break;
+    case T_CALM:name="自駕省電";now=calm?"開":"關";tint=calm?cyan:gray;break;
     case T_SHARP:{name="畫質";String q=quality();now=q.substring(q.indexOf('·')+1).trim();break;}
     case T_RAYS:name="光追";now=s[10]>0?s[9]>1?"全開":s[9]>0?"反射":"關":"不支援";tint=s[10]>0&&s[9]>0?cyan:gray;break;
     case T_KEYS:name="按鍵配置";now=pads.moved()?"自訂":null;break;
@@ -1743,6 +1747,7 @@ static native void leave(boolean on);
     case T_VOICE:coDriver=!coDriver;keep("coDriver",coDriver);remarkEnd=0;message(coDriver?"副駕上車了，偶爾說一句":"副駕先不說話");return;
     case T_SKY:command.set(7);return;
     case T_HOUR:openClock();return;
+    case T_CALM:calm=!calm;keep("calm",calm);message(calm?"自動駕駛時限 30～40 幀，比較不燙":"自動駕駛時不限幀率");return;
     case T_RATE:capIndex=(capIndex+1)%CAPS.length;getSharedPreferences("drive",0).edit().putInt("fpsCap",capIndex).apply();
      message(capIndex==0?"不限幀率，最耗電、最容易發熱":capIndex==1?"60 FPS，建議設定":"僅調整幀率上限，畫質與光追維持原設定");return;
     case T_SHARP:qualityIndex=(sceneSize()+1)%RENDER_HEIGHTS.length;eased=0;easing=false;keep("easing",false);keepSize();

@@ -79,7 +79,7 @@ struct Renderer {
  Flight flight[2];unsigned frameNo=0;
  VkQueryPool clocks{},duelClock{};int duelSide[2]{-1,-1};
  // Kept when the renderer is made again for another resolution.
- static inline ND::Choice choices[2]{};
+ static inline ND::Choice choices[2]{},plain=ND::Choice::flat(); // plain: the real city without rays.
  uint64_t tickMask=0;double tickMs=0;bool recorded[2]{};
  static constexpr unsigned marks=12;
  struct Sample { int effect=-1,ray=0; bool depth=false,split=false,reflection=false,early=false; };
@@ -440,11 +440,12 @@ struct Renderer {
  static inline thread_local int withMap=0;static inline thread_local bool forCity=false;bool dressedCity=false,cityMade=false;
  // Two pixels side by side may share one shading result, where the chip can do
  // that. Depth and outlines stay as fine as ever. Zero: it cannot.
- bool pairs=false;PFN_vkCmdSetFragmentShadingRateKHR setRate=nullptr;
+ bool pairs=false;bool pretend=false;PFN_vkCmdSetFragmentShadingRateKHR setRate=nullptr;
  void share(uint32_t w,uint32_t h){if(!setRate)return;const VkExtent2D size_{w,h};const VkFragmentShadingRateCombinerOpKHR keep[2]={VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR,VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR};setRate(cb,&size_,keep);}
  // The real city with ray tracing off: a small shader for each kind of surface
  // instead of the one that knows them all, and the same pairs. withMap is -1 for these.
- Dress lean;
+ // still: with pairs that are built in (-2), as until 1.7. See Choice: which of them is faster the phone has to say.
+ Dress lean,still;float drawnNear=0,drawnFar=0;
  enum class Pass { Surface, RaySurface, Road, Solid, Water, Control, Depth, Glow, Post, PostFast, Sky, SkyBase, SkyCopy, Probe, RayProbe };
  // Compiling one of these takes the driver up to a second on a phone, and the
  // real city needs fifteen. They are made by threads of their own: the town's
@@ -490,6 +491,7 @@ struct Renderer {
   if(waterPipe)cuts.push_back({&spare.water,Pass::Water,0,true,false});
   if(cloudPass.march)cuts.push_back({&spare.march,Pass::Sky,0,true,true});
   cuts.push_back({&lean.road,Pass::Road,-1,true,false});cuts.push_back({&lean.solid,Pass::Solid,-1,true,false});cuts.push_back({&lean.water,Pass::Water,-1,true,false});
+  if(pairs){cuts.push_back({&still.road,Pass::Road,-2,true,false});cuts.push_back({&still.solid,Pass::Solid,-2,true,false});cuts.push_back({&still.water,Pass::Water,-2,true,false});}
   if(pairs)cuts.push_back({&lean.ray,Pass::Surface,-1,true,false}); // The same as pipe, for what may share its shading.
   cutPictured(1);
  }
@@ -518,7 +520,7 @@ struct Renderer {
  VkPipeline pipeline(Pass kind,bool direct=false){
   if(leaving)throw std::runtime_error("Leaving");
   const bool post=kind==Pass::Post||kind==Pass::PostFast, glow=kind==Pass::Glow, depthPass=kind==Pass::Depth;
-  const bool bare=withMap<0,paced=bare&&pairs&&setRate;
+  const bool bare=withMap<0,paced=withMap==-1&&pairs&&setRate&&!pretend;
   VkShaderModule vs=shader(post?"post.vert.spv":"street.vert.spv"),fs=depthPass?VK_NULL_HANDLE:shader(kind==Pass::PostFast?"post_fast.spv":post?"post.frag.spv":glow?"traffic.frag.spv":
      kind==Pass::Road?bare?"bare_road.spv":"rt_road.spv":kind==Pass::Solid?bare?"bare_solid.spv":"rt_solid.spv":kind==Pass::Water?bare?"bare_water.spv":"rt_water.spv":kind==Pass::Control?"rt_control.spv":
      kind==Pass::SkyCopy?"skycopy.frag.spv":kind==Pass::SkyBase?"sky_base.spv":kind==Pass::Sky?"sky.spv":kind==Pass::Probe?"effect.spv":kind==Pass::RayProbe?"effect_rt.spv":kind==Pass::RaySurface?"rt.spv":"street.frag.spv");
@@ -558,7 +560,7 @@ struct Renderer {
   VkPipelineFragmentShadingRateStateCreateInfoKHR rate{VK_STRUCTURE_TYPE_PIPELINE_FRAGMENT_SHADING_RATE_STATE_CREATE_INFO_KHR};
   // Waves blur what they mirror, so the river takes one sample for four pixels.
   rate.fragmentSize={2,kind==Pass::Water?2u:1u};rate.combinerOps[0]=rate.combinerOps[1]=VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR;
-  if(pairs&&(bare||kind==Pass::Road&&withMap>1||kind==Pass::Solid&&withMap>2||kind==Pass::Water&&withMap>1))info.pNext=&rate;
+  if(pairs&&!pretend&&(bare||kind==Pass::Road&&withMap>1||kind==Pass::Solid&&withMap>2||kind==Pass::Water&&withMap>1))info.pNext=&rate;
   VkPipeline result;CK(vkCreateGraphicsPipelines(dev,pipelineCache,1,&info,nullptr,&result));
   vkDestroyShaderModule(dev,vs,nullptr);vkDestroyShaderModule(dev,fs,nullptr);return result;
  }
@@ -912,6 +914,10 @@ struct Renderer {
   if(rt)di.pNext=&ba;
   if(rt&&pairs)rq.pNext=&fsr;else if(pairs)di.pNext=&fsr;
   CK(vkCreateDevice(gpu,&di,nullptr,&dev));vkGetDeviceQueue(dev,family,0,&queue);if(pairs)setRate=(PFN_vkCmdSetFragmentShadingRateKHR)vkGetDeviceProcAddr(dev,"vkCmdSetFragmentShadingRateKHR");
+#ifdef HOST_VIEW
+  if(getenv("PAIRS")&&!pairs){pairs=pretend=true;setRate=[](VkCommandBuffer,const VkExtent2D*,const VkFragmentShadingRateCombinerOpKHR*){};} // Everything but the rates themselves.
+#endif
+
   recall(prop.vendorID,prop.deviceID);readAhead();
   const auto stored=PipelineStore::load(cachePath,{prop.vendorID,prop.deviceID,prop.pipelineCacheUUID});
   VkPipelineCacheCreateInfo pc{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};pc.initialDataSize=stored.size();pc.pInitialData=stored.data();
@@ -1312,7 +1318,7 @@ struct Renderer {
    // Before the pictures, after them, after the scene.
    uint64_t t[3]{};const int side=duelSide[slot];duelSide[slot]=-1;
    if(vkGetQueryPoolResults(dev,duelClock,slot*3,3,sizeof(t),t,sizeof(uint64_t),VK_QUERY_RESULT_64_BIT)==VK_SUCCESS)
-    choices[side>>2].add(side&3,float(((t[2]-t[side&3?0:1])&tickMask)*tickMs));
+    (side>>2==2?plain:choices[side>>2]).add(side&3,float(((t[2]-t[side&3&&side<8?0:1])&tickMask)*tickMs));
   }
   // Read the completed slot only. No query WAIT flag or new CPU fence.
   if(measure&&recorded[slot]&&sample[slot].ray==rays){
@@ -1361,6 +1367,12 @@ struct Renderer {
     // near the car, and that with fewer mirror rays. See Choice.h.
     if(const auto& c=choices[dressedCity];c.settled()){gpuMs[10]=c.cost(0);gpuMs[12]=c.cost(1);gpuMs[9]=c.cost(2);gpuMs[11]=c.cost(3);gpuMs[13]=float(c.now());}
    }
+  }
+  // Without rays the same fields carry the three ways of `plain`, and those for the
+  // parts of the scene how many thousand vertices were drawn near and far.
+  if(measure&&gpuMs[1]>0&&!(rt&&rays)&&sim.real()){
+   if(plain.settled()){gpuMs[10]=plain.cost(0);gpuMs[12]=plain.cost(1);gpuMs[9]=plain.cost(2);gpuMs[11]=-1;gpuMs[13]=float(plain.now());}
+   gpuMs[6]=drawnNear*.001f;gpuMs[7]=drawnFar*.001f;
   }
   // Sample GPU stages once a second. Frame intervals are still measured for
   // every active frame. Driver timestamp commands can disrupt tile overlap.
@@ -1952,7 +1964,10 @@ struct Renderer {
   const VkExtent2D scaled=internal;
   const float aspect=constants.lens[1],tanFov=aspect/focal;
   unsigned movingDraws=0;
-  fine.coarse=sim.real()&&!(rt&&rays)&&setRate&&lean.road&&lean.ray?260.f:0.f;
+  // 0: pairs built in, as until 1.7. 1: every pixel for itself. 2: what is far off in fours.
+  const bool tried=sim.real()&&cityMade&&!(rt&&rays)&&!preview&&!touring&&!reference&&setRate&&lean.road&&lean.ray&&still.road&&still.solid;
+  const int looks=plain.turn(tried,!paused&&!photo);
+  fine.coarse=tried&&looks==2?260.f:0.f;
   const bool refined=!preview&&!reference&&prepareFine(slot,
     {X,eyeY,Z,constants.eye[3],focal,aspect,shift},{X,Z,sa,ca,tanFov},touring,
     vertices,carStarts.data(),shown,ox,oz,dynamicStart,opaqueCount-movingCount,movingDraws);
@@ -1961,10 +1976,12 @@ struct Renderer {
     "Visibility draws=%u outside=%u hidden=%u vertices/pass",fine.count,fine.outside,fine.hidden);
   prepareHorizon(real,{X,eyeY,Z,constants.eye[3],focal,aspect,shift});
 #ifdef HOST_VIEW
+  if(getenv("STATS")&&frameNo%60==0)printf("way %d settled %d: %.2f %.2f %.2f\n",plain.now(),int(plain.settled()),plain.cost(0),plain.cost(1),plain.cost(2));
   if(getenv("STATS")){size_t near_=0,far_=0;for(unsigned i=movingDraws;i<fine.count;i++)near_+=fine.commands[i].vertexCount;for(auto& d:horizon)far_+=d.vertexCount;
    int turns=0;for(unsigned i=movingDraws+1;i<fine.count;i++)turns+=fine.families[i]!=fine.families[i-1];printf("turns %d ",turns);
    printf("drawn: fine %d, town %zu in %u, moving %u, far %zu in %zu; outside %u hidden %u\n",int(refined),near_,fine.count,opaqueCount,far_,horizon.size(),fine.outside,fine.hidden);}
 #endif
+  drawnNear=drawnFar=0;if(measure){for(unsigned i=movingDraws;i<fine.count;i++)drawnNear+=float(fine.commands[i].vertexCount);for(const auto& d:horizon)drawnFar+=float(d.vertexCount);}
   const bool splitReflection=split&&sceneTimer.reflectionTurn()&&controlPipe&&rt&&rays&&!reference;
   const bool splitSky=split&&!splitReflection;
   sample[slot].reflection=splitReflection;
@@ -1976,20 +1993,20 @@ struct Renderer {
   const int looked=choice.turn(able,(!paused||warming)&&!photo);
   if(warming){const int need=able&&!choice.settled()?choice.whole():24;warmDone=!able||choice.settled()?std::min(1000,int(frameNo)*1000/24):std::min(990,choice.gone()*1000/need);}
   note();
-  const bool contest=able&&(choice.counts()||choice.watches())&&!recorded[slot];
-  auto duelStamp=[&](unsigned i){if(contest)vkCmdWriteTimestamp(cb,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,duelClock,slot*3+i);};
-  if(contest){vkCmdResetQueryPool(cb,duelClock,slot*3,3);duelSide[slot]=int(real)*4+looked;}
-  duelStamp(0);
-  if(rt)refreshSunMap(constants.sunlight,constants.eye[0],real?view.lift:0.f,constants.eye[2],constants.eye[3],ox,oz,able&&choice.wanted(),dynamicStart,movingCount);
-  duelStamp(1);
-  const auto& other=others[looked>1];
-  const VkPipeline walls=looked>2&&others[2].solid?others[2].solid:other.solid;
   const bool sparse=real&&cityMade&&!(rt&&rays)&&!preview&&!touring&&!reference&&refined&&lean.road&&lean.solid
 #ifdef HOST_VIEW
    &&!getenv("DENSE") // To compare with the one large shader.
 #endif
    ;
-  const VkPipeline rayNow=sparse?lean.ray?lean.ray:pipe:looked?other.ray:rayPipe,roadNow=sparse?lean.road:looked?other.road:roadPipe,solidNow=sparse?lean.solid:looked?walls:solidPipe,riverNow=sparse?lean.water:looked?other.water:waterPipe;
+  const bool flat=sparse&&tried,contest=(able?choice.counts()||choice.watches():flat&&(plain.counts()||plain.watches()))&&!recorded[slot];
+  auto duelStamp=[&](unsigned i){if(contest)vkCmdWriteTimestamp(cb,VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,duelClock,slot*3+i);};
+  if(contest){vkCmdResetQueryPool(cb,duelClock,slot*3,3);duelSide[slot]=able?int(real)*4+looked:8+looks;}
+  duelStamp(0);
+  if(rt)refreshSunMap(constants.sunlight,constants.eye[0],real?view.lift:0.f,constants.eye[2],constants.eye[3],ox,oz,able&&choice.wanted(),dynamicStart,movingCount);
+  duelStamp(1);
+  const auto& other=others[looked>1];
+  const VkPipeline walls=looked>2&&others[2].solid?others[2].solid:other.solid;
+  const VkPipeline rayNow=sparse?flat&&looks?lean.ray:pipe:looked?other.ray:rayPipe,roadNow=sparse?(looks||!flat?lean:still).road:looked?other.road:roadPipe,solidNow=sparse?(looks||!flat?lean:still).solid:looked?walls:solidPipe,riverNow=sparse?(looks||!flat?lean:still).water:looked?other.water:waterPipe;
   // Benchmark A marches every pixel; everything else reads the sky dome.
   updateClouds(constants,skyTime,!preview&&!reference,real);
   const VkPipeline visibleSky=reference&&skyDirect?skyDirect:skyPipe;
@@ -2084,7 +2101,7 @@ struct Renderer {
        VkPipeline p=family==Visibility::Solid?solidNow:control?controlPipe:
                     family==Visibility::Road?roadNow:family==Visibility::Water&&riverNow?riverNow:rayNow;
        vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,p);
-       if(sparse)share(far_||family!=Visibility::Mixed?2:1,far_||family==Visibility::Water?2:1);
+       if(flat&&looks==1)share(1,1);else if(flat&&looks)share(far_||family!=Visibility::Mixed?2:1,far_||family==Visibility::Water?2:1);
        drawFine(slot,start,end);
        start=end;
       }
@@ -2093,7 +2110,7 @@ struct Renderer {
      else if(!preview)drawCity(slot,reference);
      if(real){
       if(refined&&(profile||control)&&sorted&&solidNow)vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,solidNow);
-      if(sparse)share(2,2);
+      if(flat&&looks)share(looks,looks);
       drawHorizon(0,horizonSolid);
       if(refined&&(profile||control)&&sorted&&solidNow)vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,control?controlPipe:rayNow);
       drawHorizon(horizonSolid,unsigned(horizon.size()));
@@ -2288,7 +2305,7 @@ struct Renderer {
    vkDeviceWaitIdle(dev);
    if(clocks)vkDestroyQueryPool(dev,clocks,nullptr);
    if(duelClock)vkDestroyQueryPool(dev,duelClock,nullptr);
-   for(auto q:{lean.road,lean.solid,lean.water,lean.ray})vkDestroyPipeline(dev,q,nullptr);for(auto& c:pictures)for(auto& d:c)for(auto q:{d.ray,d.road,d.solid,d.water})vkDestroyPipeline(dev,q,nullptr);
+   for(auto q:{lean.road,lean.solid,lean.water,lean.ray,still.road,still.solid,still.water})vkDestroyPipeline(dev,q,nullptr);for(auto& c:pictures)for(auto& d:c)for(auto q:{d.ray,d.road,d.solid,d.water})vkDestroyPipeline(dev,q,nullptr);
    vkDestroyFramebuffer(dev,testFb,nullptr);
    for(auto p:{spare.pipe,spare.ray,spare.road,spare.solid,spare.water,spare.control,spare.sky,spare.skyBase,spare.march})vkDestroyPipeline(dev,p,nullptr);
    for(auto p:{skyPipe,probePipe,rayProbe,baseSkyPipe})vkDestroyPipeline(dev,p,nullptr);

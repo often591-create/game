@@ -152,7 +152,9 @@ struct WorldStream {
   r.atLon=ahead_lon;r.atLat=ahead_lat;
   const Atlas::Tile at{int(Atlas::tileX(lon)),int(Atlas::tileY(lat))};Atlas::Tile want{int(Atlas::tileX(ahead_lon)),int(Atlas::tileY(ahead_lat))};
   if(std::abs(want.x-at.x)>1||std::abs(want.y-at.y)>1||!arrived(ahead_lon,ahead_lat,Radius-1)){want=at;r.atLon=lon;r.atLat=lat;}
-  const bool moved=std::abs(want.x-middle.x)>0||std::abs(want.y-middle.y)>0;
+  // At several times the speed of sound every second tile will do: making one costs most of the power there.
+  const int apart=std::hypot(vx,vz)>1500.f?1:0;
+  const bool moved=std::abs(want.x-middle.x)>apart||std::abs(want.y-middle.y)>apart;
   // Far from the middle of the frame, or out of the height a city can hold.
   const float away=std::hypot(x,z)/Real::Wide;const bool recentre=away>Far;
   const bool filled=!moved&&shownMissing>0&&arrived(Atlas::lonOf(middle.x+.5),Atlas::latOf(middle.y+.5),Radius);

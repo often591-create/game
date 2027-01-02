@@ -179,7 +179,8 @@ void updateClouds(Frame frame,float wind,bool refresh,bool city=false){
   Frame wide=seen;wide.lens[0]/=CloudPass::aboveWider;wide.lens[3]=(.154f+seen.lens[3])/CloudPass::aboveWider-.154f;
   const auto apart=[&](const Frame& a){
    const float dx=seen.eye[0]+seen.base[2]-a.eye[0]-a.base[2],dz=seen.eye[2]+seen.base[3]-a.eye[2]-a.base[3],dy=seen.eye[1]-a.eye[1];
-   return dx*dx+dz*dz+dy*dy>260.f*260.f||std::abs(std::remainder(seen.eye[3]-a.eye[3],6.2831853f))>.075f||std::abs(wide.lens[0]/a.lens[0]-1.f)>.06f||std::abs(wide.lens[3]-a.lens[3])>.08f||std::abs(std::remainder(seen.cycle[0]-a.cycle[0],24.f))>.12f||std::abs(seen.cycle[1]-a.cycle[1])>.04f;};
+   return dx*dx+dz*dz>2600.f*2600.f||dy*dy>420.f*420.f|| // The way flown since is made up for by aboveTap.
+    std::abs(std::remainder(seen.eye[3]-a.eye[3],6.2831853f))>.075f||std::abs(wide.lens[0]/a.lens[0]-1.f)>.06f||std::abs(wide.lens[3]-a.lens[3])>.08f||std::abs(std::remainder(seen.cycle[0]-a.cycle[0],24.f))>.12f||std::abs(seen.cycle[1]-a.cycle[1])>.04f;};
   if(!c.aboveReady||apart(c.aboveSeen[c.aboveShown])){side=c.aboveShown;c.aboveSeen[side]=wide;parts=CloudPass::aboveParts;c.abovePart=0;c.aboveReady=true;} // A jump: all of it at once.
   else{side=1-c.aboveShown;if(!c.abovePart)c.aboveSeen[side]=wide;part0=c.abovePart;parts=1;if(++c.abovePart==CloudPass::aboveParts){c.abovePart=0;c.aboveShown=side;}}
   const Frame& f=c.aboveSeen[c.aboveShown];
