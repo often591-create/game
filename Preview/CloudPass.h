@@ -14,7 +14,7 @@ struct CloudPass {
  VkFramebuffer target[layers+1]{};VkRenderPass pass{};VkPipeline march{},above{};
  Buf view{};
  // Matches CloudView in Clouds.glsl. origin: km and wind seconds.
- struct View {float origin[2][4],info[4],aboveFrom[4],aboveLens[4];} state{}; // From: km and wind. Lens: yaw, focal, shift, where it begins.
+ struct View {float origin[2][4],info[4],aboveFrom[4],aboveLens[4],aboveTurn[4];ND::Air air;} state{}; // From: km and wind. Lens: yaw, focal, shift, where it begins.
  // The picture from above is made a third at a time beside the one on show, a little wider than the screen.
  static constexpr uint32_t aboveParts=3,aboveStep=640;static constexpr float aboveWider=1.09f;
  Frame aboveSeen[2]{};uint32_t aboveShown=0,abovePart=0;bool aboveReady=false;
@@ -191,6 +191,8 @@ void updateClouds(Frame frame,float wind,bool refresh,bool city=false){
   s.aboveFrom[0]=(f.eye[0]+f.base[2])*.001f;s.aboveFrom[1]=f.eye[1]*.001f;s.aboveFrom[2]=(f.eye[2]+f.base[3])*.001f;s.aboveFrom[3]=f.action[2];
   s.aboveLens[0]=f.eye[3];s.aboveLens[1]=f.lens[0];s.aboveLens[2]=f.lens[3];s.aboveLens[3]=float(c.aboveShown*CloudPass::aboveStep);
  }
+ {float drift=(wind-s.aboveFrom[3])/720.f;drift-=std::floor(drift+.5f);s.aboveTurn[0]=std::sin(s.aboveLens[0]);s.aboveTurn[1]=std::cos(s.aboveLens[0]);s.aboveTurn[2]=10.f*drift;}
+ s.air=ND::Air::of(frame.cycle[0],frame.cycle[1],frame.climate[0],frame.sunlight[3],city);
  const uint32_t shown[2]={c.older,c.newer};
  for(int i=0;i<2;i++){
   const Frame& f=c.snapshot[shown[i]];

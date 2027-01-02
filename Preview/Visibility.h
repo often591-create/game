@@ -24,13 +24,17 @@ struct Visibility {
  };
  // Classes are only used after clipping. The prepass and RT acceleration
  // structures consume the same original triangles and instance offsets.
- enum Material : uint8_t { Mixed, Solid, Road, Water, Far }; // Far is added to the others.
+ // Land: ground and hills, Wall: of houses, Town: such walls beyond 700 m. Far is added to the others.
+ enum Material : uint8_t { Mixed, Land, Wall, Town, Solid, Road, Water, Far=8 };
+ static constexpr float TownFrom=700.f;
  // Where pixels may share their shading: whatever begins farther off than this, in metres. Zero: nowhere.
  float coarse=0;
  static Material material(unsigned kind){
   switch(kind){
    case 2:case 10:case 11:case 31:return Road;
    case 12:return Water;
+   case 36:case 40:return Land;
+   case 35:return Wall;
    case 4:case 5:case 7:return Mixed;
    default:return Solid;
   }
@@ -267,8 +271,8 @@ struct Visibility {
  }
  // One change of pipeline per family instead of one per tile and object.
  void sort(unsigned from){
-  std::array<unsigned,8> at;at.fill(from);
-  for(unsigned i=from;i<count;i++)for(unsigned f=families[i]+1u;f<8;f++)at[f]++;
+  std::array<unsigned,16> at;at.fill(from);
+  for(unsigned i=from;i<count;i++)for(unsigned f=families[i]+1u;f<16;f++)at[f]++;
   const auto was=commands;const auto kind=families;
   for(unsigned i=from;i<count;i++){const unsigned to=at[kind[i]]++;commands[to]=was[i];families[to]=kind[i];}
  }
@@ -286,16 +290,16 @@ struct Visibility {
    }
    const Result seen=classify(v,b.bounds,tx,tz);
    Material family=b.family;
-   if(coarse>0&&seen==Keep){
+   if((coarse>0||family==Wall)&&seen==Keep){
     const float X=std::max({b.bounds.x0+tx-v.x,v.x-b.bounds.x1-tx,0.f}),Y=std::max({b.bounds.y0-v.y,v.y-b.bounds.y1,0.f}),Z=std::max({b.bounds.z0+tz-v.z,v.z-b.bounds.z1-tz,0.f});
-    if(X*X+Y*Y+Z*Z>coarse*coarse)family=Material(family+Far);}
+    const float away=X*X+Y*Y+Z*Z;if(family==Wall&&away>TownFrom*TownFrom)family=Town;if(coarse>0&&away>coarse*coarse)family=Material(family+Far);}
    if(seen==Keep){
     if(gap&&gap<=Bridge&&count&&families[count-1]==family&&commands[count-1].firstInstance==d.firstInstance&&
        commands[count-1].firstVertex+commands[count-1].vertexCount+gap==d.firstVertex+i){
      commands[count-1].vertexCount+=gap;outside-=out;hidden-=gap-out;
     }
     gap=out=0;
-   }else if(count&&(families[count-1]&3)==b.family){gap+=b.vertices;out+=seen==Outside?b.vertices:0;}
+   }else if(count&&((families[count-1]&7)==b.family||b.family==Wall&&(families[count-1]&7)==Town)){gap+=b.vertices;out+=seen==Outside?b.vertices:0;}
    else gap=Bridge+1; // Another pipeline draws what lies between.
    if(!append(seen,d.firstVertex+i,b.vertices,d.firstInstance,family))return false;
    i+=b.vertices;

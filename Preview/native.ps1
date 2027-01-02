@@ -19,11 +19,14 @@ if($LASTEXITCODE){throw "City compute SPIR-V"}
 if($LASTEXITCODE){throw "Ray query shader"}
 & "$shader/spirv-val.exe" --target-env vulkan1.2 assets/rt.spv
 if($LASTEXITCODE){throw "SPIR-V"}
-foreach ($variant in 'sky','sky_base','cloud_march','cloud_above','effect','effect_rt','bare_road','bare_solid','bare_water','rt_road','rt_solid','rt_water','rt_control') {
+foreach ($variant in 'sky','sky_base','cloud_march','cloud_above','effect','effect_rt','bare_road','bare_solid','bare_water','bare_land','bare_wall','bare_town','rt_road','rt_solid','rt_water','rt_control') {
  [string[]]$flags = switch($variant) {
   bare_road { @('-DROAD_ONLY') }
   bare_solid { @('-DSOLID_ONLY') }
   bare_water { @('-DWATER_ONLY') }
+  bare_land { @('-DLAND_ONLY') }
+  bare_wall { @('-DWALL_ONLY') }
+  bare_town { @('-DTOWN_ONLY') }
   rt_road { @('-DROAD_ONLY','-DRAYS','--target-env=vulkan1.2') }
   rt_solid { @('-DSOLID_ONLY','-DRAYS','--target-env=vulkan1.2') }
   rt_water { @('-DWATER_ONLY','-DRAYS','--target-env=vulkan1.2') }

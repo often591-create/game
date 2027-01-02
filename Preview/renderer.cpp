@@ -33,6 +33,7 @@ using namespace ND;
 #include "GpuTiming.h"
 #include "GpuParts.h"
 #include "DomePlan.h"
+#include "Air.h"
 #include "Choice.h"
 #include "PipelineStore.h"
 #include "SessionStore.h"
@@ -439,7 +440,7 @@ struct Renderer {
   VkShaderModule result;CK(vkCreateShaderModule(dev,&info,nullptr,&result));return result;
  }
  // The surfaces, sky and clouds of the real city, made on the first visit.
- struct Dress {VkPipeline pipe{},ray{},road{},solid{},water{},control{},sky{},skyBase{},march{};} spare,pictures[2][3];
+ struct Dress {VkPipeline pipe{},ray{},road{},solid{},water{},land{},wall{},town{},control{},sky{},skyBase{},march{};} spare,pictures[2][3];
  static inline thread_local int withMap=0;static inline thread_local bool forCity=false;bool dressedCity=false,cityMade=false;
  // Two pixels side by side may share one shading result, where the chip can do
  // that. Depth and outlines stay as fine as ever. Zero: it cannot.
@@ -449,7 +450,7 @@ struct Renderer {
  // instead of the one that knows them all, and the same pairs. withMap is -1 for these.
  // still: with pairs that are built in (-2), as until 1.7. See Choice: which of them is faster the phone has to say.
  Dress lean,still,parts;
- enum class Pass { Surface, RaySurface, Road, Solid, Water, Control, Depth, Glow, Post, PostFast, Sky, SkyBase, SkyCopy, Probe, RayProbe };
+ enum class Pass { Surface, RaySurface, Road, Solid, Water, Control, Depth, Land, Wall, Town, Glow, Post, PostFast, Sky, SkyBase, SkyCopy, Probe, RayProbe };
  // Compiling one of these takes the driver up to a second on a phone, and the
  // real city needs fifteen. They are made by threads of their own: the town's
  // while the game starts, the real city's behind the first minutes of play, and
@@ -492,9 +493,15 @@ struct Renderer {
   if(partsMade==1){if(sewing>0)return false;endCuts();partsMade=2;return false;}
   if(!cityMade||!tailors.empty())return false;
   cuts.push_back({&parts.ray,Pass::Surface,-3,true,false});cuts.push_back({&parts.solid,Pass::Solid,-3,true,false});
-  cuts.push_back({&parts.road,Pass::Road,-3,true,false});cuts.push_back({&parts.water,Pass::Water,-3,true,false});
+  cuts.push_back({&parts.road,Pass::Road,-3,true,false});cuts.push_back({&parts.water,Pass::Water,-3,true,false});cutSmall(parts,-3);
   if(!depthOnly)cuts.push_back({&depthOnly,Pass::Depth,0,false,false});
   partsMade=1;startCuts(1);return false;
+ }
+ void cutSmall(Dress& d,int map){cuts.push_back({&d.land,Pass::Land,map,true,false});cuts.push_back({&d.wall,Pass::Wall,map,true,false});cuts.push_back({&d.town,Pass::Town,map,true,false});}
+ // What draws a family without rays. Where the phone could not make one, the larger shader knows it too.
+ static VkPipeline of(const Dress& d,int family,VkPipeline all){
+  switch(family){case Visibility::Land:return d.land?d.land:d.solid;case Visibility::Wall:return d.wall?d.wall:d.solid;case Visibility::Town:return d.town?d.town:d.wall?d.wall:d.solid;
+   case Visibility::Solid:return d.solid;case Visibility::Road:return d.road;case Visibility::Water:return d.water?d.water:all;default:return all;}
  }
  void cutCity(){
   cuts.push_back({&spare.pipe,Pass::Surface,0,true,false});cuts.push_back({&spare.sky,Pass::Sky,0,true,false});
@@ -503,8 +510,8 @@ struct Renderer {
   if(solidPipe)cuts.push_back({&spare.solid,Pass::Solid,0,true,false});
   if(waterPipe)cuts.push_back({&spare.water,Pass::Water,0,true,false});
   if(cloudPass.march)cuts.push_back({&spare.march,Pass::Sky,0,true,true});
-  cuts.push_back({&lean.road,Pass::Road,-1,true,false});cuts.push_back({&lean.solid,Pass::Solid,-1,true,false});cuts.push_back({&lean.water,Pass::Water,-1,true,false});
-  if(pairs){cuts.push_back({&still.road,Pass::Road,-2,true,false});cuts.push_back({&still.solid,Pass::Solid,-2,true,false});cuts.push_back({&still.water,Pass::Water,-2,true,false});}
+  cuts.push_back({&lean.road,Pass::Road,-1,true,false});cuts.push_back({&lean.solid,Pass::Solid,-1,true,false});cuts.push_back({&lean.water,Pass::Water,-1,true,false});cutSmall(lean,-1);
+  if(pairs){cuts.push_back({&still.road,Pass::Road,-2,true,false});cuts.push_back({&still.solid,Pass::Solid,-2,true,false});cuts.push_back({&still.water,Pass::Water,-2,true,false});cutSmall(still,-2);}
   if(pairs)cuts.push_back({&lean.ray,Pass::Surface,-1,true,false}); // The same as pipe, for what may share its shading.
   cutPictured(1);
  }
@@ -519,7 +526,7 @@ struct Renderer {
    try{if(controlPipe)spare.control=pipeline(Pass::Control);if(baseSkyPipe)spare.skyBase=pipeline(Pass::SkyBase);}catch(...){forCity=false;throw;}
    forCity=false;cityMade=true;
    // The characters on the shop signs lie behind the clouds' own numbers.
-   static_assert(sizeof(Signs::Glyph)==396*16&&sizeof(CloudPass::View)==80);
+   static_assert(sizeof(Signs::Glyph)==396*16&&sizeof(CloudPass::View)==240);
    VkMemoryBarrier m{VK_STRUCTURE_TYPE_MEMORY_BARRIER};m.srcAccessMask=VK_ACCESS_UNIFORM_READ_BIT;m.dstAccessMask=VK_ACCESS_TRANSFER_WRITE_BIT;
    vkCmdPipelineBarrier(cb,VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,VK_PIPELINE_STAGE_TRANSFER_BIT,0,1,&m,0,nullptr,0,nullptr);
    vkCmdUpdateBuffer(cb,cloudPass.view.b,sizeof(CloudPass::View),sizeof(Signs::Glyph),Signs::Glyph);
@@ -535,7 +542,7 @@ struct Renderer {
   const bool post=kind==Pass::Post||kind==Pass::PostFast, glow=kind==Pass::Glow, depthPass=kind==Pass::Depth;
   const bool bare=withMap<0,paced=(withMap==-1||withMap==-3)&&pairs&&setRate&&!pretend;
   VkShaderModule vs=shader(post?"post.vert.spv":"street.vert.spv"),fs=depthPass?VK_NULL_HANDLE:shader(kind==Pass::PostFast?"post_fast.spv":post?"post.frag.spv":glow?"traffic.frag.spv":
-     kind==Pass::Road?bare?"bare_road.spv":"rt_road.spv":kind==Pass::Solid?bare?"bare_solid.spv":"rt_solid.spv":kind==Pass::Water?bare?"bare_water.spv":"rt_water.spv":kind==Pass::Control?"rt_control.spv":
+     kind==Pass::Road?bare?"bare_road.spv":"rt_road.spv":kind==Pass::Solid?bare?"bare_solid.spv":"rt_solid.spv":kind==Pass::Water?bare?"bare_water.spv":"rt_water.spv":kind==Pass::Land?"bare_land.spv":kind==Pass::Wall?"bare_wall.spv":kind==Pass::Town?"bare_town.spv":kind==Pass::Control?"rt_control.spv":
      kind==Pass::SkyCopy?"skycopy.frag.spv":kind==Pass::SkyBase?"sky_base.spv":kind==Pass::Sky?"sky.spv":kind==Pass::Probe?"effect.spv":kind==Pass::RayProbe?"effect_rt.spv":kind==Pass::RaySurface?"rt.spv":"street.frag.spv");
   VkPipelineShaderStageCreateInfo stages[2]{};
   for(int j=0;j<2;j++){auto& s=stages[j];s.sType=VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;s.module=j?fs:vs;s.pName="main";s.stage=j?VK_SHADER_STAGE_FRAGMENT_BIT:VK_SHADER_STAGE_VERTEX_BIT;}
@@ -1348,7 +1355,7 @@ struct Renderer {
      // 2-10 without one kind of surface, 10-5 the whole again over it.
      const float less=timeBetween(2,10),full=timeBetween(10,5);
      if(less>0&&full>0){gpuMs[15]=full;partMs[sample[slot].part]=full-less;}
-     gpuMs[1]=-1; // Drawn twice: no time of an ordinary frame.
+     gpuMs[1]=-1;for(int i=9;i<14;i++)gpuMs[i]=-1; // Drawn twice: no time of an ordinary frame, nor of a way to draw.
     }else if(sample[slot].early){
      // Depth 2-3, sky 3-11, dynamic 11-4, world 4-5, sky copy and glows 5-7.
      // Mark 10 separates a control from its full replay on diagnostic frames.
@@ -1381,7 +1388,7 @@ struct Renderer {
      if(!baseSkyPipe)gpuMs[8]=timeBetween(5,6);
      gpuMs[13]=timeBetween(6,7);
     }
-    if(sample[slot].effect>=0)gpuMs[9+sample[slot].effect]=timeBetween(8,9);
+    if(sample[slot].effect>=0&&sample[slot].part<0)gpuMs[9+sample[slot].effect]=timeBetween(8,9);
     // From 0.64 these fields carry the measured scene: all traced, rays only
     // near the car, and that with fewer mirror rays. See Choice.h.
     if(const auto& c=choices[dressedCity];c.settled()){gpuMs[10]=c.cost(0);gpuMs[12]=c.cost(1);gpuMs[9]=c.cost(2);gpuMs[11]=c.cost(3);gpuMs[13]=float(c.now());}
@@ -2106,6 +2113,7 @@ struct Renderer {
    if(post)vkCmdDraw(cb,3,1,0,0);
    else{
     VkDeviceSize off=0;vkCmdBindVertexBuffers(cb,0,1,&town.b,&off);
+    const Dress& small=looks||!flat?lean:still;
     auto drawOpaque=[&](bool profile,bool control=false){
      if(refined)drawFine(slot,0,movingDraws);
      else vkCmdDraw(cb,opaqueCount,1,dynamicStart,0);
@@ -2117,8 +2125,8 @@ struct Renderer {
        auto family=fine.families[start];
        unsigned end=start+1;
        while(end<fine.count&&fine.families[end]==family)++end;
-       const bool far_=family>=Visibility::Far;family=Visibility::Material(family&3);
-       VkPipeline p=family==Visibility::Solid?solidNow:control?controlPipe:
+       const bool far_=family>=Visibility::Far;family=Visibility::Material(family&7);
+       VkPipeline p=sparse?of(small,family,rayNow):family>=Visibility::Land&&family<=Visibility::Solid?solidNow:control?controlPipe:
                     family==Visibility::Road?roadNow:family==Visibility::Water&&riverNow?riverNow:rayNow;
        vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,p);
        if(sparse&&!flat||flat&&looks==1)share(1,1);else if(flat&&looks)share(far_||family!=Visibility::Mixed?2:1,far_||family==Visibility::Water?2:1);
@@ -2129,11 +2137,21 @@ struct Renderer {
      else if(!preview&&touring)vkCmdDraw(cb,roadVertices,1,Stream::maxVertices,0);
      else if(!preview)drawCity(slot,reference);
      if(real){
-      if(refined&&(profile||control)&&sorted&&solidNow)vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,solidNow);
-      if(flat&&looks)share(looks,looks);else if(sparse&&!flat)share(1,1);
-      drawHorizon(0,horizonSolid);
-      if(refined&&(profile||control)&&sorted&&solidNow)vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,control?controlPipe:rayNow);
-      drawHorizon(horizonSolid,unsigned(horizon.size()));
+      const unsigned all=unsigned(horizon.size());
+      if(sparse&&(profile||control)){
+       const struct {unsigned first,end;int family;} runs[]={{0,horizonLand,Visibility::Land},{horizonLand,horizonWall,Visibility::Town},{horizonWall,horizonSolid,Visibility::Solid},{horizonSolid,all,Visibility::Water}};
+       for(const auto& r:runs)if(r.first<r.end){
+        vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,of(small,r.family,rayNow));
+        if(flat&&looks)share(looks,looks);else if(!flat)share(1,1);
+        drawHorizon(r.first,r.end);
+       }
+      }else{
+       const bool two=refined&&(profile||control)&&sorted&&solidNow;
+       if(two)vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,solidNow);
+       drawHorizon(0,horizonSolid);
+       if(two)vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,control?controlPipe:rayNow);
+       drawHorizon(horizonSolid,all);
+      }
      }
     };
     // As drawOpaque does it for what is on show, the same sharing included.
@@ -2144,13 +2162,14 @@ struct Renderer {
      bind(left==GpuParts::Cars?depthOnly:parts.ray,1,1);drawFine(slot,0,movingDraws);
      for(unsigned start=movingDraws,end;start<fine.count;start=end){
       const auto family=fine.families[start];for(end=start+1;end<fine.count&&fine.families[end]==family;)++end;
-      const bool far_=family>=Visibility::Far;const int kind=family&3;const bool solid=kind==Visibility::Solid,road=kind==Visibility::Road,river=kind==Visibility::Water;
+      const bool far_=family>=Visibility::Far;const int kind=family&7;const bool solid=kind>=Visibility::Land&&kind<=Visibility::Solid,road=kind==Visibility::Road,river=kind==Visibility::Water;
       int w=1,h=1;
       if(flat&&looks==0){w=solid||road||river?2:1;h=river?2:1;}else if(flat&&looks==2){w=far_||kind!=Visibility::Mixed?2:1;h=far_||river?2:1;}
-      bind(solid?parts.solid:road?parts.road:river?parts.water:parts.ray,w,h);drawFine(slot,start,end);
+      bind(of(parts,kind,parts.ray),w,h);drawFine(slot,start,end);
      }
-     bind(parts.solid,flat&&looks!=1?2:1,flat&&looks==2?2:1);drawHorizon(0,horizonSolid);
-     const int rest=flat&&looks==2?2:1;bind(parts.ray,rest,rest);drawHorizon(horizonSolid,unsigned(horizon.size()));
+     const int w=flat&&looks!=1?2:1,h=flat&&looks==2?2:1;
+     bind(of(parts,Visibility::Land,parts.ray),w,h);drawHorizon(0,horizonLand);bind(of(parts,Visibility::Town,parts.ray),w,h);drawHorizon(horizonLand,horizonWall);
+     bind(parts.solid,w,h);drawHorizon(horizonWall,horizonSolid);bind(parts.water,w,w);drawHorizon(horizonSolid,unsigned(horizon.size()));
      vkCmdPushConstants(cb,pl,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(Frame),&constants);
     };
     auto resume=[&](VkRenderPass next){
@@ -2350,7 +2369,7 @@ struct Renderer {
    vkDeviceWaitIdle(dev);
    if(clocks)vkDestroyQueryPool(dev,clocks,nullptr);
    if(duelClock)vkDestroyQueryPool(dev,duelClock,nullptr);
-   for(auto q:{parts.road,parts.solid,parts.water,parts.ray,lean.road,lean.solid,lean.water,lean.ray,still.road,still.solid,still.water})vkDestroyPipeline(dev,q,nullptr);for(auto& c:pictures)for(auto& d:c)for(auto q:{d.ray,d.road,d.solid,d.water})vkDestroyPipeline(dev,q,nullptr);
+   for(const Dress* d:{&lean,&still,&parts})for(auto q:{d->land,d->wall,d->town})vkDestroyPipeline(dev,q,nullptr);for(auto q:{parts.road,parts.solid,parts.water,parts.ray,lean.road,lean.solid,lean.water,lean.ray,still.road,still.solid,still.water})vkDestroyPipeline(dev,q,nullptr);for(auto& c:pictures)for(auto& d:c)for(auto q:{d.ray,d.road,d.solid,d.water})vkDestroyPipeline(dev,q,nullptr);
    vkDestroyFramebuffer(dev,testFb,nullptr);
    for(auto p:{spare.pipe,spare.ray,spare.road,spare.solid,spare.water,spare.control,spare.sky,spare.skyBase,spare.march})vkDestroyPipeline(dev,p,nullptr);
    for(auto p:{skyPipe,probePipe,rayProbe,baseSkyPipe})vkDestroyPipeline(dev,p,nullptr);

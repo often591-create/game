@@ -22,6 +22,26 @@ layout(location=1) in vec3 n;
 layout(location=2) flat in vec3 col;
 layout(location=3) flat in uint material;
 uint mat;
+// A shader for one kind of surface of the real city, a fraction of the whole: LAND_ONLY
+// the ground and the hills (36 and 40), WALL_ONLY the walls of houses (35), and
+// TOWN_ONLY those farther off than 700 m, where no window is wider than a pixel.
+#ifdef TOWN_ONLY
+#define WALL_ONLY
+const bool TOWN=true;
+#else
+const bool TOWN=false;
+#endif
+#if defined(LAND_ONLY) || defined(WALL_ONLY)
+#define CITY_ONLY
+#endif
+#ifdef LAND_ONLY
+const bool LAND=true;
+#else
+const bool LAND=false;
+#endif
+#ifdef WALL_ONLY
+#define material 35u
+#endif
 layout(location=0) out vec4 frag;
 vec3 sunDir;
 // Rain now, damp film on the ground and height of the standing water.
@@ -29,7 +49,11 @@ float soak,fill;
 float dusk,day,light,rain,overcast,evening,keyPower;
 #ifndef REAL_CITY
 #define REAL_CITY
+#ifdef CITY_ONLY
+const bool REAL=true;
+#else
 layout(constant_id=2) const bool REAL=false;
+#endif
 #endif
 // To learn what each kind of surface costs: the frame is drawn once more with one of
 // them left blank (GpuParts.h). params.x says which. Off: none of this is compiled.
@@ -53,6 +77,9 @@ float fb(vec2 p){
  vec2 u=fract(p);u=u*u*(3.-2.*u);p=floor(p);
  return mix(mix(noise(p),noise(p+vec2(1,0)),u.x),mix(noise(p+vec2(0,1)),noise(p+1.),u.x),u.y);
 }
+// The same where a pixel covers `cells` of its lattice: finer than that there is only
+// the average, which neither flickers nor has to be worked out.
+float fbAt(vec2 p,float cells){return cells>1.6?.5:mix(fb(p),.5,smoothstep(.8,1.6,cells));}
 // Slope of value noise, for waves.
 vec2 slope(vec2 p){
  vec2 f=fract(p),u=f*f*(3.-2.*f),du=6.*f*(1.-f);p=floor(p);
@@ -73,9 +100,9 @@ vec3 crag(vec2 p,float fine){
 // meadow, mountain woods. The fraction of the code is the cover of snow; what is
 // steep is rock and keeps none.
 vec3 natural(float code,float up,vec2 p){
- float kind=floor(code),snow=(code-kind-.02)/.93,a=fb(p*.021),b_=fb(p*.13+5.),steep=1.-smoothstep(.72,.90,up+.10*(b_-.5));
+ float kind=floor(code),snow=(code-kind-.02)/.93;
  vec3 g;
- if(kind>7.5)return mix(vec3(.170,.175,.185),vec3(.195,.200,.207),smoothstep(8.2,8.4,code))*(.94+.12*b_); // Darker than the town around it, or it is lost there and seems to end.
+ if(kind>7.5)return mix(vec3(.170,.175,.185),vec3(.195,.200,.207),smoothstep(8.2,8.4,code))*(.94+.12*fb(p*.13+5.)); // Darker than the town around it, or it is lost there and seems to end.
  if(kind>6.5)return mix(vec3(.235,.345,.365),vec3(.175,.285,.280),smoothstep(300.,1600.,pc.eye.y));
  if(kind>5.5){
   // Land from many miles off: fields and woods, and where a town lies (the
@@ -94,6 +121,7 @@ vec3 natural(float code,float up,vec2 p){
   field=mix(field,roof*(.8+.3*r),step(.93,noise(floor(p/130.)+5.))*.8*step(6.007,code)); // A village; where one drives (6.005) they are real.
   return mix(field,built,smoothstep(.25,.75,town+.9*(fb(p*.0031)-.5)*(1.-town)));
  }
+ float a=fb(p*.021),b_=fb(p*.13+5.),steep=1.-smoothstep(.72,.90,up+.10*(b_-.5));
  if(kind<1.5)g=mix(vec3(.70,.560,.380),vec3(.60,.455,.295),.6*a+.4*b_);
  else if(kind<2.5)g=mix(vec3(.430,.405,.225),vec3(.310,.355,.175),smoothstep(.25,.75,.65*a+.35*b_));
  else if(kind<3.5)g=mix(vec3(.62,.655,.71),vec3(.44,.40,.32),smoothstep(.66,.80,.55*b_+.45*fb(p*.6)));
@@ -106,6 +134,7 @@ vec3 natural(float code,float up,vec2 p){
 }
 // Which spots dry first: crests and wheel tracks early, the gutter last.
 float dampness(vec2 p,float track,float gutter){
+ if(soak*1.36-.17<=.20*track-.30*gutter-.03)return 0.; // Dry everywhere.
  float order=.12+.52*fb(p*.23+4.)+.24*fb(p*1.7)+.20*track-.30*gutter;
  return smoothstep(order-.15,order+.15,soak*1.36-.17);
 }
@@ -147,6 +176,14 @@ const float airAt[9]=float[9](-.20,-.13,-.07,-.01,.05,.13,.25,.45,.90);
 // The sun's real height, also below the horizon when the moon is the light.
 float sunY,night;vec3 trueSun;
 int airStep;float airMix;vec3 now_airSide,now_airWarm,now_airDome,now_airBeam;
+layout(constant_id=1) const bool CLOUD_DOME=false;
+layout(set=0,binding=10,std140) uniform CloudView{vec4 origin[2];vec4 info;vec4 aboveFrom;vec4 aboveLens;vec4 aboveTurn;vec4 air[9];uvec4 glyph[396];} cloudView;
+#define AIR_THERE (CLOUD_DOME&&REAL)
+#define AIR_AT(i) cloudView.air[i].rgb
+// The shaders of the real city without rays read all of it: the same for every pixel, see Air.h.
+#if !defined(RAYS) && !defined(SKY_ONLY) && !defined(EFFECT_PROBE)
+#define AIR_READ
+#endif
 void readAir(){
  float turn=(pc.cycle.x-6.)*.26179939,a=sin(turn);
  trueSun=normalize(vec3(cos(turn),a*.86+.132,-.49*abs(a)));
@@ -158,6 +195,9 @@ void readAir(){
 }
 #define AIR(t) now_##t
 vec3 haze(float toward){
+#ifdef AIR_READ
+ if(AIR_THERE)return AIR_AT(5)+AIR_AT(6)*toward;
+#endif
  vec3 air=AIR(airSide)*(1.-.35*night)+vec3(.034,.075,.157)*night;
  // Millions of lamps in the river mist.
  if(REAL)air+=vec3(.105,.066,.030)*night;
@@ -168,11 +208,17 @@ vec3 haze(float toward){
 // Surfaces are lit in linear light and mapped to the display once at the end.
 // Albedo, sky and reflection colours are display values, so square them first.
 vec3 sunLight(){
+#ifdef AIR_READ
+ if(AIR_THERE)return AIR_AT(7);
+#endif
  vec3 c=mix(AIR(airBeam),vec3(1.),.10)*mix(2.6,3.05,day)*dusk;
  if(pc.sunlight.w<0.)c=vec3(.052,.082,.155);
  return c*keyPower*(1.-.9*overcast);
 }
 vec3 skyLight(){
+#ifdef AIR_READ
+ if(AIR_THERE)return AIR_AT(8);
+#endif
  vec3 dome=AIR(airDome);
  vec3 c=dome*mix(.66,1.34,day)*smoothstep(-.20,.02,sunY)+vec3(.029,.044,.088)*night;
  return mix(c,vec3(dot(c,vec3(.3,.5,.2)))*vec3(1.07,1.11,1.16),overcast*.75);
@@ -277,7 +323,7 @@ vec3 store(vec2 wall,vec3 ray,float seed,float width,out float open){
  int trade=int(fract(id*17.3+id2*5.1)*5.999);
  float hour=pc.cycle.x;
  open=trade==2?1.:smoothstep(7.,9.,hour+id)*(1.-smoothstep(22.3,23.3,hour+id));
- float sharp=1.-smoothstep(.03,.10,width),near=1.-smoothstep(.10,.42,width),w=.012+width*.7;
+ float sharp=TOWN?0.:1.-smoothstep(.03,.10,width),near=TOWN?0.:1.-smoothstep(.10,.42,width),w=.012+width*.7;
  // Walls, floor or ceiling, whichever the ray meets first.
  vec3 at=vec3(x,clamp(wall.y,.02,size.y-.02),0.),inv=1./max(abs(ray),vec3(1e-4));
  vec3 span=vec3(ray.x>0.?size.x-at.x:at.x,ray.y>0.?size.y-at.y:at.y,size.z)*inv;
@@ -332,7 +378,7 @@ vec3 store(vec2 wall,vec3 ray,float seed,float width,out float open){
  // Light reaches deep corners less, and the ceiling line brightens the top.
  c*=tone*(.62+.38*smoothstep(size.z*1.15,.6,q.z));
  // Two rows of things stand in the room. Each is a flat cut-out at its depth.
- for(int row=1;row>=0;row--){
+ if(!TOWN)for(int row=1;row>=0;row--){
   float depth=row==0?.95:2.7,k=depth*inv.z;
   if(k>t)continue;
   vec2 m=at.xy+ray.xy*k;
@@ -430,7 +476,7 @@ vec3 pane(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
  vec2 uv=shop?wall/vec2(3.4,4.4):wall/vec2(curtain?1.62:2.7,3.3);
  vec2 tile=floor(uv),q=fract(uv);
  float width=d*.0016/max(.12,abs(dot(v,normal)));
- float fine=1.-smoothstep(.26,1.05,width);
+ float fine=TOWN?0.:1.-smoothstep(.26,1.05,width);
  vec2 frame=shop?vec2(.022,.10):curtain?vec2(.045,.17):vec2(.2,.25);
  vec2 soft=vec2(.012)+width*vec2(.62,.31);
  vec2 open=smoothstep(frame-soft,frame+soft,q)*(1.-smoothstep(1.-frame-soft,1.-frame+soft,q));
@@ -601,6 +647,7 @@ vec3 glimpse(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,vec2 px,float points){
 }
 vec3 tower(vec3 p,vec3 normal,vec3 c,vec3 v,vec3 lit,float d){
  float turn=max(.10,abs(dot(v,normal)));vec2 px=vec2(d*.00125/turn,d*.00125);
+ if(TOWN)return glimpse(p,normal,c,v,lit,px,1.);
  float fine=1.-smoothstep(.46,1.05,px.x*.8+px.y*.5);
  vec3 far_=fine<1.?glimpse(p,normal,c,v,lit,px,1.):vec3(0.);
  if(fine<=0.)return far_;
@@ -920,6 +967,9 @@ void main(){
 #ifdef WATER_ONLY
  mat=12u;
 #endif
+#ifdef WALL_ONLY
+ mat=35u;
+#endif
  light=pc.climate.x;
  rain=mod(pc.climate.y,256.)/255.;soak=mod(floor(pc.climate.y/256.),256.)/255.;fill=floor(pc.climate.y/65536.)/255.;
  dusk=smoothstep(0.,.36,light);day=smoothstep(.39,.91,light);
@@ -927,6 +977,9 @@ void main(){
  keyPower=abs(pc.sunlight.w);
  overcast=pc.cycle.y;
  evening=smoothstep(10.,16.,pc.cycle.x);
+#ifdef AIR_READ
+ if(AIR_THERE){trueSun=cloudView.air[0].xyz;sunY=trueSun.y;night=cloudView.air[0].w;now_airSide=AIR_AT(1);now_airWarm=AIR_AT(2);now_airDome=AIR_AT(3);now_airBeam=AIR_AT(4);}else
+#endif
  readAir();
 #ifdef EFFECT_PROBE
  {
@@ -968,6 +1021,7 @@ void main(){
  const bool wide=REAL;
 #ifndef RAYS
  // Garage and the full-screen sky draw always use the non-ray pipeline.
+#ifndef CITY_ONLY
 #ifdef SKY_ONLY
  {
 #else
@@ -1000,13 +1054,14 @@ void main(){
   return;
  }
 #endif
+#endif
  vec3 world=worldAt(pos);
  vec2 dir=vec2(sin(pc.climate.z),cos(pc.climate.z));
  vec2 rel=pos.xz-pc.action.xy;
  vec2 car=vec2(dot(rel,vec2(dir.y,-dir.x)),dot(rel,dir)),under_=car;
  // Another level of the real city: nothing of the car reaches it.
- bool real=REAL&&(mat==31u||mat==35u||mat==36u||mat==40u);
- const bool ridge=REAL&&mat==40u;const float code=REAL&&(mat==36u||ridge)?n.z:0.;
+ bool real=REAL&&(LAND||mat==31u||mat==35u||mat==36u||mat==40u);
+ const bool ridge=REAL&&mat==40u;const float code=REAL&&(LAND||mat==36u||ridge)?n.z:0.;
  float base_=0.;
  if(REAL&&mat==35u){base_=n.y*1024.-64.;flank_=length(n.xz)<.75;wallDir=normalize(vec2(n.z,-n.x));world.y-=base_;}
  if(mat==36u||ridge)world.y=.1;if(ridge)mat=0u;
@@ -1015,7 +1070,7 @@ void main(){
  float sun=pow(max(dot(v,sunDir),0.),24.)*(1.-overcast*.8)*keyPower;
 #if defined(ROAD_ONLY)
  const bool road=true;
-#elif defined(SOLID_ONLY) || defined(WATER_ONLY)
+#elif defined(SOLID_ONLY) || defined(WATER_ONLY) || defined(CITY_ONLY)
  const bool road=false;
 #else
  bool road=mat==2u||mat==10u||mat==11u||mat==31u;
@@ -1054,7 +1109,7 @@ void main(){
   return;
  }
  vec3 N=road||mat==12u?vec3(0,1,0):REAL&&mat==37u?normalize(cross(dFdx(pos),dFdy(pos))):normalize(real&&mat==1u?vec3(n.x,0.,n.z):n);
- const bool soil=REAL&&(material==36u||ridge);
+ const bool soil=REAL&&(LAND||material==36u||ridge);
  if(soil){N=normalize(cross(dFdx(pos),dFdy(pos)));N*=N.y<0.?-1.:1.;}
  // Streets that climb: the true slope of the asphalt.
  const bool sloped=road&&real;vault_=sloped&&n.z>900.;const float laid=n.z-(vault_?1000.:0.);
@@ -1063,7 +1118,7 @@ void main(){
  float open_=0.;
  if(code>=1.){
   if(ridge)N=code>=7.?vec3(0.,1.,0.):normalize(vec3(-n.x,1.,-n.y));
-  float edge=n.x,kind=floor(code);if(!coarse)edge+=.55*(fb(world.xz*.42)-.5);if(!rougher)edge+=.22*(fb(world.xz*2.3)-.5);
+  float edge=n.x,kind=floor(code);if(!coarse&&!ridge)edge+=.55*(fb(world.xz*.42)-.5);if(!rougher&&!ridge)edge+=.22*(fb(world.xz*2.3)-.5);
   open_=ridge?1.:smoothstep(.36,.52,edge);if(!ridge)open_*=1.-shore_;
   tint_=mix(tint_,natural(code,N.y,world.xz),open_);
   if(kind==3.){float lies=smoothstep(.34,.60,.5*fb(world.xz*.19)+.5*fb(world.xz*.9)+.12);tint_=mix(tint_,vec3(.62,.655,.71),lies*(1.-open_));open_=max(open_,lies);
@@ -1076,6 +1131,9 @@ void main(){
    N=normalize(N+near_*open_*.16*s*vec3(.95,0.,.31));
   }else if(!ridge&&near_>0.&&kind!=1.){vec2 g=slope(world.xz*1.7)*.10+slope(world.xz*6.1)*.05;N=normalize(N+near_*open_*vec3(-g.x,0.,-g.y));}
  }
+#ifdef LAND_ONLY
+ mat=0u; // From here on the compiler knows, and leaves out the rest.
+#endif
  vec3 c=tint_,ray=reflect(v,N);
  float highlight=max(dot(sunDir,N),0.);
 #if !defined(ROAD_ONLY)
@@ -1143,7 +1201,7 @@ void main(){
  // alpha for the reflection pass. 1 is reserved for sky and exclusions.
  // Resolve each reflection once. Share one inlined ray traversal and one sky
  // integrator across road, bodywork and water. Keep every material's origin bias.
-#if defined(ROAD_ONLY) || defined(SOLID_ONLY)
+#if defined(ROAD_ONLY) || defined(SOLID_ONLY) || defined(CITY_ONLY)
  const bool paint=false,water=false,sea=false;
 #elif defined(WATER_ONLY)
  const bool paint=false,water=true;bool sea=wide||pos.y<-.0245;
@@ -1275,7 +1333,7 @@ void main(){
  // Lamp light on whatever stands beside the road: from above, warm, fading
  // above the lantern. Cars pass one pool of light after another.
  // The flat roof of a house, far above the street lamps.
- bool loft=REAL&&material==38u,crown=loft&&N.y>.99;
+ bool loft=REAL&&!LAND&&material==38u,crown=loft&&N.y>.99;
  if(!road&&street>0.&&(mat<20u||mat>30u)&&mat!=3u){
   float along=soil||water?11.:abs(mod(world.z+world.x,31.25)-15.625);
   float below=wide&&!real?.9:1.-smoothstep(7.2,9.,world.y);
@@ -1535,7 +1593,7 @@ void main(){
    alb*=.62+.68*rock;
    if(mat==16u&&c.g>c.r*1.02&&c.g>c.b*1.1){
     // Turf: worn and lush areas, tufts nearby; olive in the mountains.
-    float worn=fb(uv*.055)*.6+fb(uv*.31)*.4,nearby=1.-smoothstep(18.,75.,d),tuft=fb(uv*3.7),blade=fb(uv*vec2(17.,13.));
+    float worn=fb(uv*.055)*.6+fb(uv*.31)*.4,nearby=1.-smoothstep(18.,75.,d),tuft=fbAt(uv*3.7,cover_*3.7),blade=nearby>0.?fb(uv*vec2(17.,13.)):.5;
     float teal=smoothstep(.62,.80,c.b/c.g);
     alb*=mix(vec3(1.22,1.10,.80),vec3(.80,.90,.84),worn)*mix(vec3(1.),vec3(1.75,1.0,.50),teal);
     alb*=1.+.42*(tuft-.5)+nearby*(.85*(blade-.5)+.25*(tuft-.5));
@@ -1570,7 +1628,7 @@ void main(){
    alb*=1.+detail*(.10*cos(roof.x*6.283)-.40*(1.-smoothstep(.0,.16,course))+.30*(noise(floor(roof))-.5));
   }else if(abs(N.y)<.1){
    float stain=fb(facade*vec2(.55,.12)+3.);
-   alb*=1.+.34*(stain-.5)+close*(.16*(fb(facade*2.3)-.5)+.10*(noise(floor(facade*31.))-.5));
+   alb*=1.+.34*(stain-.5)+(close>0.?close*(.16*(fb(facade*2.3)-.5)+.10*(noise(floor(facade*31.))-.5)):0.);
    ao=mix(.50,1.,smoothstep(-.05,2.4,world.y));
    if(distance(col,vec3(.204,.282,.333))<.047)alb*=1.+.35*step(.78,fract(world.y*6.))*close;
   }else if(open_>.5){
@@ -1590,7 +1648,7 @@ void main(){
    // Sand glitters and snow sparkles; stalks and stones break up the rest.
    float close_=1.-smoothstep(14.,60.,d),grit=noise(floor(world.xz*37.));bool white=code<6.&&min(c.r,min(c.g,c.b))>.55;
    if(close_>0.)alb*=1.+close_*((white?.06:.34)*(grit-.5)+(white?.05:.30)*(fb(world.xz*4.1)-.5));
-   if(code>=4.&&code<6.&&N.y<.90&&!white){vec3 k=crag(vec2(dot(world.xz,normalize(vec2(-N.z,N.x)+1e-4)),pos.y),1.-smoothstep(40.,160.,d));alb*=mix(1.,.45+1.05*k.z,1.-smoothstep(.76,.90,N.y));}
+   if(code>=4.&&code<6.&&N.y<.90&&!white&&cover_<24.){vec3 k=crag(vec2(dot(world.xz,normalize(vec2(-N.z,N.x)+1e-4)),pos.y),1.-smoothstep(40.,160.,d));alb*=mix(1.,.45+1.05*k.z,1.-smoothstep(.76,.90,N.y));}
    if(white)emit+=close_*step(.985,noise(floor(world.xz*61.)+floor(v.xz*9.)))*.35*sunE*facing;
   }else if(crown&&min(col.r,min(col.g,col.b))<.70){
    // A flat roof: sheets of bitumen with lapped seams, worn, patched and
@@ -1607,12 +1665,12 @@ void main(){
    alb*=1.-.42*far_*max(smoothstep(5.2-jw*1.6,5.2-jw*.5,g.x),smoothstep(5.2-jw*1.6,5.2-jw*.5,g.y));
    extra+=alb*vec3(1.,.82,.66)*.11*lamps*(.6+.8*fb(world.xz*.05));
   }else if(N.y>.9&&world.y<1.8||real&&N.y>.55){
-   float patchy=fb(world.xz*.055)*.6+fb(world.xz*.31)*.4;
+   float patchy=fbAt(world.xz*.055,cover_*.055)*.6+fbAt(world.xz*.31,cover_*.31)*.4;
    if(plant){
     // Turf: worn and lush areas, then tufts that lean with the wind.
     float sway=.35*sin(pc.action.z*(6.283185307*151./720.)+world.z*.35+world.x*.21);
-    float tuft=fb(world.xz*3.7+sway*.2),blade=fb(world.xz*vec2(17.,13.)+sway);
     float nearby=1.-smoothstep(18.,75.,d);
+    float tuft=fbAt(world.xz*3.7+sway*.2,cover_*3.7),blade=nearby>0.?fb(world.xz*vec2(17.,13.)+sway):.5;
     alb*=mix(vec3(1.34,1.16,.72),vec3(.72,.86,.80),patchy);
     alb*=.88+.42*(tuft-.5)+nearby*(.95*(blade-.5)+.25*(tuft-.5));
     alb*=.92; // Mountain turf is olive, not teal.

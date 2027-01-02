@@ -13,8 +13,22 @@ struct Skyline {
  int CX=0,CZ=0; // The middle: the cell all vertices are relative to.
  // One piece of a cell: its ground, or the towers of a quarter of it, with the
  // box around it in metres from the corner of the cell.
- struct Cell {int x,z;uint32_t first,count;float x0,y0,z0,x1,y1,z1;bool air=false;}; // air: only worth drawing from above the roofs.
+ struct Cell {int x,z;uint32_t first,count;float x0,y0,z0,x1,y1,z1;bool air=false;int family=0;}; // air: only worth drawing from above the roofs. family: 0 land, 1 walls, 2 all else, each with a shader of its own.
  std::vector<V> verts;std::vector<Cell> cells;uint32_t water=0;
+ // Everything as one shader after the other wants it: first all the land, then all
+ // walls, then the rest, each in the order of the cells, and all water to the river.
+ void sortOut(std::vector<V>& river){
+  auto family=[](const V& v){const uint32_t k=v.kind&0xffu;return k==12?3:k==36||k==40?0:k==35?1:2;};
+  std::vector<V> out;out.reserve(verts.size());std::vector<Cell> split;split.reserve(cells.size()*3/2);
+  for(int f=0;f<3;f++)for(const auto& c:cells){
+   Cell q{c.x,c.z,uint32_t(out.size()),0,1e9f,1e9f,1e9f,-1e9f,-1e9f,-1e9f,c.air,f};const float sx=(CX-c.x)*Stream::width,sz=(CZ-c.z)*Stream::width;
+   for(uint32_t i=c.first;i<c.first+c.count;i+=3)if(family(verts[i])==f)for(uint32_t k=i;k<i+3;k++){
+    const V& v=verts[k];out.push_back(v);q.x0=std::min(q.x0,v.x+sx);q.x1=std::max(q.x1,v.x+sx);q.y0=std::min(q.y0,v.y);q.y1=std::max(q.y1,v.y);q.z0=std::min(q.z0,v.z+sz);q.z1=std::max(q.z1,v.z+sz);}
+   q.count=uint32_t(out.size())-q.first;if(q.count)split.push_back(q);
+  }
+  for(size_t i=0;i+2<verts.size();i+=3)if(family(verts[i])==3)river.insert(river.end(),verts.begin()+std::ptrdiff_t(i),verts.begin()+std::ptrdiff_t(i)+3);
+  verts.swap(out);cells.swap(split);
+ }
  static void tower(Painter& p,float x,float z,float w,float l,float turn,float base,float front,float top,uint32_t rgb,uint32_t light,uint32_t roof=0x5d6064){
   const float s=std::sin(turn),k=std::cos(turn),ny=(front+64.f)/1024.f;
   auto at=[&](int i,float y){const float a=(i==0||i==3?-w:w),b=(i<2?-l:l);return P3{x+a*k+b*s,y,z-a*s+b*k};};
@@ -310,6 +324,7 @@ uint32_t begun=uint32_t(verts.size());
     }
    }
   }
+  sortOut(river);
   water=uint32_t(verts.size());verts.insert(verts.end(),river.begin(),river.end());
  }
 };

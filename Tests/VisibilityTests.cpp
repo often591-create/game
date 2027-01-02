@@ -111,7 +111,7 @@ int main(){
       bool road=m==2||m==10||m==11;
       bool reflective=road||m==4||m==5||m==7||m==12;
       assert((q.families[j]==Vis::Road)==road);
-      assert((q.families[j]==Vis::Solid)==!reflective);
+      assert((q.families[j]>=Vis::Land&&q.families[j]<=Vis::Solid)==!reflective);
      }
      found=true;break;
     }

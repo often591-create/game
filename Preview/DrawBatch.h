@@ -172,15 +172,16 @@ bool prepareFine(unsigned slot,const Visibility::View& view,DrawPlan::Camera cam
  return true;
 }
 // Cells of the skyline wherever no detailed tile stands.
-std::vector<DrawPlan::Command> horizon;unsigned horizonSolid=0;
+std::vector<DrawPlan::Command> horizon;unsigned horizonLand=0,horizonWall=0,horizonSolid=0;
 void prepareHorizon(bool real,const Visibility::View& view){
- horizon.clear();horizonSolid=0;if(!real||!distantReady)return;
+ horizon.clear();horizonLand=horizonWall=horizonSolid=0;if(!real||!distantReady)return;
  const auto& far=Real::skyline();const int lx=cache.live.x,lz=cache.live.z,cx=far.CX-lx,cz=far.CZ-lz;
  const uint32_t shift=(uint32_t(cx)&255u)|((uint32_t(cz)&255u)<<8);
- unsigned gap=0;
+ unsigned gap=0;int family=0;
  // Streets and town beyond the detailed tiles are hidden from the ground.
  const bool aloft=view.y-Real::city().terrain(sim.x,sim.z)>25.f;
  for(const auto& c:far.cells){
+  for(;family<c.family;family++){(family?horizonWall:horizonLand)=unsigned(horizon.size());gap=1u<<20;} // They come sorted.
   if(c.air&&!aloft){gap=1u<<20;continue;}
   if(!c.count||(std::abs(c.x-lx)<=4&&std::abs(c.z-lz)<=4)){gap=1u<<20;continue;}
   const float x=(c.x-lx)*Stream::width,z=(c.z-lz)*Stream::width;
@@ -190,6 +191,7 @@ void prepareHorizon(bool real,const Visibility::View& view){
   else horizon.push_back({c.count,1,first,shift});
   gap=0;
  }
+ for(;family<2;family++)(family?horizonWall:horizonLand)=unsigned(horizon.size());
  horizonSolid=unsigned(horizon.size());
  horizon.push_back({uint32_t(far.verts.size())-far.water,1,Stream::maxVertices+far.water,shift});
 }

@@ -735,8 +735,8 @@ inline void mesh(const Stream::TileRef& ref,std::vector<V>& out){
    }
   }
   if(low<1.f)p.quad({p.ox,0,p.oz},{p.ox,0,p.oz+250},{p.ox+250,0,p.oz+250},{p.ox+250,0,p.oz},0x3f6b62,12);
-  auto family=[](uint32_t k){k&=0xffu;return k==31||k==2||k==10||k==11?2:k==4||k==5||k==7?1:k==12?3:0;}; // As in Visibility::material.
-  std::vector<V> kept;kept.reserve(out.size());for(int f=0;f<4;f++)for(size_t i=0;i+2<out.size();i+=3)if(family(out[i].kind)==f)kept.insert(kept.end(),out.begin()+i,out.begin()+i+3);
+  auto family=[](uint32_t k){k&=0xffu;return k==36||k==40?0:k==35?1:k==31||k==2||k==10||k==11?4:k==4||k==5||k==7?3:k==12?5:2;}; // As in Visibility::material.
+  std::vector<V> kept;kept.reserve(out.size());for(int f=0;f<6;f++)for(size_t i=0;i+2<out.size();i+=3)if(family(out[i].kind)==f)kept.insert(kept.end(),out.begin()+i,out.begin()+i+3);
   out.swap(kept);return;
  }
  const Share& share=sharedOut(c);
@@ -765,9 +765,9 @@ std::vector<Tree> trees;
  // asphalt, kerbs, lamps and water; drawn as they come, every few triangles
  // would switch the state of the GPU, which costs far more than they do.
  {
-  auto family=[](uint32_t k){k&=0xffu;return k==31||k==2||k==10||k==11?2:k==4||k==5||k==7?1:k==12?3:0;}; // As in Visibility::material.
+  auto family=[](uint32_t k){k&=0xffu;return k==36||k==40?0:k==35?1:k==31||k==2||k==10||k==11?4:k==4||k==5||k==7?3:k==12?5:2;}; // As in Visibility::material.
   out.clear();out.reserve(kept.size());
-  for(int f=0;f<4;f++)for(size_t i=0;i+2<kept.size();i+=3)if(family(kept[i].kind)==f)out.insert(out.end(),kept.begin()+i,kept.begin()+i+3);
+  for(int f=0;f<6;f++)for(size_t i=0;i+2<kept.size();i+=3)if(family(kept[i].kind)==f)out.insert(out.end(),kept.begin()+i,kept.begin()+i+3);
   kept.swap(out);out.clear();
  }
  std::vector<Tree> woods_;woods(c,ref,ref.lod?woods_:trees);
