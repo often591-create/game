@@ -142,6 +142,8 @@ int main(int c,char**v){ // assets outprefix w h rt[0/1] extrakeys scenes...
    if(getenv("PUT")&&i==6){float a,b,d=0,v=0,y=-1e9f;sscanf(getenv("PUT"),"%f,%f,%f,%f,%f",&a,&b,&d,&v,&y);auto&g=R->sim;g.sx=a;g.sz=b;g.x=a;g.z=b;g.heading=g.angle=d;g.body.u=g.speed=v;g.loose=true;if(y<-1e8f&&g.real())y=ND::Real::city().ground(a,b,g.alt+1.f).y;if(y>-1e8f){g.alt=y;g.fall=0;g.airborne=false;}}
    // HIGH=metres: fly there, for looking down from a height.
    if(getenv("HIGH")&&i>6){auto&g=R->sim;g.alt=atof(getenv("HIGH"));g.fall=0;g.airborne=true;}
+   // DASH=metres: as far along in every frame, faster than anything drives. Turns round at the edge of 6 km.
+   if(getenv("DASH")&&i>30){static float way=atof(getenv("DASH"));auto&g=R->sim;g.sx+=way;g.x=float(g.sx);if(std::abs(g.x)>6000&&g.x*way>0)way=-way;}
    if(getenv("ALT")&&i%10==0)printf("i %d alt %.2f sink %.2f air %d wet %d u %.1f\n",i,R->sim.alt,R->sim.sinking,R->sim.airborne,R->sim.soaked,R->sim.body.u);
    if(getenv("WALL")&&i==8){auto&g=R->sim;float v=20,away=12;sscanf(getenv("WALL"),"%f,%f",&v,&away);ND::Game::Face best;float far=1e9f;for(int k=0;k<120;k++){ND::Game::Face q;const float a=k*.05236f,d=g.reachTo(g.x,(g.real()?g.alt:0.f)+1.2f,g.z,std::sin(a),std::cos(a),120.f,&q);if(q.any&&q.high>(g.real()?g.alt:0.f)+3&&q.left+q.right>5&&d>5&&d<far){far=d;best=q;}}
     if(best.any){const float s=(best.right-best.left)*.5f*.6f;g.x=float(g.sx=best.x+best.nz*s+best.nx*away);g.z=float(g.sz=best.z-best.nx*s+best.nz*away);g.heading=g.angle=std::atan2(-best.nx,-best.nz);if(g.real())g.alt=ND::Real::city().ground(g.x,g.z,g.alt,8).y;g.body.u=v;g.body.w=g.body.r=0;g.speed=v;g.loose=true;printf("wall %.1f m, face %.1f+%.1f high %.1f\n",far,best.left,best.right,best.high);}else puts("no wall");}

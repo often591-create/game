@@ -299,20 +299,24 @@ struct Renderer {
   scratchAddress=(addr(scratch)+align-1)&~(align-1);
  }
  // The skyline shares the vertices of the tour, which never runs beside it.
- void loadSkyline(){
+ template<class Sync> void loadSkyline(Sync&& syncPrevious){
   auto& far=Real::skyline();
   // The first one is made here, the next ones by a worker, see followSkyline.
   if(skylineWork.valid()&&!skylineNext)skylineWork.get();
-  if(skylineNext){std::swap(far,Real::skyline(1));skylineNext=false;}
+  if(skylineNext){
+   std::swap(far,Real::skyline(1));skylineNext=false;
+   if(skylineLaid){if(far.verts.size()>maxRoad)throw std::runtime_error("Skyline capacity");horizonAt=skylineLaid;roadVertices=0;roadPart=-1;distantReady=true;distantCount=0;skylineSince=frameNo;return;} // It lies there already.
+  }
   else if(far.verts.empty()||std::max(std::abs(far.CX-cache.live.x),std::abs(far.CZ-cache.live.z))>12)far.build(Real::city(),130000,cache.live.x,cache.live.z);
   if(far.verts.size()>maxRoad)throw std::runtime_error("Skyline capacity");
-  memcpy((V*)town.ptr+Stream::maxVertices,far.verts.data(),far.verts.size()*sizeof(V));
+  syncPrevious();
+  memcpy((V*)town.ptr+Stream::maxVertices,far.verts.data(),far.verts.size()*sizeof(V));horizonAt=Stream::maxVertices;skylineSince=frameNo;
   roadVertices=0;roadPart=-1;distantReady=true;distantCount=0;
  }
- std::future<void> skylineWork;bool skylineNext=false;
+ std::future<void> skylineWork;bool skylineNext=false;uint32_t skylineLaid=0;uint64_t skylineSince=0; // Laid: where the worker has put it, zero: nowhere yet.
  // Two kilometres on, the horizon is made anew around the car. True when a new
  // one waits to be shown.
- bool followSkyline(){
+ bool followSkyline(float vx,float vz){
   if(skylineNext)return false;
   if(skylineWork.valid()){
    if(skylineWork.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return false;
@@ -320,12 +324,17 @@ struct Renderer {
   }
   const auto& far=Real::skyline();const int x=cache.live.x,z=cache.live.z;
   if(!farStale&&std::max(std::abs(far.CX-x),std::abs(far.CZ-z))<=8)return false;
+  if(frameNo-skylineSince<4)return false; // The place it goes to may still be drawn from.
   farStale=false;
-  skylineWork=std::async(std::launch::async,[x,z]{
+  // Around where one will be, or it is out of date as soon as it is done.
+  const int ax=x+int(std::clamp(vx*4.f/Stream::width,-6.f,6.f)),az=z+int(std::clamp(vz*4.f/Stream::width,-6.f,6.f));
+  skylineLaid=rt&&rays?0:horizonAt==Stream::maxVertices?uint32_t(Stream::horizonStart):uint32_t(Stream::maxVertices);
+  skylineWork=std::async(std::launch::async,[ax,az,to=skylineLaid?(V*)town.ptr+skylineLaid:nullptr]{
 #ifdef __ANDROID__
    setpriority(PRIO_PROCESS,0,6);
 #endif
-   Real::skyline(1).build(Real::city(),130000,x,z);});
+   auto& far=Real::skyline(1);far.build(Real::city(),130000,ax,az);
+   if(to&&far.verts.size()<=Stream::maxRoad)memcpy(to,far.verts.data(),far.verts.size()*sizeof(V));});
   return false;
  }
  void commitSkyline(){
@@ -340,7 +349,7 @@ struct Renderer {
  // Translate the nine closest BLAS into the same local frame as the rasterizer.
  void commitScene(){
   fixedCount=0;
-  for(const auto& t:cache.live.chunks)if(!t.lod){
+  for(const auto& t:cache.live.chunks)if(!t.lod&&t.count){
    if(fixedCount>=rtCapacity-1)throw std::runtime_error("Scene instance capacity");
    scene[fixedCount]=instanceFor(blas[t.slot],t.offset(),cache.live.dx(t),cache.live.dz(t));
    scene[fixedCount++].mask=1;
@@ -765,7 +774,7 @@ struct Renderer {
  static inline std::mutex packLock;static inline std::unique_ptr<Pack> pack;static inline std::atomic<int> townWanted{0};
  // The town number of the world made from map tiles (WorldStream.h).
  static constexpr int WorldTown=1000;static inline std::atomic<bool> worldFresh{false};
- bool farStale=false;std::future<void> scrapped;
+ int unseen=0;bool farStale=false;std::future<void> scrapped;
  // Going over from one map to another while driving (World.java): where to set
  // the car down, in the new map's metres. Speed, height and course stay.
  static inline std::mutex hopLock;static inline bool hopping=false,hopCarry=false;static inline float hopX=0,hopZ=0;
@@ -1540,7 +1549,10 @@ struct Renderer {
   // and gone in the next frame.
   for(const auto& t:cache.live.chunks)slotDrawn[t.slot]=frameNo;
   turnWorld();
-  bool changed=!touring&&cache.advance(sim.x,sim.z,sim.speed,sim.angle,travel||timed||visiting||exploring||command==tw_neondrive_Main_POWER_RUN||command==tw_neondrive_Main_POWER_END,[this,&syncPrevious](const Stream::TileRef& t,const std::vector<V>& data){
+  // High up the camera may look over all of them: then none need be made.
+  unseen=tilesSeen||!sim.gliding||sim.high<1000.f?0:std::min(unseen+1,1000);
+  const bool tilesWanted=!sim.real()||unseen<30;
+  bool changed=!touring&&cache.advance(sim.x,sim.z,sim.real()?sim.speed*hasten*sim.stretch:sim.speed,sim.angle,travel||timed||visiting||exploring||command==tw_neondrive_Main_POWER_RUN||command==tw_neondrive_Main_POWER_END,[this,&syncPrevious](const Stream::TileRef& t,const std::vector<V>& data){
    if(frameNo-slotDrawn[t.slot]<3)syncPrevious();
    const V* from=data.data();std::vector<V> altered;
    if(!t.lod)for(int i=std::max(0,sim.felled-Game::Posts);i<sim.felled;i++){
@@ -1563,7 +1575,7 @@ struct Renderer {
     if(rays)configure(blas[t.slot],triangles(t.offset(),t.count),t.count/3,false);
     dirty[t.slot]=!rays;
    }
-  },sim.regionX,sim.regionZ);
+  },sim.regionX,sim.regionZ,sim.real()&&distantReady,tilesWanted,world().ready!=nullptr);
   if(changed)toppled.stale=true;
   changed|=broken;
   // Posts that were just hit leave the street, and return lying down.
@@ -1572,7 +1584,7 @@ struct Renderer {
    if(settled||felled.seen!=sim.felled){
     std::vector<int> touched;
     auto tile=[&](const Game::Fallen& post)->const Stream::TileRef*{
-     for(const auto& t:cache.live.chunks)if(Felled::holds(post,t))return &t;
+     for(const auto& t:cache.live.chunks)if(t.count&&Felled::holds(post,t))return &t;
      return nullptr;
     };
     felled.seen=std::max(felled.seen,sim.felled-Game::Posts);
@@ -1606,8 +1618,9 @@ struct Renderer {
     }
    }
   }
-  if(!touring&&sim.real()&&distantReady&&followSkyline())distantReady=false;
-  if(!touring&&sim.real()&&!distantReady){syncPrevious();loadSkyline();changed=true;}
+  {const float f=std::sin(sim.heading),g=std::cos(sim.heading),fast_=hasten*sim.stretch;
+   if(!touring&&sim.real()&&distantReady&&(followSkyline((sim.body.u*f+sim.body.w*g)*fast_,(sim.body.u*g-sim.body.w*f)*fast_)||rt&&rays&&horizonAt!=Stream::maxVertices))distantReady=false;} // Rays read only the first place.
+  if(!touring&&sim.real()&&!distantReady){loadSkyline(syncPrevious);changed=true;}
   if(touring)distantReady=false;
   if(changed){cityPlan.reset(cache.live);sunMap.revision++;}
   if(sim.regionX!=lastRX||sim.regionZ!=lastRZ){
@@ -1616,7 +1629,7 @@ struct Renderer {
     (long long)lastRX,(long long)lastRZ,travel?"jump":"drive",sim.meters,sim.speed*3.6f,cache.live.chunks.size());
   }
   if(!touring&&rt&&rays&&(changed||command==4||restoreCity)){
-   for(const auto& t:cache.live.chunks)if(!t.lod&&dirty[t.slot]){
+   for(const auto& t:cache.live.chunks)if(!t.lod&&t.count&&dirty[t.slot]){
     configure(blas[t.slot],triangles(t.offset(),t.count),t.count/3,false);dirty[t.slot]=false;
    }
    commitScene();restoreCity=false;
@@ -2005,7 +2018,7 @@ struct Renderer {
   if(!refined&&!preview&&!touring)prepareCity(slot,X,Z,sa,ca,tanFov,reference);
   if(refined&&recorded[slot])__android_log_print(ANDROID_LOG_INFO,"NeonDrive",
     "Visibility draws=%u outside=%u hidden=%u vertices/pass",fine.count,fine.outside,fine.hidden);
-  prepareHorizon(real,{X,eyeY,Z,constants.eye[3],focal,aspect,shift});
+  prepareHorizon(real,{X,eyeY,Z,constants.eye[3],focal,aspect,shift});tilesSeen|=!refined||fine.count>movingDraws;
 #ifdef HOST_VIEW
   if(getenv("PARTS"))for(int i=0;i<GpuParts::Count;i++)if(partMs[i]>-900)printf("part %d: %.1f of %.1f ms, near %.0fk far %.0fk\n",i,partMs[i],gpuMs[15],nearK,farK); // Needs the key REPORT_TIMES.
   if(getenv("STATS")&&frameNo%60==0)printf("way %d settled %d: %.2f %.2f %.2f\n",plain.now(),int(plain.settled()),plain.cost(0),plain.cost(1),plain.cost(2));
@@ -2145,7 +2158,7 @@ struct Renderer {
      if(real){
       const unsigned all=unsigned(horizon.size());
       if(sparse&&(profile||control)){
-       const struct {unsigned first,end;int family;} runs[]={{0,horizonLand,Visibility::Land},{horizonLand,horizonWall,Visibility::Town},{horizonWall,horizonSolid,Visibility::Solid},{horizonSolid,all,Visibility::Water}};
+       const struct {unsigned first,end;int family;} runs[]={{0,horizonLand,Visibility::Land},{horizonLand,horizonWall,horizonNear?Visibility::Wall:Visibility::Town},{horizonWall,horizonSolid,Visibility::Solid},{horizonSolid,all,Visibility::Water}};
        for(const auto& r:runs)if(r.first<r.end){
         vkCmdBindPipeline(cb,VK_PIPELINE_BIND_POINT_GRAPHICS,of(small,r.family,rayNow));
         if(flat&&looks)share(looks,looks);else if(!flat)share(1,1);
@@ -2174,7 +2187,7 @@ struct Renderer {
       bind(of(parts,kind,parts.ray),w,h);drawFine(slot,start,end);
      }
      const int w=flat&&looks!=1?2:1,h=flat&&looks==2?2:1;
-     bind(of(parts,Visibility::Land,parts.ray),w,h);drawHorizon(0,horizonLand);bind(of(parts,Visibility::Town,parts.ray),w,h);drawHorizon(horizonLand,horizonWall);
+     bind(of(parts,Visibility::Land,parts.ray),w,h);drawHorizon(0,horizonLand);bind(of(parts,horizonNear?Visibility::Wall:Visibility::Town,parts.ray),w,h);drawHorizon(horizonLand,horizonWall);
      bind(parts.solid,w,h);drawHorizon(horizonWall,horizonSolid);bind(parts.water,w,w);drawHorizon(horizonSolid,unsigned(horizon.size()));
      vkCmdPushConstants(cb,pl,VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,0,sizeof(Frame),&constants);
     };
@@ -2361,6 +2374,7 @@ struct Renderer {
  ~Renderer(){
   // Not in the middle of one, but without starting another. Keep what is done.
   if(reader.joinable())reader.join();
+  if(skylineWork.valid())skylineWork.wait(); // It writes into the memory given back below.
   dropCuts=true;const bool half=nextCut<cuts.size()||leaving&&!complete;endCuts();if(dev&&half)savePipelines();
   if(dev){
    // Work still running may not be destroyed under the GPU. Give it one more

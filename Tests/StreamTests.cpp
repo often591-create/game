@@ -1,6 +1,7 @@
 // g++ -std=c++17 -O2 -pthread -ISource/NeonDrive Tests/StreamTests.cpp -o stream
 #include "../Preview/Mesh.h"
 #include <cassert>
+#include <atomic>
 #include <cstdio>
 #include <thread>
 #include <cstring>
@@ -24,7 +25,31 @@ static void budgets(){
   std::printf("LOD %d peak %zu / %d vertices, 160000 cells\n",l,peak,tileVerts(l));fflush(stdout);
  }
 }
+// Faster than tiles can be made: nothing may be made while the picture waits, what is
+// missing is filled in, and a fast car that stops has everything again.
+static std::atomic<int> here{0};static std::thread::id drawing;
+static void small(const TileRef& t,std::vector<V>& v){if(std::this_thread::get_id()==drawing)here++;v.assign(3,V{float(t.x),0,float(t.z),0,0,1,0,0});}
+static void outrun(){
+ drawing=std::this_thread::get_id();
+ for(float step:{5.f,40.f,80.f,150.f,300.f,900.f})for(bool wanted:{true,false}){
+  Cache<V> c{small};std::array<std::pair<int,int>,base[3]> laid{};std::array<int,base[3]> lod{};lod.fill(-1);
+  auto tick=[&](float x,bool jump,bool seen){
+   c.advance(x,0,step*60,1.5707963f,jump,[&](const TileRef& r,const std::vector<V>& v){laid[r.slot]={int(v[0].x),int(v[0].z)};lod[r.slot]=r.lod;},0,0,!jump,seen);
+   int missing=0;bool used[base[3]]={};
+   for(const auto& t:c.live.chunks){assert(!used[t.slot]);used[t.slot]=true;if(!t.count){missing++;continue;}assert(laid[t.slot]==std::make_pair(t.x,t.z)&&lod[t.slot]==t.lod);}
+   assert(c.live.chunks.size()==81&&std::abs(c.live.localX(0)-grid(x))<=1);
+   return missing;};
+  float x=0;tick(x,true,true);assert(here==81);here=0;int most=0;
+  for(int i=0;i<240;i++){x+=step;most=std::max(most,tick(x,false,wanted));std::this_thread::sleep_for(std::chrono::microseconds(300));}
+  assert(here==0);
+  int rounds=0;while(tick(x,false,true)){assert(++rounds<2000);std::this_thread::sleep_for(std::chrono::microseconds(200));}
+  assert(here==0);std::printf("step %.0f seen %d: at most %d tiles missing, whole again after %d frames\n",step,wanted,most,rounds);
+  if(step<10&&wanted)assert(most==0);
+  c.quiet();here=0;
+ }
+}
 int main(){
+ outrun();
  static_assert(width==Tile);
  std::printf("vertex allocation %.2f MiB, including staging and dynamic vertices\n",size_t(allVertices)*sizeof(V)/1048576.);
  Cache<V> cache{generateMesh};

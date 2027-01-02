@@ -132,7 +132,7 @@ bool prepareFine(unsigned slot,const Visibility::View& view,DrawPlan::Camera cam
  if(getenv("COARSE"))return false; // The path taken when a view needs too many draws.
 #endif
  if(!route)cityPlan.prepare(camera);
- unsigned n=route?1:cityPlan.count();
+ unsigned n=route?1:cityPlan.count();bool standing=route;
  // An occluder must also belong to a submitted tile of this generation.
  auto visit=[&](bool collect){
   for(unsigned i=0;i<n;++i){
@@ -142,7 +142,8 @@ bool prepareFine(unsigned slot,const Visibility::View& view,DrawPlan::Camera cam
    if(!route){
     auto& t=cache.live.chunks[cityPlan.tileIndex(i)];
     x=cache.live.dx(t);z=cache.live.dz(t);
-    mesh=&tileBounds[t.slot];d=cityPlan.data()[i];
+    if(!t.count)continue;
+    standing=true;mesh=&tileBounds[t.slot];d=cityPlan.data()[i];
    }
    if(collect){
     for(auto& w:mesh->walls)fine.cover(view,w,x,z);fine.screens(view,*mesh,x,z);
@@ -160,7 +161,7 @@ bool prepareFine(unsigned slot,const Visibility::View& view,DrawPlan::Camera cam
  }
  if(extra)fine.append(Visibility::Keep,dynamicStart+starts[cars],extra);
  movingDraws=fine.count;
- if(!visit(false)||(!fine.outside&&!fine.hidden))return false;
+ if(!visit(false)||(standing&&!fine.outside&&!fine.hidden))return false;
  if(!route&&sim.real())fine.sort(movingDraws);
  // Cap CPU submissions on devices without multi-draw. Overflow selects
  // the original conservative renderer, never a truncated draw list.
@@ -171,29 +172,35 @@ bool prepareFine(unsigned slot,const Visibility::View& view,DrawPlan::Camera cam
  }
  return true;
 }
+uint32_t horizonAt=Stream::maxVertices; // Where the one on show lies.
+bool horizonNear=false;                   // It also stands in for tiles close by.
+bool tilesSeen=true;                     // Of the nearest cells any is in view.
 // Cells of the skyline wherever no detailed tile stands.
 std::vector<DrawPlan::Command> horizon;unsigned horizonLand=0,horizonWall=0,horizonSolid=0;
 void prepareHorizon(bool real,const Visibility::View& view){
- horizon.clear();horizonLand=horizonWall=horizonSolid=0;if(!real||!distantReady)return;
+ tilesSeen=horizonNear=false;horizon.clear();horizonLand=horizonWall=horizonSolid=0;if(!real||!distantReady)return;
  const auto& far=Real::skyline();const int lx=cache.live.x,lz=cache.live.z,cx=far.CX-lx,cz=far.CZ-lz;
  const uint32_t shift=(uint32_t(cx)&255u)|((uint32_t(cz)&255u)<<8);
+ std::array<bool,81> stands{};bool lacking=false;
+ for(const auto& t:cache.live.chunks){const int i=int(cache.live.dx(t)/Stream::width),j=int(cache.live.dz(t)/Stream::width);if(t.count)stands[size_t((j+4)*9+i+4)]=true;else lacking=true;}
  unsigned gap=0;int family=0;
  // Streets and town beyond the detailed tiles are hidden from the ground.
  const bool aloft=view.y-Real::city().terrain(sim.x,sim.z)>25.f;
  for(const auto& c:far.cells){
   for(;family<c.family;family++){(family?horizonWall:horizonLand)=unsigned(horizon.size());gap=1u<<20;} // They come sorted.
-  if(c.air&&!aloft){gap=1u<<20;continue;}
-  if(!c.count||(std::abs(c.x-lx)<=4&&std::abs(c.z-lz)<=4)){gap=1u<<20;continue;}
+  if(c.air&&!aloft&&!lacking){gap=1u<<20;continue;}
+  const int ax=c.x-lx,az=c.z-lz;const bool under=std::abs(ax)<=4&&std::abs(az)<=4;
+  if(!c.count||under&&stands[size_t((az+4)*9+ax+4)]){gap=1u<<20;continue;}
   const float x=(c.x-lx)*Stream::width,z=(c.z-lz)*Stream::width;
   if(fine.classify(view,{x+c.x0,c.y0,z+c.z0,x+c.x1,c.y1,z+c.z1})!=Visibility::Keep){gap+=c.count;continue;}
-  const uint32_t first=Stream::maxVertices+c.first;
+  tilesSeen|=under;const uint32_t first=horizonAt+c.first;
   if(!horizon.empty()&&gap<=600&&horizon.back().firstVertex+horizon.back().vertexCount+gap==first)horizon.back().vertexCount+=gap+c.count;
   else horizon.push_back({c.count,1,first,shift});
   gap=0;
  }
  for(;family<2;family++)(family?horizonWall:horizonLand)=unsigned(horizon.size());
  horizonSolid=unsigned(horizon.size());
- horizon.push_back({uint32_t(far.verts.size())-far.water,1,Stream::maxVertices+far.water,shift});
+ horizon.push_back({uint32_t(far.verts.size())-far.water,1,horizonAt+far.water,shift});
 }
 void drawHorizon(unsigned first,unsigned end){
  for(;first<end;first++){const auto& d=horizon[first];vkCmdDraw(cb,d.vertexCount,1,d.firstVertex,d.firstInstance);}

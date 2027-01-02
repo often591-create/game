@@ -32,7 +32,7 @@ struct Toppled {
  }
  void gather(const Stream::Set& live){
   if(!stale)return;stale=false;stands.clear();where.clear();
-  for(const auto& t:live.chunks)if(!t.lod)for(size_t i=0;i<tiles[t.slot].size();i++){
+  for(const auto& t:live.chunks)if(!t.lod&&t.count)for(size_t i=0;i<tiles[t.slot].size();i++){
    const auto& p=tiles[t.slot][i];if(gone.count(key(p.x,p.z)))continue;
    Game::Stand s;s.x=p.x;s.y=p.y;s.z=p.z;s.tree=p.tree;s.size=p.tree?p.a:7.6f;s.r=p.tree?.035f*p.a:.085f;stands.push_back(s);where.push_back({t.slot,int(i)});
   }

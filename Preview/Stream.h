@@ -27,7 +27,10 @@ constexpr int maxVertices=mobileStart+2*dynamicSlots;
 constexpr int maxRoad=564000; // The far view needs some 100000 for shores and the land out to 60 km.
 constexpr int readable=maxVertices+maxRoad;
 constexpr int first(int lod){return !lod?0:lod==1?readable:first(lod-1)+(base[lod]-base[lod-1])*tileVerts(lod-1);}
-constexpr int allVertices=first(3);
+constexpr int tileEnd=first(3);
+// A second place for the horizon, where a worker lays down the next one while this one is drawn.
+constexpr int horizonStart=tileEnd;
+constexpr int allVertices=tileEnd+maxRoad;
 static_assert(int64_t(readable)*32<=134217728);
 constexpr float width=250.f;
 struct TileRef {
@@ -94,11 +97,57 @@ template<typename Vertex> struct Cache {
  std::unique_ptr<Update> pending;
  explicit Cache(Builder callback):builder(callback){}
  // Forgets all tiles, after the worker has put down its own.
- void quiet(){if(work.valid())work.get();pending.reset();live.chunks.clear();old=false;}
+ void quiet(){if(work.valid())work.get();if(filling.valid())filling.get();filled.clear();pending.reset();live.chunks.clear();old=stray=false;}
  // What the tiles are made from has changed: all are made again, in their own
  // slots, on the worker, while the ones on show stay. Only between two jobs.
  bool old=false;
- bool idle()const{return !work.valid()&&!pending;}
+ bool idle()const{return !work.valid()&&!pending&&!filling.valid()&&filled.empty();}
+ // Faster than tiles can be made, or so high that none is in sight, the set goes
+ // along with the car and lacks those it has not got: count is zero, and the
+ // horizon's own cells are drawn there. They are filled in behind the play. Until
+ // 1.83 all were made at once while the picture stood still, at every such step.
+ struct Filled {TileRef ref;Mesh mesh;};
+ std::future<std::vector<Filled>> filling;std::vector<Filled> filled;
+ bool stray=false; // What the worker is making belongs to a set that is no longer the one on show.
+ bool holes()const{for(const auto& t:live.chunks)if(!t.count)return true;return false;}
+ void keep(Update&& job){for(size_t i=job.cursor;i<job.writes.size();i++)filled.push_back({job.view.chunks[job.writes[i].first],std::move(job.writes[i].second)});}
+ static std::vector<Filled> fillIn(std::vector<TileRef> list,Builder fill){
+#ifdef __ANDROID__
+  setpriority(PRIO_PROCESS,0,4);
+#endif
+  std::vector<Filled> out;
+  for(const auto& ref:list){Mesh v;fill(ref,v);if(v.size()>size_t(tileVerts(ref.lod))||v.empty()||v.size()%3!=0)throw std::runtime_error("Invalid tile geometry");out.push_back({ref,std::move(v)});}
+  return out;
+ }
+ // wanted: some tile would be seen. rest: start nothing, the map itself is about to change.
+ template<typename Upload>
+ bool follow(float x,float z,float speed,float yaw,Upload copy,int64_t rx,int64_t rz,bool wanted,bool rest){
+  bool changed=false;
+  if(work.valid()&&work.wait_for(std::chrono::seconds(0))==std::future_status::ready){keep(work.get());stray=false;}
+  if(pending){keep(std::move(*pending));pending.reset();}
+  if(filling.valid()&&filling.wait_for(std::chrono::seconds(0))==std::future_status::ready)for(auto& f:filling.get())filled.push_back(std::move(f));
+  if(old&&!wanted){for(auto& t:live.chunks)t.count=0;filled.clear();old=false;changed=true;}
+  const int tx=nextGrid(x,live.localX(rx)),tz=nextGrid(z,live.localZ(rz));
+  if(tx!=live.localX(rx)||tz!=live.localZ(rz)){live=layout(tx,tz,live,rx,rz);stray=work.valid();changed=true;}
+  size_t sent=0;int close=0;
+  while(!filled.empty()){
+   auto& f=filled.back();TileRef* at=nullptr;for(auto& t:live.chunks)if(!t.count&&t.lod==f.ref.lod&&t.sameCell(f.ref)){at=&t;break;}
+   if(at){
+    if(sent&&((at->lod==0&&close)||sent+f.mesh.size()>14500))break;
+    at->count=shared(f.mesh,0);copy(*at,f.mesh);sent+=f.mesh.size();close+=at->lod==0;changed=true;
+   }
+   filled.pop_back();
+  }
+  if(wanted&&!rest&&!filling.valid()&&!work.valid()&&filled.empty()){
+   // Those first that are soonest beside the car. Few at a time, so that the next choice is fresh.
+   std::vector<std::pair<float,TileRef>> near_;const float lead=std::clamp(speed*.6f,-400.f,700.f),px=x+std::sin(yaw)*lead,pz=z+std::cos(yaw)*lead;
+   for(const auto& t:live.chunks)if(!t.count){const float dx=(live.localX(rx)*width+live.dx(t)+125.f)-px,dz=(live.localZ(rz)*width+live.dz(t)+125.f)-pz;near_.push_back({dx*dx+dz*dz,t});}
+   std::sort(near_.begin(),near_.end(),[](const auto& a,const auto& b){return a.first<b.first;});
+   if(near_.size()>6)near_.resize(6);std::vector<TileRef> list;for(const auto& q:near_)list.push_back(q.second);
+   if(!list.empty())filling=std::async(std::launch::async,&Cache::fillIn,std::move(list),builder);
+  }
+  return changed;
+ }
  static Update prepare(Set old,int x,int z,Builder fill,int64_t rx,int64_t rz){
   Update job;
   job.view=layout(x,z,old,rx,rz);
@@ -124,14 +173,16 @@ template<typename Vertex> struct Cache {
  // generation is made in a worker, and the renderer uploads at most one new
  // close-range tile per frame before committing the new set.
  template<typename Upload>
- bool advance(float x,float z,float speed,float yaw,bool jump,Upload copy,int64_t rx=0,int64_t rz=0){
+ bool advance(float x,float z,float speed,float yaw,bool jump,Upload copy,int64_t rx=0,int64_t rz=0,bool open=false,bool wanted=true,bool rest=false){
   const int lx=live.localX(rx),lz=live.localZ(rz);
   bool cold=jump||live.chunks.empty()||std::abs(grid(x)-lx)>1||std::abs(grid(z)-lz)>1;
+  // open: where tiles may be missing for a while.
+  if(open&&!jump&&!live.chunks.empty()&&(cold||!wanted||stray||filling.valid()||!filled.empty()||holes()))return follow(x,z,speed,yaw,copy,rx,rz,wanted,rest);
   if(cold){
-   old=false;if(work.valid())work.get();
+   old=false;if(work.valid())work.get();if(filling.valid())filling.get();filled.clear();stray=false;
    pending=std::make_unique<Update>(prepare(live,grid(x),grid(z),builder,rx,rz));
   }else{
-   if(!pending&&!work.valid()){
+   if(!pending&&!work.valid()&&!rest){
     const float lead=std::clamp(speed*.81f,-65.f,235.f);
     int tx=nextGrid(x+std::sin(yaw)*lead,lx),tz=nextGrid(z+std::cos(yaw)*lead,lz);
     if(old){Set again=live;for(auto& c:again.chunks)c.count=0;old=false;work=std::async(std::launch::async,&Cache::ahead,std::move(again),tx,tz,builder,rx,rz);}
