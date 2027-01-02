@@ -76,13 +76,13 @@
 | 檔案 | 用途 |
 |---|---|
 | `Preview/renderer.cpp` | Vulkan 主程式：每幀流程、鏡頭、按鍵和指令、回傳給介面的數值 |
-| `Preview/street.frag`、`street.vert` | 地面、房子、樹葉、水、夜燈、光追反射 |
+| `Preview/street.frag`、`street.vert` | 地面、房子、樹葉、水、夜燈、光追反射；`LAND_ONLY`、`WALL_ONLY`、`TOWN_ONLY` 等編成小著色器 |
 | `Preview/post.frag` | 調色、拍照景深 |
 | `Preview/post.vert`、`city.comp` | 全螢幕三角形、畫面前的計算著色器 |
 | `Preview/Mesh.h`、`SignGlyphs.h` | 虛構世界的地圖格和植物模型、招牌字形 |
-| `Preview/Clouds.glsl`、`CloudField.glsl`、`CloudChannels.h`、`CloudPass.h`、`DomePlan.h`（天空圖每幀畫多少）、`cloud.vert`、`skycopy.frag` | 雲和天空 |
+| `Preview/Clouds.glsl`、`CloudField.glsl`、`CloudChannels.h`、`CloudPass.h`、`DomePlan.h`（天空圖每幀畫多少）、`Air.h`（天色和陽光，每幀算一次）、`cloud.vert`、`skycopy.frag` | 雲和天空 |
 | `Preview/SunMap.h`、`sun.vert`、`LightCache.h`、`light.comp`、`BeamLayers.h`、`GlowPass.h` | 陰影、光照快取、光束、光暈 |
-| `Preview/Stream.h` | 地圖格的載入和換新，邊開邊準備前方 |
+| `Preview/Stream.h` | 地圖格的載入和換新，邊開邊準備前方；太快時先缺著、背景補 |
 | `Preview/Visibility.h`、`DrawPlan.h`、`DrawBatch.h` | 哪些要畫、遠近換細節 |
 | `Preview/Choice.h`、`Adaptive.h`、`RenderPolicy.h`、`GpuTiming.h`、`GpuParts.h` | 量耗時、自動選畫法；`GpuParts.h` 是每種表面各花多少 GPU 時間 |
 | `Preview/Traffic.h`、`traffic.frag` | 其他車輛 |
@@ -106,6 +106,7 @@
 |---|---|
 | `Tests/*.cpp` | 45 項自動測試，城市看 `RealCityTests.cpp` |
 | `docs/AUDIT.md` | 外部審查的 44 項問題、位置、哪些已對過程式（1.83 修好第一批） |
+| `docs/HISTORY.md` | 1.0–1.82 各版做了什麼、為什麼 |
 | `Tests/CheckHandoff.py` | 打包前檢查 HANDOFF.md 和本檔有沒有更新，沒更新就停止打包 |
 | `Tests/Host/` | 在電腦上畫出畫面 |
 | `Tests/Tools/dev/` | 常用輔助腳本，先跑 `setup.sh` |

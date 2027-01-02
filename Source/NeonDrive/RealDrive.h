@@ -399,14 +399,19 @@ void realStep(float dt,float steer,float asked,bool gas,bool brake){
   if(slots>demand){int cut=-1;float far=0;for(int i=0;i<slots;i++){const float d=cars[i].type?1e6f:std::hypot(cars[i].x-x,cars[i].z-z);if(d>far){far=d;cut=i;}}
    if(cut>=0&&far>120.f){--slots;cars[cut]=cars[slots];cars[slots]=Entity{};}}
  }
+ float barren=0;
  void realTraffic(float dt){
   const auto& c=Real::city();if(!c.ready)return;
+  if(gliding&&high>1200.f)return; // A car is a pixel from there: it need neither drive nor be looked for.
+  // Where no street lies around, not every free place looks for one at every step.
+  barren=std::max(0.f,barren-dt);
+  auto spawn_=[&](Entity& e){if(barren>0)e=Entity{};else if(!realSpawn(e,150.f,270.f))barren=.4f;};
   if(frame%30==0)density(false);
   for(int i=0;i<slots;i++){
    auto& e=cars[i];
    const float dx=e.x-x,dz=e.z-z,far=dx*dx+dz*dz;
-   if(e.type!=0||e.edge<0||far>84100.f){realSpawn(e,150.f,270.f);continue;}
-   if(cleared(e,dt)){realSpawn(e,150.f,270.f);continue;}
+   if(e.type!=0||e.edge<0||far>84100.f){spawn_(e);continue;}
+   if(cleared(e,dt)){spawn_(e);continue;}
    if(e.wreck>0){
     wrecked(e,dt);
     if(e.wreck<=0){
