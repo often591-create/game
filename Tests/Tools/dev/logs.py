@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Adds phone logs to the one kept on the branch `logs`, without doubles, in order of time.
-python3 -I Tests/Tools/dev/logs.py performance.csv new-log.txt ...
-   git worktree add /tmp/logs-branch origin/logs   gives performance.csv"""
+"""Adds phone logs to the one kept in the private repository game-logs, without doubles, in order of time.
+python3 -I Tests/Tools/dev/logs.py performance.csv new-log.txt ..."""
 import csv,os,sys
 out,*more=sys.argv[1:];rows={};cols=[]
 for f in [out]*os.path.exists(out)+more:
